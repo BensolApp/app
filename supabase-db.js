@@ -112,6 +112,10 @@ export async function listarBasesPrecios() {
 export async function listarGruposPartidas() {
   return unwrap(await supabase.from('partida_grupos').select('*').order('orden')) || [];
 }
+// Árbol de recuentos (grupo > familia > subcapítulo) de una base, en una sola consulta (sql/etapa109).
+export async function partidasArbol(baseId) {
+  return unwrap(await supabase.rpc('partidas_arbol', { p_base: baseId || null })) || [];
+}
 export async function buscarPartidas({ q = '', grupo = null, capitulo = null, base = null, limite = 40, simples = false } = {}) {
   return unwrap(await supabase.rpc('buscar_partidas', { p_q: q, p_grupo: grupo, p_capitulo: capitulo, p_base: base, p_limite: limite, p_incluir_simples: simples })) || [];
 }
@@ -889,5 +893,5 @@ export default {
   listarFestivos, ponerFestivo, quitarFestivo,
   listarIncidencias, crearIncidencia,
   presenciaDiaria, listarImputaciones, proponerImputaciones, guardarImputaciones, borrarImputacion,
-  listarBasesPrecios, listarGruposPartidas, buscarPartidas, descompuestoPartida, conceptoPartida, importarBasePrecios, borrarBasePrecios,
+  listarBasesPrecios, listarGruposPartidas, partidasArbol, buscarPartidas, descompuestoPartida, conceptoPartida, importarBasePrecios, borrarBasePrecios,
 };

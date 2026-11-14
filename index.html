@@ -4563,8 +4563,8 @@ const fmtPrecio = (n) => (n == null || n === '' ? '—' : nfPrecio.format(Number
 const puedeBuscarPartidas = () => esComercial();
 let BP_PARSED = null; // resultado del análisis del BC3 (pesado: no va en V)
 let BP_INP = null;
-const nuevoBuscadorPartidas = (id) => ({ id: id || 'bp', q: '', grupo: '', res: null, cargando: false, error: null, sel: null, det: null, seq: 0, timer: null });
-Object.assign(V, { bp: { bases: null, grupos: null, error: null, imp: null, borrar: null, busq: nuevoBuscadorPartidas('bp') } });
+const nuevoBuscadorPartidas = (id) => ({ id: id || 'bp', q: '', grupo: '', cap: '', sub: '', fam: '', hoja: '', base: '', res: null, cargando: false, error: null, sel: null, det: null, seq: 0, timer: null });
+Object.assign(V, { bp: { bases: null, grupos: null, arboles: {}, arbolCarga: {}, error: null, imp: null, borrar: null, busq: nuevoBuscadorPartidas('bp') } });
 // Buscador dentro del editor de presupuesto (etapa 2): estado propio; modo 'presu' añade medición, suministro y «Añadir al presupuesto».
 const nuevoBuscadorPresu = () => Object.assign(nuevoBuscadorPartidas('pp'), { modo: 'presu', abierto: false, cant: '1', excl: [] });
 V.presuBusq = nuevoBuscadorPresu();
@@ -4572,7 +4572,7 @@ const buscadorPartidasDe = (id) => (id === 'pp' ? V.presuBusq : id === 'bp' ? V.
 
 A.abrirBasesPrecios = async () => {
   if (!puedeBuscarPartidas()) return;
-  V.view = 'basesPrecios'; V.bp.error = null; render();
+  V.view = 'basesPrecios'; V.bp.error = null; V.bp.arboles = {}; render();
   try {
     V.bp.grupos = await Bensol.db.listarGruposPartidas();
     V.bp.bases = await Bensol.db.listarBasesPrecios();
@@ -4582,15 +4582,75 @@ A.abrirBasesPrecios = async () => {
 
 /* --- buscador reutilizable --- */
 A.partidasBuscar = async (est, opts) => {
-  const q = String(est.q || '').trim();
-  if (!q && !est.grupo) { est.res = null; est.error = null; est.cargando = false; return partidasPintar(est); }
+  const q = String(est.q || '').trim(), ctx = partidasCtx(est);
+  est.grupo = ctx.grupoEf;
+  if (!ctx.puede) { est.seq++; est.res = null; est.error = null; est.cargando = false; return partidasPintar(est); }
   const n = ++est.seq; est.cargando = true; est.error = null; partidasPintar(est);
   try {
-    const r = await Bensol.db.buscarPartidas({ q, grupo: est.grupo || null, base: est.base || null, limite: 40, ...(opts || {}) });
+    const r = await Bensol.db.buscarPartidas({ q: q.length >= PARTIDAS_MIN_Q ? q : '', grupo: ctx.grupoEf || null, capitulo: ctx.capitulo, base: partidasBaseId(est) || null, limite: PARTIDAS_LIMITE, ...(opts || {}) });
     if (n !== est.seq) return;
     est.res = r;
   } catch (e) { if (n !== est.seq) return; est.res = []; est.error = msgError(e); }
   est.cargando = false; partidasPintar(est);
+};
+/* --- buscador por pasos (sql/etapa109): capítulo > tipo de instalación > familia > subcapítulo --- */
+const PARTIDAS_MIN_Q = 2, PARTIDAS_LIMITE = 40;
+const partidasBaseId = (est) => { const b = (V.bp.bases || []); return b.some((x) => x.id === est.base) ? est.base : (b[0] ? b[0].id : ''); };
+/** Árbol de recuentos de la base elegida: una sola consulta por base y sesión de pantalla (V.bp.arboles). */
+A.partidasArbolCargar = async (baseId) => {
+  const bp = V.bp; bp.arboles = bp.arboles || {}; bp.arbolCarga = bp.arbolCarga || {};
+  if (!baseId || bp.arboles[baseId] !== undefined || bp.arbolCarga[baseId]) return;
+  bp.arbolCarga[baseId] = true;
+  try { bp.arboles[baseId] = { filas: await Bensol.db.partidasArbol(baseId) }; }
+  catch (e) { bp.arboles[baseId] = { error: /function|does not exist|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa109 en Supabase.' : msgError(e) }; }
+  bp.arbolCarga[baseId] = false; render();
+};
+/** Calcula qué se muestra en cada paso a partir del estado y del árbol (función pura). */
+function partidasPasos(est, grupos, filas) {
+  grupos = grupos || []; filas = filas || [];
+  const top = grupos.filter((g) => !g.padre), cnt = {};
+  filas.forEach((f) => { const k = f.grupo || ''; cnt[k] = (cnt[k] || 0) + Number(f.n_partidas || 0); });
+  const caps = top.map((g) => {
+    const subs = grupos.filter((h) => h.padre === g.clave).map((h) => ({ clave: h.clave, nombre: h.nombre, n: cnt[h.clave] || 0 }));
+    return { clave: g.clave, nombre: g.nombre, n: (cnt[g.clave] || 0) + subs.reduce((t, x) => t + x.n, 0), subs };
+  });
+  const cap = caps.find((c) => c.clave === est.cap) || null;
+  const sub = cap ? cap.subs.find((x) => x.clave === est.sub) || null : null;
+  const grupoEf = !cap ? '' : cap.subs.length ? (sub ? sub.clave : '') : cap.clave;
+  const paso = !cap ? 1 : !grupoEf ? 2 : 3;
+  const fm = {}, orden = [];
+  if (grupoEf) filas.forEach((f) => {
+    if ((f.grupo || '') !== grupoEf) return;
+    const k = f.capitulo_raiz || '-';
+    if (!fm[k]) { fm[k] = { clave: k, nombre: f.capitulo_raiz_nombre || f.capitulo_raiz || 'Sin capítulo', n: 0, hojas: [] }; orden.push(k); }
+    fm[k].n += Number(f.n_partidas || 0);
+    fm[k].hojas.push({ clave: f.capitulo_codigo || '-', nombre: f.capitulo_nombre || f.capitulo_codigo || 'Sin subcapítulo', n: Number(f.n_partidas || 0) });
+  });
+  const fams = orden.map((k) => fm[k]);
+  const fam = fams.length === 1 ? fams[0] : fams.find((f) => f.clave === est.fam) || null;
+  const hojas = fam ? fam.hojas : [];
+  const hoja = hojas.length === 1 ? hojas[0] : hojas.find((h) => h.clave === est.hoja) || null;
+  const cod = hoja ? hoja.clave : fam ? fam.clave : '';
+  const q = String(est.q || '').trim();
+  return { caps, cap, sub, paso, grupoEf, fams, fam, hojas, hoja, capitulo: cod && cod !== '-' ? cod : null, puede: paso === 3 && !!(hoja || q.length >= PARTIDAS_MIN_Q) };
+}
+function partidasCtx(est) {
+  const a = V.bp.arboles && V.bp.arboles[partidasBaseId(est)];
+  return partidasPasos(est, V.bp.grupos, a && a.filas);
+}
+A.partidasNav = (est, n, g) => {
+  g = g || '';
+  if (n === 'base') { est.base = g; est.cap = est.sub = est.fam = est.hoja = ''; est.q = ''; }
+  else if (n === 'raiz') { est.cap = est.sub = est.fam = est.hoja = ''; est.q = ''; }
+  else if (n === 'cap') { est.cap = g; est.sub = est.fam = est.hoja = ''; est.q = ''; }
+  else if (n === 'sub') { est.sub = g; est.fam = est.hoja = ''; est.q = ''; }
+  else if (n === 'fam') { est.fam = g; est.hoja = ''; }
+  else if (n === 'hoja') { est.hoja = g; }
+  est.sel = null; est.det = null; est.res = null; est.error = null; est.cargando = false; est.seq++;
+  est.grupo = partidasCtx(est).grupoEf;
+  render();
+  if (n === 'base') A.partidasArbolCargar(partidasBaseId(est));
+  A.partidasBuscar(est);
 };
 A.partidasAbrir = async (est, baseId, codigo) => {
   const k = baseId + '|' + codigo;
@@ -4737,7 +4797,7 @@ function partidasDetalleHTML(est) {
 }
 function partidasResultadosHTML(est) {
   if (est.error) return `<div class="sub" style="padding:8px 0">${/function|does not exist|schema cache/i.test(est.error) ? 'Falta ejecutar sql/etapa106 en Supabase.' : 'No se pudo buscar: ' + esc(est.error)}</div>`;
-  if (est.res == null) return est.cargando ? '<div class="sub" style="padding:8px 0">Buscando…</div>' : '<div class="sub" style="padding:8px 0">Escribe lo que buscas (nombre o código) o elige un grupo.</div>';
+  if (est.res == null) { const k = partidasCtx(est); return est.cargando ? '<div class="sub" style="padding:8px 0">Buscando…</div>' : `<div class="sub" style="padding:8px 0">Elige una familia o escribe para buscar en ${esc(k.sub ? k.sub.nombre : k.cap ? k.cap.nombre : 'el capítulo')}.</div>`; }
   if (!est.res.length) return est.cargando ? '<div class="sub" style="padding:8px 0">Buscando…</div>' : '<div class="sub" style="padding:8px 0">Sin resultados.</div>';
   return (est.cargando ? '<div class="tiny" style="padding:4px 0">Buscando…</div>' : '') + est.res.map((r, i) => {
     const abierto = est.sel === r.base_id + '|' + r.codigo;
@@ -4747,19 +4807,36 @@ function partidasResultadosHTML(est) {
           <div style="font:500 14px/1.3 var(--sans);margin-top:3px">${esc(r.resumen)}</div></div>
         <div style="text-align:right;flex:none"><div style="font:600 14px var(--sans)">${esc(fmtPrecio(r.precio))}</div><div class="tiny">/ ${esc(r.unidad || 'ud')}</div></div>
       </div>${abierto ? partidasDetalleHTML(est) : ''}</div>`;
-  }).join('');
+  }).join('') + (est.res.length >= PARTIDAS_LIMITE ? `<div class="tiny" style="padding:8px 0;border-top:1px solid var(--l1)">Se muestran las ${PARTIDAS_LIMITE} primeras. Afina la búsqueda.</div>` : '');
 }
 function partidasBuscadorHTML(est) {
-  const grupos = V.bp.grupos || [];
-  const top = grupos.filter((g) => !g.padre);
-  const sel = grupos.find((g) => g.clave === est.grupo);
-  const padreSel = sel ? (sel.padre || sel.clave) : '';
-  const subs = padreSel ? grupos.filter((g) => g.padre === padreSel) : [];
-  const chip = (clave, nombre, on) => `<span class="chip${on ? ' on' : ''}" data-a="partidaGrupo" data-id="${esc(est.id)}" data-g="${esc(clave)}">${esc(nombre)}</span>`;
-  return `<input class="inp" data-f="partidaBuscar" data-id="${esc(est.id)}" value="${esc(est.q)}" placeholder="Buscar partida (p. ej. demolición, tabique, 24 V…)" autocomplete="off" autocapitalize="off" style="margin-top:10px">
-    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">${chip('', 'Todos', !est.grupo)}${top.map((g) => chip(g.clave, g.nombre, padreSel === g.clave && (!sel || !sel.padre))).join('')}</div>
-    ${subs.length ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">${subs.map((g) => chip(g.clave, g.nombre, est.grupo === g.clave)).join('')}</div>` : ''}
-    <div id="${esc(est.id)}-res" style="margin-top:8px">${partidasResultadosHTML(est)}</div>`;
+  const bp = V.bp, bases = bp.bases || [];
+  if (!bases.length) return '<div class="sub" style="margin-top:10px">Aún no hay ninguna base de precios cargada. El administrador la importa en Ajustes → Bases de precios.</div>';
+  const baseId = partidasBaseId(est), arbol = bp.arboles && bp.arboles[baseId];
+  if (arbol === undefined) { setTimeout(() => A.partidasArbolCargar(baseId), 0); return '<div class="sub" style="margin-top:10px">Cargando…</div>'; }
+  if (arbol.error) return `<div class="sub" style="margin-top:10px">${esc(arbol.error)}</div>`;
+  const k = partidasCtx(est), id = esc(est.id);
+  const nav = (n, g, txt, on) => `<span class="chip${on ? ' on' : ''}" data-a="partidaNav" data-id="${id}" data-n="${esc(n)}" data-g="${esc(g)}">${esc(txt)}</span>`;
+  const migas = [['raiz', '', 'Capítulos']];
+  if (k.cap) migas.push(['cap', k.cap.clave, k.cap.nombre]);
+  if (k.sub) migas.push(['sub', k.sub.clave, k.sub.nombre]);
+  if (k.paso === 3 && k.fam) migas.push(['fam', k.fam.clave, k.fam.nombre]);
+  if (k.paso === 3 && k.hoja && k.hojas.length > 1) migas.push(['hoja', k.hoja.clave, k.hoja.nombre]);
+  const rastro = `<div class="tiny" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px">${migas.map((m, i) => (i ? '<span>›</span>' : '') + (i < migas.length - 1
+      ? `<span data-a="partidaNav" data-id="${id}" data-n="${esc(m[0])}" data-g="${esc(m[1])}" style="cursor:pointer;text-decoration:underline">${esc(m[2])}</span>`
+      : `<b style="color:var(--tinta)">${esc(m[2])}</b>`)).join('')}${k.cap ? `<span style="margin-left:auto">${nav('raiz', '', 'Cambiar capítulo', false)}</span>` : ''}</div>`;
+  const selBase = bases.length > 1 ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">${bases.map((b) => nav('base', b.id, b.nombre, b.id === baseId)).join('')}</div>` : '';
+  const tarjetas = (lista, n) => `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px">${lista.map((x) => x.n > 0
+      ? `<div data-a="partidaNav" data-id="${id}" data-n="${n}" data-g="${esc(x.clave)}" style="cursor:pointer;border:1px solid var(--l2);border-radius:14px;padding:12px;background:#fff"><div style="font:500 14px/1.3 var(--sans)">${esc(x.nombre)}</div><div class="tiny" style="margin-top:4px">${Number(x.n).toLocaleString('es-ES')} partidas</div></div>`
+      : `<div style="border:1px dashed var(--l2);border-radius:14px;padding:12px;opacity:.5"><div style="font:500 14px/1.3 var(--sans)">${esc(x.nombre)}</div><div class="tiny" style="margin-top:4px">sin partidas en la base</div></div>`).join('')}</div>`;
+  if (k.paso === 1) return selBase + tarjetas(k.caps, 'cap');
+  if (k.paso === 2) return selBase + rastro + tarjetas(k.cap.subs, 'sub');
+  const chip = (n, x, on) => `<span class="chip${on ? ' on' : ''}" data-a="partidaNav" data-id="${id}" data-n="${n}" data-g="${esc(x.clave)}">${esc(x.nombre)} · ${Number(x.n).toLocaleString('es-ES')}</span>`;
+  return selBase + rastro
+    + (k.fams.length > 1 ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">${k.fams.map((f) => chip('fam', f, k.fam && k.fam.clave === f.clave)).join('')}</div>` : '')
+    + (k.hojas.length > 1 ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">${k.hojas.map((h) => chip('hoja', h, k.hoja && k.hoja.clave === h.clave)).join('')}</div>` : '')
+    + `<input class="inp" data-f="partidaBuscar" data-id="${id}" value="${esc(est.q)}" placeholder="Buscar en ${esc(k.sub ? k.sub.nombre : k.cap.nombre)}…" autocomplete="off" autocapitalize="off" style="margin-top:10px">
+    <div id="${id}-res" style="margin-top:8px">${partidasResultadosHTML(est)}</div>`;
 }
 
 /* --- importador (solo admin) --- */
@@ -4818,7 +4895,7 @@ A.bpSubir = async () => {
     };
     await Bensol.db.importarBasePrecios({ codigo: im.codigo || bpCodigo(im.nombre, im.anio), nombre: String(im.nombre).trim(), edicion: BP_PARSED.info.nombre || '', anio: parseInt(im.anio, 10) || null }, filas, avance);
     im.fase = 'ok';
-    V.bp.bases = await Bensol.db.listarBasesPrecios();
+    V.bp.bases = await Bensol.db.listarBasesPrecios(); V.bp.arboles = {};
     toast('Base importada.');
   } catch (e) { im.fase = 'error'; im.error = msgError(e); }
   render();
@@ -4830,7 +4907,7 @@ A.bpBorrar = async () => {
   bo.busy = true; bo.error = null; render();
   try {
     await Bensol.db.borrarBasePrecios(bo.id);
-    V.bp.borrar = null; V.bp.bases = await Bensol.db.listarBasesPrecios();
+    V.bp.borrar = null; V.bp.bases = await Bensol.db.listarBasesPrecios(); V.bp.arboles = {};
     const b = V.bp.busq; b.res = null; b.sel = null; b.det = null;
     toast('Base eliminada.');
   } catch (e) { bo.busy = false; bo.error = msgError(e); }
@@ -14895,6 +14972,7 @@ document.addEventListener('click', (e) => {
   if (a === 'bpCancelarBorrar') return A.bpCancelarBorrar();
   if (a === 'bpBorrar') return A.bpBorrar();
   if (a === 'partidaAbrir') { const est = buscadorPartidasDe(d.id); if (est) A.partidasAbrir(est, d.b, d.c); return; }
+  if (a === 'partidaNav') { const est = buscadorPartidasDe(d.id); if (est) A.partidasNav(est, d.n, d.g); return; }
   if (a === 'partidaGrupo') { const est = buscadorPartidasDe(d.id); if (est) { est.grupo = d.g || ''; est.sel = null; est.det = null; render(); A.partidasBuscar(est); } return; }
   if (a === 'partidaIncl') return A.partidaIncluir(d.id, d.o);
   if (a === 'partidaSinMat') return A.partidaSinMaterialPrincipal(d.id);
