@@ -506,6 +506,7 @@ import * as vSchemas from './visitas-schemas.js';
 import * as vForm from './visitas-form.js';
 import * as visitasDB from './visitas-db.js';
 import * as idiomas from './presu-idiomas.js';
+import * as pcalc from './partidas-calc.js';
 
 // Capa Supabase disponible para la Etapa 3 (integración progresiva) y pruebas.
 // La app sigue funcionando con localStorage hasta que se enchufe pieza a pieza.
@@ -4564,6 +4565,10 @@ let BP_PARSED = null; // resultado del análisis del BC3 (pesado: no va en V)
 let BP_INP = null;
 const nuevoBuscadorPartidas = (id) => ({ id: id || 'bp', q: '', grupo: '', res: null, cargando: false, error: null, sel: null, det: null, seq: 0, timer: null });
 Object.assign(V, { bp: { bases: null, grupos: null, error: null, imp: null, borrar: null, busq: nuevoBuscadorPartidas('bp') } });
+// Buscador dentro del editor de presupuesto (etapa 2): estado propio; modo 'presu' añade medición, suministro y «Añadir al presupuesto».
+const nuevoBuscadorPresu = () => Object.assign(nuevoBuscadorPartidas('pp'), { modo: 'presu', abierto: false, cant: '1', excl: [] });
+V.presuBusq = nuevoBuscadorPresu();
+const buscadorPartidasDe = (id) => (id === 'pp' ? V.presuBusq : id === 'bp' ? V.bp.busq : null);
 
 A.abrirBasesPrecios = async () => {
   if (!puedeBuscarPartidas()) return;
@@ -4590,31 +4595,144 @@ A.partidasBuscar = async (est, opts) => {
 A.partidasAbrir = async (est, baseId, codigo) => {
   const k = baseId + '|' + codigo;
   if (est.sel === k) { est.sel = null; est.det = null; return partidasPintar(est); }
-  est.sel = k; est.det = { cargando: true }; partidasPintar(est);
+  est.sel = k; est.det = { cargando: true }; est.cant = '1'; est.excl = []; partidasPintar(est);
   try {
     const [c, l] = await Promise.all([Bensol.db.conceptoPartida(baseId, codigo), Bensol.db.descompuestoPartida(baseId, codigo)]);
     if (est.sel === k) est.det = { c, l };
   } catch (e) { if (est.sel === k) est.det = { error: msgError(e) }; }
   partidasPintar(est);
 };
+/* --- partidas dentro del presupuesto (etapa 2) --- */
+const PARTIDA_SIN_SUMINISTRO = ' (sin suministro de material)';
+const PARTIDA_SIN_SUMINISTRO_TR = { ca: ' (sense subministrament del material)', en: ' (material supply excluded)', de: ' (ohne Materiallieferung)' };
+A.partidasPresuAbrir = async () => {
+  if (!puedeBuscarPartidas() || !enLibre()) return;
+  const est = V.presuBusq; est.abierto = !est.abierto; render();
+  if (!est.abierto) return;
+  if (V.bp.grupos && V.bp.bases) return;
+  try {
+    V.bp.error = null;
+    if (!V.bp.grupos) V.bp.grupos = await Bensol.db.listarGruposPartidas();
+    if (!V.bp.bases) V.bp.bases = await Bensol.db.listarBasesPrecios();
+  } catch (e) { V.bp.error = /relation|does not exist|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa106 en Supabase.' : msgError(e); }
+  render();
+};
+A.partidaIncluir = (id, orden) => {
+  const est = buscadorPartidasDe(id); if (!est || !est.det || !est.det.l) return;
+  const o = Number(orden), i = (est.excl || []).indexOf(o);
+  est.excl = (est.excl || []).slice(); if (i >= 0) est.excl.splice(i, 1); else est.excl.push(o);
+  partidasPintar(est);
+};
+A.partidaSinMaterialPrincipal = (id) => {
+  const est = buscadorPartidasDe(id); if (!est || !est.det || !est.det.l) return;
+  const o = pcalc.materialPrincipal(est.det.l); if (o == null) return;
+  est.excl = [Number(o)]; partidasPintar(est);
+};
+/** Añade la partida abierta al presupuesto en modo libre como línea extra (el servidor calcula totales; ver presuPostGuardarPartidas). */
+A.partidaAnadirPresu = (id) => {
+  const est = buscadorPartidasDe(id), p = V.presu;
+  if (!est || est.modo !== 'presu' || !enLibre() || !est.det || !est.det.c || !est.det.l || p.cargando) return;
+  const k = partidaCalcDe(est);
+  if (!k || !(k.cant > 0)) { avisar('Pon la cantidad (medición).'); return; }
+  const c = est.det.c, lin = est.det.l;
+  const [baseId] = String(est.sel || '').split('|');
+  const fila = (est.res || []).find((r) => r.base_id === baseId && r.codigo === c.codigo) || {};
+  const excluidos = lin.filter((x) => (est.excl || []).map(Number).includes(Number(x.orden)) && x.tipo === 'material').map((x) => x.hijo_codigo);
+  const precioBase = k.calc.precio;
+  const trad = {};
+  ['ca', 'en', 'de'].forEach((l) => { if (c['resumen_' + l] || c['descripcion_' + l]) trad[l] = { resumen: c['resumen_' + l] || null, descripcion: c['descripcion_' + l] || null }; });
+  const ajp = p.ajustesPrecio || {};
+  p.extra.push({
+    producto_ref: c.codigo, descripcion: String(c.resumen || c.codigo) + (excluidos.length ? PARTIDA_SIN_SUMINISTRO : ''),
+    detalle_tecnico: c.descripcion || null, especificaciones: [], cantidad: k.cant, unidad: c.unidad || 'ud',
+    precio_tarifa: pcalc.precioConAjustes(precioBase, ajp), precio_coste: precioBase, dto_linea_pct: 0, iva: 21,
+    seccion: pcalc.seccionDeGrupo(c.grupo, V.bp.grupos),
+    _bp: { base_id: baseId, base_codigo: fila.base_codigo || null, codigo: c.codigo, precio_base: Number(c.precio) || 0, excluidos, precio_unitario: precioBase, traducciones: trad, sin_suministro: excluidos.length > 0 },
+  });
+  est.sel = null; est.det = null; est.excl = []; est.cant = '1';
+  p.guardado = null; p.enTL = false; p.errTL = null;
+  toast('Partida añadida: ' + (c.resumen || c.codigo).slice(0, 60));
+  A.presuRecalcular();
+};
+
+function partidasPresuPanelHTML() {
+  if (!enLibre() || !puedeBuscarPartidas()) return '';
+  const est = V.presuBusq, bp = V.bp;
+  const cuerpo = !est.abierto ? ''
+    : bp.error ? `<div class="sub" style="margin-top:10px">${esc(bp.error)}</div>`
+    : !bp.grupos || !bp.bases ? '<div class="sub" style="margin-top:10px">Cargando…</div>'
+    : !bp.bases.length ? '<div class="sub" style="margin-top:10px">Aún no hay ninguna base de precios cargada. El administrador la importa en Ajustes → Bases de precios.</div>'
+    : partidasBuscadorHTML(est);
+  return `<div style="margin-top:18px;padding-top:12px;border-top:1px solid var(--l1)">
+    <div class="lbl" style="font-size:11px">Partidas de la base de precios</div>
+    <button class="btn btn-gris" data-a="partidasPresuAbrir" style="margin-top:8px;border-radius:99px">${est.abierto ? 'Cerrar el buscador de partidas' : 'Añadir partida de la base'}</button>
+    ${cuerpo}</div>`;
+}
+/** Ajustes de precio opcionales (a 0 = sin efecto). Solo afectan a las líneas que vienen de la base de precios; el coste no cambia. */
+function ajustesPrecioHTML() {
+  if (!enLibre() || !puedeBuscarPartidas()) return '';
+  const a = pcalc.normalizarAjustes(V.presu.ajustesPrecio);
+  const campo = (k, t) => `<div class="row g8" style="align-items:center;margin-top:8px"><span class="sub grow">${t}</span>
+    <input class="inp" data-f="presuAjustePrecio" data-k="${k}" value="${esc(String(a[k] || 0).replace('.', ','))}" inputmode="decimal" style="width:76px;padding:8px 10px;text-align:right"><span class="sub">%</span></div>`;
+  return `<details style="margin-top:18px;padding-top:12px;border-top:1px solid var(--l1)"${pcalc.hayAjustes(a) ? ' open' : ''}>
+    <summary class="lbl" style="font-size:11px;cursor:pointer">Ajustes de precio (opcional)</summary>
+    <div class="tiny" style="margin-top:6px">Por defecto 0: los precios de la base se usan tal cual. Precio de venta = precio de la base × (1 + reforma) × (1 + indirectos) × (1 + gastos generales y beneficio), solo en las partidas de la base; el coste no cambia.</div>
+    ${campo('indirectos', 'Costes indirectos')}${campo('gg_bi', 'Gastos generales + beneficio')}${campo('reforma', 'Coeficiente de reforma')}
+    <button class="pill" data-a="presuRecalcular" style="margin-top:10px;padding:8px 12px">Aplicar</button>
+  </details>`;
+}
+A.presuAjustePrecio = (k, v) => {
+  if (!['indirectos', 'gg_bi', 'reforma'].includes(k)) return;
+  const p = V.presu; p.ajustesPrecio = Object.assign({}, p.ajustesPrecio || {}, { [k]: v });
+  const a = pcalc.normalizarAjustes(p.ajustesPrecio);
+  p.extra.forEach((l) => { if (l._bp) l.precio_tarifa = pcalc.precioConAjustes(l._bp.precio_unitario, a); });
+  p.guardado = null; p.enTL = false; p.errTL = null;
+};
 function partidasPintar(est) { const box = document.getElementById(est.id + '-res'); if (box) box.innerHTML = partidasResultadosHTML(est); }
+/* Cálculo vivo de la partida abierta en modo presupuesto: precio unitario (con las exclusiones de material) e importe. */
+function partidaCalcDe(est) {
+  const d = est.det || {};
+  if (!d.c || !d.l) return null;
+  const calc = pcalc.recalcularPrecioPartida(d.l, est.excl || [], d.c.precio);
+  const cant = Number(String(est.cant == null ? '' : est.cant).replace(',', '.'));
+  return { calc, cant: Number.isFinite(cant) ? cant : 0, importe: Math.round(calc.precio * (Number.isFinite(cant) ? cant : 0) * 100) / 100 };
+}
+function partidaCalcHTML(est) {
+  const k = partidaCalcDe(est); if (!k) return '';
+  return `<div class="row" style="justify-content:space-between;align-items:baseline;gap:12px"><span class="sub">Precio unitario${k.calc.recalculado ? ' (sin el suministro excluido)' : ''}</span><span style="font:600 15px var(--sans)">${esc(fmtPrecio(k.calc.precio))} / ${esc(est.det.c.unidad || 'ud')}</span></div>
+    <div class="row" style="justify-content:space-between;align-items:baseline;gap:12px;margin-top:4px"><span class="sub">Importe (${esc(nfCant.format(k.cant))} × ${esc(nfPrecio.format(k.calc.precio))})</span><span style="font:600 16px var(--sans)">${esc(fmtPrecio(k.importe))}</span></div>`;
+}
+function partidaCalcPintar(est) { const box = document.getElementById(est.id + '-calc'); if (box) box.innerHTML = partidaCalcHTML(est); }
 function partidasDetalleHTML(est) {
   const d = est.det;
   if (!d || d.cargando) return '<div class="sub" style="padding:10px 0">Cargando…</div>';
   if (d.error) return `<div class="sub" style="padding:10px 0">No se pudo cargar: ${esc(d.error)}</div>`;
   const c = d.c || {};
-  const filas = (d.l || []).map((x) => `<tr>
+  const presu = est.modo === 'presu';
+  const k = presu ? partidaCalcDe(est) : null;
+  const excl = new Set((est.excl || []).map(Number));
+  const filas = (d.l || []).map((x) => `<tr${presu && excl.has(Number(x.orden)) ? ' style="opacity:.45"' : ''}>
+      ${presu ? `<td style="padding:5px 6px 5px 0;vertical-align:top;width:26px">${x.tipo === 'material' ? `<input type="checkbox" data-a="partidaIncl" data-id="${esc(est.id)}" data-o="${esc(String(x.orden))}" ${excl.has(Number(x.orden)) ? '' : 'checked'} aria-label="Incluir suministro" style="width:18px;height:18px;margin:0">` : ''}</td>` : ''}
       <td style="padding:5px 6px 5px 0;font:400 11px var(--mono);vertical-align:top">${esc(x.hijo_codigo)}</td>
       <td style="padding:5px 6px;font:400 12px/1.3 var(--sans)">${esc(x.resumen || (x.tipo === 'porcentaje' ? 'Medios auxiliares' : '—'))}</td>
       <td style="padding:5px 6px;font:400 12px var(--sans);white-space:nowrap">${esc(x.unidad || '')}</td>
       <td style="padding:5px 6px;font:400 12px var(--sans);text-align:right;white-space:nowrap">${esc(nfCant.format(Number(x.cantidad)))}</td>
       <td style="padding:5px 6px;font:400 12px var(--sans);text-align:right;white-space:nowrap">${x.tipo === 'porcentaje' ? '—' : esc(nfPrecio.format(Number(x.precio || 0)))}</td>
-      <td style="padding:5px 0 5px 6px;font:600 12px var(--sans);text-align:right;white-space:nowrap">${esc(nfPrecio.format(Number(x.importe || 0)))}</td></tr>`).join('');
+      <td style="padding:5px 0 5px 6px;font:600 12px var(--sans);text-align:right;white-space:nowrap">${esc(nfPrecio.format(Number(presu && k ? (k.calc.importes[x.orden] || 0) : (x.importe || 0))))}</td></tr>`).join('');
+  const hayMat = (d.l || []).some((x) => x.tipo === 'material');
   return `<div style="padding:8px 0 4px">
     ${c.descripcion ? `<div style="font:400 13px/1.45 var(--sans);white-space:pre-line;margin-bottom:10px">${esc(c.descripcion)}</div>` : ''}
     ${filas ? `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
-      <thead><tr>${['Código', 'Concepto', 'Ud', 'Cantidad', 'Precio', 'Importe'].map((h, i) => `<th class="lbl" style="text-align:${i > 2 ? 'right' : 'left'};padding:4px 6px 6px 0;font-weight:400">${h}</th>`).join('')}</tr></thead>
+      <thead><tr>${(presu ? ['Incl.'] : []).concat(['Código', 'Concepto', 'Ud', 'Cantidad', 'Precio', 'Importe']).map((h, i) => `<th class="lbl" style="text-align:${i > (presu ? 3 : 2) ? 'right' : 'left'};padding:4px 6px 6px 0;font-weight:400">${h}</th>`).join('')}</tr></thead>
       <tbody>${filas}</tbody></table></div>` : '<div class="sub">Sin descompuesto.</div>'}
+    ${presu ? `<div style="margin-top:12px">
+      ${hayMat ? `<div class="tiny">Marca o desmarca el suministro de cada material. El precio se recalcula con lo incluido.</div>
+      <div style="margin-top:8px"><span class="chip" data-a="partidaSinMat" data-id="${esc(est.id)}" style="cursor:pointer">Sin suministro del material principal</span></div>` : ''}
+      <div class="row g8" style="align-items:center;margin-top:12px"><span class="lbl">Cantidad (medición)</span>
+        <input class="inp" data-f="partidaCant" data-id="${esc(est.id)}" value="${esc(String(est.cant == null ? '' : est.cant))}" inputmode="decimal" style="width:96px;padding:8px 10px;text-align:right"><span class="tiny">${esc(c.unidad || 'ud')}</span></div>
+      <div id="${esc(est.id)}-calc" style="margin-top:10px">${partidaCalcHTML(est)}</div>
+      <button class="btn btn-verde" data-a="partidaAnadir" data-id="${esc(est.id)}" style="margin-top:12px">Añadir al presupuesto</button>
+    </div>` : ''}
   </div>`;
 }
 function partidasResultadosHTML(est) {
@@ -8321,13 +8439,9 @@ function desgloseFV2HTML(oi) {
 function presuPanelHTML() {
   const p = V.presu, d = p.datos;
   if (!d) return '';
-  const secciones = [];
-  (d.lineas || []).forEach((l) => {
-    const nombre = l.seccion || 'Otros';
-    let s = secciones.find((x) => x.nombre === nombre);
-    if (!s) { s = { nombre, lineas: [] }; secciones.push(s); }
-    s.lineas.push(l);
-  });
+  const secciones = pcalc.agruparPorCapitulos(d.lineas || [], (l) => l.seccion || 'Otros', V.bp.grupos);
+  const conCapitulos = secciones.some((x) => x.ord < 1e6 && x.nombre !== 'Otros');   // solo si hay capítulos de la base: no cambia el resto de presupuestos
+  const importeLinea = (l) => Number(l.importe != null ? l.importe : (Number(l.cantidad) || 0) * (Number(l.precio_tarifa) || 0)) || 0;
   // En el conjunto, cada instalación va en su bloque, con su cabecera y su suma (21-10-2026).
   const nombresFusion = Object.keys(p.fusion || {}).map((c) => [nombreCat(c), c]);
   const grupos = [];
@@ -8357,7 +8471,10 @@ function presuPanelHTML() {
           ${margenLineaHTML(l, p.cat)}
           <div class="tiny row" style="margin-top:3px;opacity:.75;justify-content:space-between;gap:10px"><span>${esc(String(l.cantidad))} ${esc(l.unidad || 'ud')} × ${eur(l.precio_tarifa)}${l.dto_linea_pct ? ' · −' + l.dto_linea_pct + '%' : ''}${l.origen === 'manual' ? ' · añadida a mano' : ''}</span><span style="flex:none"><span data-a="presuAjustarAbrir" data-clave="${esc(claveLineaPresu(l))}" style="color:var(--verde-o);cursor:pointer;margin-right:12px">${(p.ajustes || {})[claveLineaPresu(l)] ? 'Editada ✎' : 'Editar'}</span><span data-a="presuQuitarCalculada" data-clave="${esc(claveLineaPresu(l))}" style="color:var(--rojo);cursor:pointer">Quitar</span></span></div>
         </div>`).join('')}
+        ${conCapitulos ? `<div class="row" style="justify-content:space-between;margin-top:8px"><span class="tiny" style="font-weight:600">Subtotal ${esc(s.nombre)}</span><span class="num" style="font-size:14px">${eur(s.lineas.reduce((t, l) => t + importeLinea(l), 0))}</span></div>` : ''}
       </div>`).join('')}`).join('')}
+      ${conCapitulos && secciones.length > 1 ? `<div style="margin-top:18px;padding:10px 12px;border-radius:12px;background:rgba(20,23,15,.045)"><div class="lbl" style="font-size:11px">Resumen por capítulos</div>
+        ${secciones.map((x) => `<div class="row tiny" style="justify-content:space-between;gap:10px;margin-top:6px"><span>${esc(x.nombre)}</span><span style="font-weight:600">${eur(x.lineas.reduce((t, l) => t + importeLinea(l), 0))}</span></div>`).join('')}</div>` : ''}
       ${(p.quitadas || []).length ? `<div style="margin-top:14px;padding:10px 12px;border-radius:12px;background:rgba(20,23,15,.045)">
         <div class="lbl" style="font-size:11px">Quitadas de este presupuesto · ${(p.quitadas || []).length}</div>
         ${(p.quitadas || []).map((k) => `<div class="row tiny" style="justify-content:space-between;gap:10px;margin-top:6px"><span style="text-decoration:line-through;color:var(--t2)">${esc(k.split('|').slice(1).join('|') || k)}</span><span data-a="presuRecuperarLinea" data-clave="${esc(k)}" style="color:var(--verde-o);cursor:pointer;flex:none">Recuperar</span></div>`).join('')}
@@ -8379,6 +8496,8 @@ function presuPanelHTML() {
         ${avisoTeslaHTML(d.lineas, p.cat)}
       </div>
 
+      ${partidasPresuPanelHTML()}
+      ${ajustesPrecioHTML()}
       <div style="margin-top:18px;padding-top:12px;border-top:1px solid var(--l1)">
         <div class="lbl" style="font-size:11px">Añadir del catálogo</div>
         <div class="sub" style="font-size:12px;margin-top:6px">${enLibre() ? 'Busca por nombre o referencia y toca el producto para sumarlo. Lo que no esté, lo creas como concepto nuevo.' : 'Para cambiar una máquina que propuso el motor o sumar algo que no está en las reglas.'}</div>
@@ -8780,6 +8899,11 @@ A.presuGuardar = async () => {
         for (const l of (d && d.lineas) || []) { const a = ajusteFv2De(p, l), oi = l.origen_inputs; if (!a || !oi || !oi.fv2 || oi.desglose_editado) continue; await visitasDB.guardarLineaPresupuesto(l.id, { origen_inputs: oiConFv2(oi, a.fv2) }); }
       } catch (err) { registrarError('fv2 desglose guardado', err); }
     }
+    // Partidas de la base de precios: origen, desglose y traducciones en cada línea; capítulos en orden; ajustes (etapa 108).
+    if (p.guardado && enLibre()) {
+      try { await presuPostGuardarPartidas(p, p.guardado); }
+      catch (err) { registrarError('presupuesto partidas guardado', err); avisar('Guardado, pero no se pudo completar el detalle de las partidas de la base: ' + msgError(err)); }
+    }
     toast('Presupuesto guardado. Subiéndolo a Teamleader…');
     V.presuLista.cargado = false; A.cargarPresupuestos();
     anotar(suelto ? V.suelto.clienteId : (vv.visita && vv.visita.cliente_id), 'presupuesto', 'Presupuesto de ' + nombreCat(p.cat) + sufijoOpcion() + ' creado' + (r && r.total_venta != null ? ' · ' + eur(r.total_venta) : ''));
@@ -8788,6 +8912,34 @@ A.presuGuardar = async () => {
   // Guardado = a Teamleader, sin más botones.
   if (p.guardado) A.presuGuardadoATL();
 };
+
+/**
+ * Tras guardar un presupuesto libre: el servidor guarda las líneas añadidas como «manual» y sin datos de origen; aquí se
+ * anota en cada línea de la base de precios su origen ('base_precios') y su desglose (origen_inputs, con las traducciones
+ * del resumen), se ordenan las líneas por capítulos y se guardan los ajustes de precio si no son cero.
+ * Los precios y totales NO se tocan (los calcula el servidor).
+ */
+async function presuPostGuardarPartidas(p, id) {
+  const d = await visitasDB.verPresupuesto(id);
+  const guardadas = (d.lineas || []).slice().sort((a, b) => (a.orden || 0) - (b.orden || 0));
+  const usadas = new Set();
+  const aj = pcalc.normalizarAjustes(p.ajustesPrecio);
+  for (const x of p.extra.filter((e) => e._bp)) {
+    const l = guardadas.find((g) => !usadas.has(g.id) && g.origen === 'manual' && g.producto_ref === x.producto_ref && g.descripcion === String(x.descripcion).slice(0, 300));
+    if (!l) continue;
+    usadas.add(l.id);
+    const b = x._bp;
+    await visitasDB.guardarLineaPresupuesto(l.id, { origen: 'base_precios', origen_inputs: {
+      base_id: b.base_id, base_codigo: b.base_codigo, codigo: b.codigo, precio_base: b.precio_base, excluidos: b.excluidos, precio_unitario: b.precio_unitario,
+      precio_venta_unitario: Number(l.precio_tarifa), ajustes: aj, traducciones: b.traducciones || {}, sin_suministro: !!b.sin_suministro } });
+  }
+  // Capítulos en su orden (las secciones que no son de la base van detrás, en su orden actual).
+  if (guardadas.some((l) => pcalc.indiceCapitulo(l.seccion, V.bp.grupos) < 1e6 && l.seccion !== 'Otros')) {
+    const ord = pcalc.agruparPorCapitulos(guardadas, (l) => l.seccion || 'Otros', V.bp.grupos).flatMap((s) => s.lineas);
+    for (let i = 0; i < ord.length; i++) if ((ord[i].orden || 0) !== i + 1) await visitasDB.guardarLineaPresupuesto(ord[i].id, { orden: i + 1 });
+  }
+  if (pcalc.hayAjustes(aj)) await visitasDB.guardarAjustesPresupuesto(id, aj);
+}
 
 /* --- añadir la máquina, del catálogo o a mano --- */
 let presuBuscarT, presuKwhT;
@@ -8891,7 +9043,7 @@ A.presuProductoNuevoGuardar = async () => {
   try {
     const r = await visitasDB.crearProductoCatalogo({ nombre: s.v.nombre, unidad: s.v.unidad, familia: s.v.familia, venta: num(s.v.venta), coste: String(s.v.coste).trim() === '' ? null : num(s.v.coste), detalle_tecnico: s.v.detalle_tecnico });
     const x = r.producto;
-    const seccion = s.v.familia === 'mano_obra' ? 'Mano de obra' : 'Equipos';
+    const seccion = (s.modo !== 'edit' && enLibre() && s.v.capitulo) || (s.v.familia === 'mano_obra' ? 'Mano de obra' : 'Equipos');   // capítulo elegido (presupuesto libre) o el de siempre
     if (s.modo === 'edit' && V.presuEdit) {
       // En la edición entra como línea nueva; el precio de venta ya es el escrito (x.venta).
       V.presuEdit.nuevas.push({ producto_ref: x.referencia, descripcion: x.nombre, detalle_tecnico: x.detalle_tecnico || null, especificaciones: [], cantidad: '1', unidad: x.unidad || 'ud',
@@ -10708,6 +10860,7 @@ function condicionesPresupuestoHTML(d, idioma) {
  * Los textos fijos salen de presu-idiomas.js; las líneas (catálogo, en
  * español) las traduce la función «traducir» y se guardan aquí por sesión. */
 const TRAD = { en: {}, ca: {}, de: {} };
+const RESUMEN_CAP = { es: 'Resumen por capítulos', en: 'Summary by chapter', ca: 'Resum per capítols', de: 'Zusammenfassung nach Kapiteln' };
 /** Quita el «NN · » de delante de una sección para traducir solo el nombre. */
 const partesSeccion = (nombre) => { const m = /^(\d\d) · (.+)$/.exec(String(nombre || '')); return m ? [m[1] + ' · ', m[2]] : ['', String(nombre || '')]; };
 /** Los textos de un presupuesto que hay que traducir (líneas, secciones, notas, título). */
@@ -10725,6 +10878,14 @@ async function traduccionesPresu(d, idioma) {
   idioma = idiomas.idiomaValido(idioma);
   if (idioma === 'es') return (x) => x;
   const cache = TRAD[idioma];
+  // Partidas de la base de precios: si traen resumen/descripción traducidos (ca/en/de) se usan sin llamar al traductor.
+  (d.lineas || []).forEach((l) => {
+    const t = l.origen_inputs && l.origen_inputs.traducciones && l.origen_inputs.traducciones[idioma];
+    if (!t) return;
+    const k = String(l.descripcion == null ? '' : l.descripcion).trim(), kd = String(l.detalle_tecnico == null ? '' : l.detalle_tecnico).trim();
+    if (t.resumen && k && !cache[k]) cache[k] = t.resumen + (l.origen_inputs.sin_suministro ? PARTIDA_SIN_SUMINISTRO_TR[idioma] || '' : '');
+    if (t.descripcion && kd && !cache[kd]) cache[kd] = t.descripcion;
+  });
   const faltan = textosDelPresu(d).filter((x) => !cache[x]);
   if (faltan.length) {
     if (!navigator.onLine) throw new Error('sin conexión no se puede traducir');
@@ -10737,7 +10898,7 @@ async function traduccionesPresu(d, idioma) {
 function presuTraducido(d, tr) {
   const trSec = (n) => { const [pre, nombre] = partesSeccion(n); return nombre ? pre + tr(nombre) : n; };
   return Object.assign({}, d, { titulo: d.titulo ? tr(d.titulo) : d.titulo, lineas: (d.lineas || []).map((l) => Object.assign({}, l, {
-    descripcion: tr(l.descripcion), detalle_tecnico: l.detalle_tecnico ? tr(l.detalle_tecnico) : l.detalle_tecnico, seccion: trSec(l.seccion),
+    descripcion: tr(l.descripcion), detalle_tecnico: l.detalle_tecnico ? tr(l.detalle_tecnico) : l.detalle_tecnico, seccion: trSec(l.seccion), _cap: pcalc.indiceCapitulo(l.seccion, V.bp.grupos),
     origen_inputs: l.origen_inputs && l.origen_inputs.fv2 ? Object.assign({}, l.origen_inputs, { nota: l.origen_inputs.nota ? tr(l.origen_inputs.nota) : l.origen_inputs.nota, condiciones: l.origen_inputs.condiciones ? tr(l.origen_inputs.condiciones) : l.origen_inputs.condiciones }) : l.origen_inputs,
   })) });
 }
@@ -10749,13 +10910,10 @@ function imprimirPresupuestoHTML(d, idioma, tr) {
   const fechaCorta = (iso) => idiomas.fechaIdioma(iso, idioma);
   const lineas = (d.lineas || []).slice().sort((a, b) => (a.orden || 0) - (b.orden || 0));
   const cli = d.cliente || null;
-  const secciones = [];
-  lineas.forEach((l) => {
-    const nombre = l.seccion || T.otros;
-    let s = secciones.find((x) => x.nombre === nombre);
-    if (!s) { s = { nombre, lineas: [] }; secciones.push(s); }
-    s.lineas.push(l);
-  });
+  // Capítulos en el orden de la base (el índice se calculó sobre el nombre en castellano, antes de traducir).
+  const secciones = pcalc.agruparPorCapitulos(lineas, (l) => l.seccion || T.otros, V.bp.grupos, (l) => (l._cap != null ? l._cap : pcalc.indiceCapitulo(l.seccion, V.bp.grupos)));
+  const resumenCap = d.categoria !== 'solar' && secciones.length > 1 && secciones.some((x) => x.ord < 1e6 && x.ord !== pcalc.indiceCapitulo('Otros', V.bp.grupos));
+  const subCap = (ls) => ls.reduce((t, l) => t + Number(l.precio_venta || 0), 0);
   const iva = lineas.length ? Number(lineas[0].iva == null ? 21 : lineas[0].iva) : 21;
   const total = Number(d.total_venta || 0);
 
@@ -10780,6 +10938,8 @@ function imprimirPresupuestoHTML(d, idioma, tr) {
       const fv2 = lineas.find((l) => l.origen_inputs && l.origen_inputs.fv2 && l.origen_inputs.nota);
       return fv2 ? `<div class="nota" style="margin-top:3mm"><div>${esc(fv2.origen_inputs.nota)}</div><div style="margin-top:1mm">${esc(fv2.origen_inputs.condiciones || '')}</div></div>` : '';
     })()}
+    ${resumenCap ? `<table class="grd corte" style="margin-top:5mm"><tr><th>${esc(T.resumen_capitulos || RESUMEN_CAP[idioma] || RESUMEN_CAP.es)}</th><th style="width:25mm;text-align:right">${COL[4]}</th></tr>
+      ${secciones.map((s, k) => `<tr><td>${String(k + 1).padStart(2, '0')} · ${esc(s.nombre)}</td><td class="num">${eur(subCap(s.lineas))}</td></tr>`).join('')}</table>` : ''}
     <table class="dat corte" style="margin-top:5mm;width:95mm;margin-left:auto">
       ${d.dto_global_pct ? `<tr><td colspan="2" style="font-size:7.5pt;color:#5c5c5c">${esc(idiomas.rellena(T.incluye_dto, { n: d.dto_global_pct }))}</td></tr>` : ''}
       <tr><td class="lb">${esc(T.total_sin_iva)}</td><td class="num" style="font-weight:700">${eur(total)}</td></tr>
@@ -10907,6 +11067,15 @@ function vPresupuestoVer() {
   if (!v) { V.view = 'presupuestos'; return vPresupuestos(); }
   const d = v.datos;
   const lineas = d ? (d.lineas || []).slice().sort((a, b) => (a.orden || 0) - (b.orden || 0)) : [];
+  const lineaVerHTML = (l) => `<div style="padding:9px 0;border-bottom:1px solid var(--l1)">
+        <div class="row" style="align-items:baseline;justify-content:space-between;gap:12px">
+          <div class="grow" style="font:500 14px/1.3 var(--sans)">${esc(l.descripcion)}</div>
+          <div class="num" style="font-size:14px;flex:none${l.confirmada === false ? ';color:var(--ambar-o);font-size:12px' : ''}">${l.confirmada === false ? 'Pendiente de confirmar' : eur(l.precio_venta)}</div>
+        </div>
+        ${l.detalle_tecnico ? `<div class="tiny" style="margin-top:3px;font-size:12px;line-height:1.35;color:var(--t2)">${esc(l.detalle_tecnico)}</div>` : ''}
+        ${margenLineaHTML(l, d.categoria)}
+        <div class="tiny" style="margin-top:3px;opacity:.75">${esc(String(l.cantidad))} ${esc(l.unidad || 'ud')} × ${eur(l.precio_tarifa)}${l.dto_linea_pct ? ' · −' + l.dto_linea_pct + '%' : ''}</div>
+      </div>`;
   const editando = !!V.presuEdit;
   return `<div class="hdr-dark">
     <div class="row" style="justify-content:space-between;align-items:center">${volverHTML('<div class="back" data-a="ir" data-v="presupuestos">‹ Presupuestos</div>')}${abrirAparteIcono(true)}</div>
@@ -10922,15 +11091,11 @@ function vPresupuestoVer() {
         <button class="pill ${d.cliente ? '' : 'pill-verde'}" data-a="presuCliAbrir" data-modo="guardado" data-id="${d.id}" style="padding:8px 12px;flex:none">${d.cliente ? 'Copiar para otro cliente' : 'Asignar cliente'}</button>
       </div>
       ${(d.incidencias || []).map((i) => `<div class="tiny" style="margin-bottom:6px;color:${i.nivel === 'error' ? 'var(--rojo)' : 'var(--ambar-o)'}">${i.nivel === 'error' ? '⚠' : '·'} ${esc(i.mensaje)}</div>`).join('')}
-      ${lineas.map((l) => `<div style="padding:9px 0;border-bottom:1px solid var(--l1)">
-        <div class="row" style="align-items:baseline;justify-content:space-between;gap:12px">
-          <div class="grow" style="font:500 14px/1.3 var(--sans)">${esc(l.descripcion)}</div>
-          <div class="num" style="font-size:14px;flex:none${l.confirmada === false ? ';color:var(--ambar-o);font-size:12px' : ''}">${l.confirmada === false ? 'Pendiente de confirmar' : eur(l.precio_venta)}</div>
-        </div>
-        ${l.detalle_tecnico ? `<div class="tiny" style="margin-top:3px;font-size:12px;line-height:1.35;color:var(--t2)">${esc(l.detalle_tecnico)}</div>` : ''}
-        ${margenLineaHTML(l, d.categoria)}
-        <div class="tiny" style="margin-top:3px;opacity:.75">${esc(String(l.cantidad))} ${esc(l.unidad || 'ud')} × ${eur(l.precio_tarifa)}${l.dto_linea_pct ? ' · −' + l.dto_linea_pct + '%' : ''}</div>
-      </div>`).join('')}
+      ${(() => { const caps = pcalc.agruparPorCapitulos(lineas, (l) => l.seccion || 'Otros', V.bp.grupos);
+        if (!caps.some((x) => x.ord < 1e6 && x.nombre !== 'Otros')) return lineas.map(lineaVerHTML).join('');   // sin capítulos de la base: como siempre
+        const sub = (ls) => ls.reduce((t, l) => t + (Number(l.precio_venta) || 0), 0);
+        return caps.map((x) => `<div class="lbl" style="font-size:11px;margin-top:16px">${esc(x.nombre)}</div>${x.lineas.map(lineaVerHTML).join('')}<div class="row" style="justify-content:space-between;margin-top:8px"><span class="tiny" style="font-weight:600">Subtotal ${esc(x.nombre)}</span><span class="num" style="font-size:14px">${eur(sub(x.lineas))}</span></div>`).join('')
+          + (caps.length > 1 ? `<div style="margin-top:18px;padding:10px 12px;border-radius:12px;background:rgba(20,23,15,.045)"><div class="lbl" style="font-size:11px">Resumen por capítulos</div>${caps.map((x) => `<div class="row tiny" style="justify-content:space-between;gap:10px;margin-top:6px"><span>${esc(x.nombre)}</span><span style="font-weight:600">${eur(sub(x.lineas))}</span></div>`).join('')}</div>` : ''); })()}
       <div class="row" style="justify-content:space-between;margin-top:14px;padding-top:12px;border-top:2px solid var(--tinta)">
         <span style="font:600 16px var(--sans)">Total sin IVA</span>
         <span class="num" style="font-size:22px">${eur(d.total_venta)}</span>
@@ -14053,6 +14218,8 @@ function sheet() {
       <div class="lbl" style="margin:12px 0 6px">Descripción larga (opcional)</div><textarea class="inp" data-f="ppn:detalle_tecnico" rows="2">${esc(v.detalle_tecnico)}</textarea>
       <div class="lbl" style="margin:12px 0 6px">Tipo</div>
       <div class="wrap">${FAMILIAS_PROPIAS.map(([k, l]) => `<span class="chip ${v.familia === k ? 'on' : ''}" data-a="presuProductoNuevoFamilia" data-f="${k}" style="cursor:pointer">${l}</span>`).join('')}</div>
+      ${s.modo !== 'edit' && enLibre() ? `<div class="lbl" style="margin:12px 0 6px">Capítulo (opcional)</div>
+      <div class="wrap">${pcalc.listaCapitulos(V.bp.grupos).map((c) => `<span class="chip ${v.capitulo === c.nombre ? 'on' : ''}" data-a="presuCapitulo" data-k="${esc(c.nombre)}" style="cursor:pointer">${esc(c.nombre)}</span>`).join('')}</div>` : ''}
       <div class="row g8" style="margin-top:12px;align-items:flex-end;flex-wrap:wrap">
         <div><div class="lbl" style="margin-bottom:6px">Unidad</div><input class="inp" data-f="ppn:unidad" value="${esc(v.unidad)}" style="width:70px;text-align:center"></div>
         <div><div class="lbl" style="margin-bottom:6px">Venta ud (PVP)</div><input class="inp" data-f="ppn:venta" value="${esc(String(v.venta))}" inputmode="decimal" style="width:110px;text-align:right"></div>
@@ -14727,8 +14894,13 @@ document.addEventListener('click', (e) => {
   if (a === 'bpPedirBorrar') return A.bpPedirBorrar(d.id);
   if (a === 'bpCancelarBorrar') return A.bpCancelarBorrar();
   if (a === 'bpBorrar') return A.bpBorrar();
-  if (a === 'partidaAbrir') { if (V.bp.busq.id === d.id) A.partidasAbrir(V.bp.busq, d.b, d.c); return; }
-  if (a === 'partidaGrupo') { if (V.bp.busq.id === d.id) { const est = V.bp.busq; est.grupo = d.g || ''; est.sel = null; est.det = null; render(); A.partidasBuscar(est); } return; }
+  if (a === 'partidaAbrir') { const est = buscadorPartidasDe(d.id); if (est) A.partidasAbrir(est, d.b, d.c); return; }
+  if (a === 'partidaGrupo') { const est = buscadorPartidasDe(d.id); if (est) { est.grupo = d.g || ''; est.sel = null; est.det = null; render(); A.partidasBuscar(est); } return; }
+  if (a === 'partidaIncl') return A.partidaIncluir(d.id, d.o);
+  if (a === 'partidaSinMat') return A.partidaSinMaterialPrincipal(d.id);
+  if (a === 'partidaAnadir') return A.partidaAnadirPresu(d.id);
+  if (a === 'partidasPresuAbrir') return A.partidasPresuAbrir();
+  if (a === 'presuCapitulo') { const s = V.sheet; if (s && s.tipo === 'presuProductoNuevo') { s.v.capitulo = s.v.capitulo === d.k ? '' : d.k; render(); } return; }
   if (a === 'abrirPlanificacion') return A.abrirPlanificacion();
   if (a === 'planSemana') return A.planSemana(Number(d.d));
   if (a === 'planHoy') return A.planHoy();
@@ -15021,7 +15193,9 @@ document.addEventListener('input', (e) => {
   if (f === 'costeCat') { if (V.sheet) V.sheet.cat = t.value; return; }
   if (f === 'bpNombre') { if (V.bp.imp) V.bp.imp.nombre = t.value; return; }
   if (f === 'bpAnio') { if (V.bp.imp) V.bp.imp.anio = t.value; return; }
-  if (f === 'partidaBuscar') { const est = V.bp.busq; est.q = t.value; clearTimeout(est.timer); est.timer = setTimeout(() => A.partidasBuscar(est), 300); return; }
+  if (f === 'partidaCant') { const est = buscadorPartidasDe(t.dataset.id); if (est) { est.cant = t.value; partidaCalcPintar(est); } return; }
+  if (f === 'presuAjustePrecio') { A.presuAjustePrecio(t.dataset.k, t.value); return; }
+  if (f === 'partidaBuscar') { const est = buscadorPartidasDe(t.dataset.id) || V.bp.busq; est.q = t.value; clearTimeout(est.timer); est.timer = setTimeout(() => A.partidasBuscar(est), 300); return; }
   if (f === 'costesBuscar') { V.costesBuscar = t.value; const box = document.getElementById('costes-lista'); if (box) box.innerHTML = costesListaHTML(); return; }
   if (f === 'costeValor') { if (V.sheet) V.sheet.coste = t.value; return; }
   if (f === 'costeDesde') { if (V.sheet) V.sheet.desde = t.value; return; }

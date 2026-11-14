@@ -612,6 +612,11 @@ export async function guardarLineaPresupuesto(id, cambios) {
   return unwrap(await supabase.from('presupuesto_lineas').update(cambios).eq('id', id).select().single());
 }
 
+/** Ajustes de precio opcionales del presupuesto ({indirectos, gg_bi, reforma} en %; sql/etapa108). */
+export async function guardarAjustesPresupuesto(id, ajustes) {
+  return unwrap(await supabase.from('presupuestos').update({ ajustes }).eq('id', id).select('id').single());
+}
+
 export async function anadirLineaPresupuesto(fila) {
   return unwrap(await supabase.from('presupuesto_lineas').insert(fila).select().single());
 }
