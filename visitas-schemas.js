@@ -574,37 +574,303 @@ const AIRE = {
 };
 
 /* ---------------------------------------------------------------------------
- * VISITA DE OBRA - INSTALACIONES (tipo único de visita de BENSOL, esquema genérico)
- * ------------------------------------------------------------------------- */
+ * VISITA DE OBRA - INSTALACIONES · formulario guiado por capítulos
+ *
+ * 1) «Datos generales de la obra» (siempre).
+ * 2) «Capítulos que intervienen» (multi, obligatorio): mismas claves que los
+ *    grupos del buscador de partidas. Con «instalaciones», además el tipo.
+ * 3) Una sección por capítulo / tipo de instalación marcado, con `si`. Las de
+ *    los no marcados no se pintan, no se validan y no bloquean el guardado.
+ *
+ * `si: { campo, incluye }` (o un array de ellas: todas deben cumplirse) puede
+ * ir en una sección o en un campo. `fotos` de una sección son huecos de foto
+ * etiquetados (campo_ref `obra.<key>`); `obligatoria: true` los exige al cerrar.
+ * Las claves de campo llevan prefijo por capítulo para no chocar en el JSON.
+ * --------------------------------------------------------------------------- */
+const SNS = ['si', 'no', 'no_se'];
+const SN = (key, etiqueta, extra = {}) => Object.assign({ key, etiqueta, tipo: 'opcion', opciones: SNS }, extra);
+const BOOL = (key, etiqueta, extra = {}) => Object.assign({ key, etiqueta, tipo: 'bool' }, extra);
+const NUM = (key, etiqueta, unidad, extra = {}) => Object.assign({ key, etiqueta, tipo: 'numero', unidad }, extra);
+const ENT = (key, etiqueta, extra = {}) => Object.assign({ key, etiqueta, tipo: 'entero' }, extra);
+const TXT = (key, etiqueta, extra = {}) => Object.assign({ key, etiqueta, tipo: 'texto' }, extra);
+const OP = (key, etiqueta, opciones, extra = {}) => Object.assign({ key, etiqueta, tipo: 'opcion', opciones }, extra);
+const MU = (key, etiqueta, opciones, extra = {}) => Object.assign({ key, etiqueta, tipo: 'multi', opciones }, extra);
+const siCap = (c) => ({ campo: 'capitulos', incluye: c });
+const siInst = (t) => [siCap('instalaciones'), { campo: 'tipos_instalacion', incluye: t }];
+
+export const CAPITULOS_TOMA = [
+  { key: 'demoliciones', nombre: 'Demoliciones' },
+  { key: 'mov_tierras', nombre: 'Movimiento de tierras' },
+  { key: 'estructura', nombre: 'Estructura' },
+  { key: 'albanileria', nombre: 'Albañilería' },
+  { key: 'tabiqueria', nombre: 'Tabiquería y pladur' },
+  { key: 'instalaciones', nombre: 'Instalaciones' },
+  { key: 'acabados', nombre: 'Acabados' },
+];
+export const TIPOS_INSTALACION_TOMA = [
+  { key: 'saneamiento', nombre: 'Saneamiento y pluviales' },
+  { key: 'fontaneria', nombre: 'Fontanería' },
+  { key: 'electricidad', nombre: 'Electricidad' },
+  { key: 'clima', nombre: 'Climatización y ventilación' },
+  { key: 'solar', nombre: 'Energía solar' },
+  { key: 'pci', nombre: 'Contraincendios' },
+];
+
 const OBRA = {
   categoria: 'obra',
-  fotos_minimas: [
-    { key: 'estado_actual', etiqueta: 'Estado actual' },
-    { key: 'detalle', etiqueta: 'Detalle de lo que se toca' },
-  ],
   secciones: [
     {
-      id: 'trabajos',
-      titulo: 'Trabajos',
+      id: 'generales',
+      titulo: 'DATOS GENERALES DE LA OBRA',
       campos: [
-        { key: 'descripcion_trabajos', etiqueta: 'Descripción de los trabajos', tipo: 'textarea',
+        OP('tipo_inmueble_obra', 'Tipo de inmueble',
+          ['vivienda_piso', 'vivienda_unifamiliar', 'local', 'hotel', 'comunidad_fachada', 'nave', 'otro']),
+        TXT('planta_altura', 'Planta / altura', { placeholder: 'Ej.: 3ª planta, 9 m de altura' }),
+        SN('ascensor', 'Ascensor o montacargas utilizable', { opciones: ['si', 'no'] }),
+        { key: 'accesos_horarios', etiqueta: 'Accesos y aparcamiento para carga y descarga', tipo: 'textarea',
+          placeholder: 'Calle, ancho, dónde para el camión, metros de acarreo…' },
+        SN('via_publica_ocupacion', 'Ocupación de vía pública necesaria'),
+        TXT('horario_trabajo', 'Horario de trabajo permitido', { placeholder: 'Ej.: L-V 8-18 h, sin ruido en agosto' }),
+        SN('inmueble_habitado', 'Inmueble habitado o en uso durante la obra', { opciones: ['si', 'no'] }),
+        NUM('superficie_actuacion_m2', 'Superficie de actuación aproximada', 'm²'),
+        { key: 'descripcion_trabajos', etiqueta: 'Descripción general de los trabajos', tipo: 'textarea',
           obligatorio: true, placeholder: 'Qué quiere hacer el cliente' },
-        { key: 'estado_actual', etiqueta: 'Estado actual / observaciones', tipo: 'textarea' },
-        { key: 'instalacion', etiqueta: 'Instalaciones que afectan', tipo: 'multi',
-          opciones: ['electricidad', 'fontaneria', 'climatizacion', 'pci', 'domotica', 'otras'] },
-        { key: 'mediciones', etiqueta: 'Mediciones y notas', tipo: 'textarea' },
+        OP('urgencia', 'Urgencia', ['urgente', 'normal', 'sin_prisa']),
+        TXT('fecha_deseada', 'Fecha deseada', { placeholder: 'Ej.: antes de septiembre' }),
+      ],
+      fotos: [
+        { key: 'estado_actual', etiqueta: 'Estado actual', obligatoria: true },
+        { key: 'detalle', etiqueta: 'Detalle de lo que se toca', obligatoria: true },
       ],
     },
     {
-      id: 'logistica',
-      titulo: 'Accesos y plazos',
+      id: 'capitulos',
+      titulo: 'CAPÍTULOS QUE INTERVIENEN',
       campos: [
-        { key: 'accesos_horarios', etiqueta: 'Accesos y horarios', tipo: 'textarea' },
-        { key: 'urgencia', etiqueta: 'Urgencia', tipo: 'opcion', opciones: ['urgente', 'normal', 'sin_prisa'] },
+        MU('capitulos', 'Capítulos', CAPITULOS_TOMA.map((c) => c.key),
+          { obligatorio: true, ayuda: 'Marca todos los que entran en el presupuesto: aparece una sección por cada uno' }),
+        MU('tipos_instalacion', 'Tipo de instalación', TIPOS_INSTALACION_TOMA.map((c) => c.key),
+          { obligatorio: true, si: siCap('instalaciones') }),
+      ],
+    },
+    {
+      id: 'demoliciones', titulo: 'Demoliciones', si: siCap('demoliciones'),
+      campos: [
+        MU('dem_que', 'Qué se demuele', ['tabiques', 'muros', 'pavimentos', 'alicatados', 'falsos_techos', 'cocina',
+          'banos', 'carpinterias', 'cubierta', 'forjado_estructura', 'otros'], { obligatorio: true }),
+        NUM('dem_superficie_m2', 'Superficie a demoler aprox.', 'm²', { obligatorio: true }),
+        OP('dem_pavimento', 'Tipo de pavimento existente', ['ceramico', 'terrazo', 'piedra', 'madera_laminado', 'hormigon', 'otro']),
+        OP('dem_tabiques', 'Tipo de tabiques / muros', ['ladrillo', 'bloque', 'mares', 'pladur', 'hormigon', 'no_se']),
+        TXT('dem_planta', 'Planta donde se trabaja', { obligatorio: true }),
+        OP('dem_escombros', 'Cómo se bajan los escombros', ['ascensor_montacargas', 'escalera_mano', 'tubo_escombros',
+          'grua_camion_pluma', 'planta_baja_directa'], { obligatorio: true }),
+        SN('dem_grua', 'Necesita grúa o medios de elevación'),
+        OP('dem_contenedor', 'Sitio para contenedor', ['calle', 'parcela', 'no_hay', 'sacas']),
+        SN('dem_estructural', 'Elementos estructurales afectados'),
+        SN('dem_amianto', 'Sospecha de fibrocemento / amianto'),
+        MU('dem_anular', 'Instalaciones a anular antes', ['agua', 'electricidad', 'gas', 'clima']),
+        { key: 'dem_conservar', etiqueta: 'Elementos a conservar o proteger', tipo: 'textarea' },
+      ],
+      fotos: [
+        { key: 'dem_zona', etiqueta: 'Zona a demoler', obligatoria: true },
+        { key: 'dem_recorrido', etiqueta: 'Acceso / recorrido de escombros', obligatoria: true },
+      ],
+    },
+    {
+      id: 'mov_tierras', titulo: 'Movimiento de tierras', si: siCap('mov_tierras'),
+      campos: [
+        OP('mt_terreno', 'Tipo de terreno', ['tierra', 'transito', 'roca', 'relleno', 'no_se'], { obligatorio: true }),
+        NUM('mt_volumen_m3', 'Volumen aprox.', 'm³', { ayuda: 'O superficie × profundidad' }),
+        NUM('mt_profundidad_m', 'Profundidad máxima', 'm'),
+        NUM('mt_ancho_acceso_m', 'Ancho libre de acceso para maquinaria', 'm'),
+        OP('mt_maquinaria', 'Acceso para maquinaria', ['retro', 'mini', 'solo_manual'], { obligatorio: true }),
+        OP('mt_destino', 'Destino de las tierras', ['vertedero', 'acopio_parcela', 'relleno']),
+        SN('mt_agua', 'Agua o nivel freático'),
+        { key: 'mt_servicios', etiqueta: 'Servicios enterrados conocidos', tipo: 'textarea' },
+      ],
+      fotos: [{ key: 'mt_zona_acceso', etiqueta: 'Zona y acceso', obligatoria: true }],
+    },
+    {
+      id: 'estructura', titulo: 'Estructura', si: siCap('estructura'),
+      campos: [
+        OP('est_tipo', 'Tipo de estructura existente', ['hormigon', 'metalica', 'muros_carga', 'madera', 'mixta', 'no_se'], { obligatorio: true }),
+        MU('est_actuacion', 'Actuación', ['hueco', 'refuerzo', 'forjado_nuevo', 'escalera', 'cimentacion',
+          'pilares_vigas', 'reparacion_hormigon', 'otra'], { obligatorio: true }),
+        TXT('est_dimensiones', 'Dimensiones / luces'),
+        OP('est_proyecto', 'Existe proyecto o cálculo', ['si', 'no', 'en_redaccion']),
+        SN('est_apeos', 'Necesita apeos / apuntalamiento'),
+        OP('est_hormigon', 'Acceso para hormigón', ['bomba', 'cubilote_grua', 'manual']),
+        { key: 'est_patologias', etiqueta: 'Patologías vistas', tipo: 'textarea' },
+      ],
+      fotos: [
+        { key: 'est_foto1', etiqueta: 'Estructura existente', obligatoria: true },
+        { key: 'est_foto2', etiqueta: 'Zona de actuación', obligatoria: true },
+      ],
+    },
+    {
+      id: 'albanileria', titulo: 'Albañilería', si: siCap('albanileria'),
+      campos: [
+        MU('alb_trabajos', 'Trabajos', ['fabricas', 'enfoscados', 'soleras', 'cubierta', 'impermeabilizacion',
+          'aislamiento', 'recibidos', 'otros'], { obligatorio: true }),
+        NUM('alb_superficie_m2', 'Superficie aprox.', 'm²'),
+        NUM('alb_altura_m', 'Altura de trabajo', 'm'),
+        SN('alb_andamio', 'Necesita andamio'),
+        OP('alb_soporte', 'Estado del soporte', ['bueno', 'regular', 'malo']),
+        OP('alb_ubicacion', 'Interior / exterior', ['interior', 'exterior']),
+      ],
+      fotos: [{ key: 'alb_foto', etiqueta: 'Zona de trabajo', obligatoria: true }],
+    },
+    {
+      id: 'tabiqueria', titulo: 'Tabiquería y pladur', si: siCap('tabiqueria'),
+      campos: [
+        OP('tab_sistema', 'Sistema', ['ladrillo', 'pladur', 'ambos'], { obligatorio: true }),
+        NUM('tab_metros_lineales', 'Metros lineales de tabique', 'm'),
+        NUM('tab_altura_m', 'Altura de tabique', 'm'),
+        NUM('tab_trasdosados_m2', 'Trasdosados', 'm²'),
+        NUM('tab_falso_techo_m2', 'Falso techo', 'm²'),
+        OP('tab_falso_techo_tipo', 'Tipo de falso techo', ['continuo', 'registrable', 'no']),
+        BOOL('tab_acustico', 'Aislamiento acústico requerido'),
+        BOOL('tab_zonas_humedas', 'Zonas húmedas (placa hidrófuga)'),
+        SN('tab_fuego', 'Resistencia al fuego requerida'),
+        ENT('tab_puertas', 'Nº de puertas a recibir'),
+      ],
+      fotos: [{ key: 'tab_foto', etiqueta: 'Zona de tabiquería' }],
+    },
+    {
+      id: 'inst_saneamiento', titulo: 'Instalaciones · Saneamiento y pluviales', si: siInst('saneamiento'),
+      campos: [
+        ENT('san_banos', 'Nº de baños / aseos', { obligatorio: true }),
+        ENT('san_cocinas', 'Nº de cocinas'),
+        SN('san_bajantes', 'Bajantes accesibles'),
+        OP('san_material', 'Material existente', ['pvc', 'fibrocemento', 'hierro_plomo', 'no_se']),
+        MU('san_renueva', 'Se renueva', ['red_interior', 'derivaciones', 'bajantes', 'pluviales']),
+        { key: 'san_arquetas', etiqueta: 'Arquetas o red enterrada', tipo: 'opcion', opciones: ['si', 'no'] },
+        { key: 'san_problemas', etiqueta: 'Problemas actuales', tipo: 'textarea', placeholder: 'Atascos, olores, fugas…' },
+      ],
+      fotos: [{ key: 'san_foto', etiqueta: 'Bajantes / red existente' }],
+    },
+    {
+      id: 'inst_fontaneria', titulo: 'Instalaciones · Fontanería', si: siInst('fontaneria'),
+      campos: [
+        ENT('fon_puntos', 'Nº de puntos de agua aprox.', { obligatorio: true }),
+        OP('fon_acs', 'Producción de ACS', ['termo_electrico', 'caldera_gas', 'aerotermia', 'solar', 'otra']),
+        OP('fon_material', 'Material existente', ['cobre', 'multicapa_pex', 'hierro_plomo', 'no_se']),
+        OP('fon_renueva', 'Se renueva', ['toda', 'parcial', 'solo_aparatos']),
+        TXT('fon_contador', 'Ubicación de contador y llave general'),
+        { key: 'fon_presion', etiqueta: 'Presión o problemas actuales', tipo: 'textarea' },
+      ],
+      fotos: [{ key: 'fon_foto', etiqueta: 'Contador / instalación existente' }],
+    },
+    {
+      id: 'inst_electricidad', titulo: 'Instalaciones · Electricidad', si: siInst('electricidad'),
+      campos: [
+        OP('ele_suministro', 'Tipo de suministro', ['monofasico', 'trifasico', 'no_se'], { obligatorio: true }),
+        NUM('ele_potencia_kw', 'Potencia contratada', 'kW'),
+        OP('ele_cuadro', 'Estado del cuadro', ['actual_diferenciales', 'antiguo', 'a_sustituir']),
+        OP('ele_alcance', 'Alcance', ['completa', 'ampliacion', 'reparacion', 'solo_cuadro', 'iluminacion'], { obligatorio: true }),
+        ENT('ele_puntos', 'Nº aprox. de puntos (enchufes + luces)'),
+        SN('ele_boletin', 'Necesita boletín / legalización'),
+        SN('ele_tierra', 'Toma de tierra'),
+        { key: 'ele_telecom', etiqueta: 'Telecomunicaciones / datos', tipo: 'opcion', opciones: ['si', 'no'] },
+      ],
+      fotos: [{ key: 'ele_cuadro_foto', etiqueta: 'Cuadro eléctrico', obligatoria: true }],
+    },
+    {
+      id: 'inst_clima', titulo: 'Instalaciones · Climatización y ventilación', si: siInst('clima'),
+      campos: [
+        OP('cli_sistema', 'Sistema', ['splits', 'conductos', 'suelo_radiante', 'aerotermia', 'ventilacion_mecanica', 'otro'], { obligatorio: true }),
+        ENT('cli_estancias', 'Nº de estancias a climatizar', { obligatorio: true }),
+        NUM('cli_superficie_m2', 'Superficie', 'm²'),
+        TXT('cli_ubicacion_ue', 'Ubicación de la unidad exterior'),
+        NUM('cli_distancia_m', 'Distancia aprox. interior–exterior', 'm'),
+        BOOL('cli_falso_techo', 'Falso techo disponible para conductos'),
+        BOOL('cli_condensados', 'Desagüe de condensados cercano'),
+        BOOL('cli_retirar', 'Instalación existente a retirar'),
+      ],
+      fotos: [{ key: 'cli_foto_ue', etiqueta: 'Ubicación unidad exterior' }],
+    },
+    {
+      id: 'inst_solar', titulo: 'Instalaciones · Energía solar', si: siInst('solar'),
+      campos: [
+        ENT('sol_placas', 'Nº de placas', { ayuda: 'O la potencia deseada' }),
+        NUM('sol_kwp', 'Potencia deseada', 'kWp'),
+        NUM('sol_orientacion', 'Orientación', '° desde el sur', { ayuda: 'Con la brújula del móvil' }),
+        OP('sol_tipo_cubierta', 'Tipo de cubierta', ['teja_arabe', 'plana_transitable', 'plana_no_transitable',
+          'chapa_sandwich', 'pizarra', 'pergola', 'suelo']),
+        NUM('sol_pendiente', 'Pendiente / inclinación', '°', { ayuda: '0 en cubierta plana, unos 30 en teja' }),
+        NUM('sol_superficie_m2', 'Superficie libre', 'm²', { ayuda: 'Sin obstáculos ni sombras' }),
+        OP('sol_acceso', 'Acceso a la cubierta', ['escalera', 'trampilla', 'solo_exterior']),
+        NUM('sol_dist_inversor_m', 'Distancia cubierta → inversor', 'm'),
+        NUM('sol_dist_cuadro_m', 'Distancia inversor → cuadro general', 'm'),
+        TXT('sol_ubicacion_inversor', 'Sitio del inversor'),
+        OP('sol_sombras', 'Sombras', ['ninguna', 'parcial', 'importante']),
+        TXT('sol_sombras_origen', 'De qué y a qué hora'),
+        OP('sol_cuadro', 'Cuadro general', ['bien', 'sin_espacio', 'antiguo']),
+        OP('sol_suministro', 'Suministro', ['monofasico', 'trifasico']),
+        BOOL('sol_baterias', 'Quiere baterías'),
+      ],
+      fotos: [
+        { key: 'sol_foto_cubierta', etiqueta: 'Cubierta entera' },
+        { key: 'sol_foto_sombras', etiqueta: 'Obstáculos y sombras' },
+        { key: 'sol_foto_cuadro', etiqueta: 'Cuadro y contador' },
+        { key: 'sol_foto_inversor', etiqueta: 'Dónde iría el inversor' },
+      ],
+    },
+    {
+      id: 'inst_pci', titulo: 'Instalaciones · Contraincendios', si: siInst('pci'),
+      campos: [
+        OP('pci_uso', 'Uso del edificio', ['vivienda', 'hotelero', 'comercial', 'industrial', 'garaje', 'otro'], { obligatorio: true }),
+        NUM('pci_superficie_m2', 'Superficie', 'm²'),
+        MU('pci_elementos', 'Elementos', ['extintores', 'bie', 'deteccion_alarma', 'alumbrado_emergencia',
+          'senalizacion', 'rociadores', 'sectorizacion'], { obligatorio: true }),
+        SN('pci_proyecto', 'Existe proyecto o requerimiento de bomberos / OCA'),
+        { key: 'pci_existente', etiqueta: 'Instalación existente', tipo: 'textarea' },
+      ],
+      fotos: [{ key: 'pci_foto', etiqueta: 'Instalación / zona' }],
+    },
+    {
+      id: 'acabados', titulo: 'Acabados', si: siCap('acabados'),
+      campos: [
+        MU('aca_trabajos', 'Trabajos', ['pavimentos', 'alicatados', 'pintura', 'carpinteria_interior',
+          'carpinteria_exterior', 'vidrio', 'cerrajeria', 'otros'], { obligatorio: true }),
+        TXT('aca_pavimento_tipo', 'Pavimento: tipo'),
+        NUM('aca_pavimento_m2', 'Pavimento', 'm²'),
+        OP('aca_material_pavimento', 'Quién suministra el material del pavimento', ['bensol', 'cliente', 'por_definir']),
+        NUM('aca_alicatado_m2', 'Alicatado', 'm²'),
+        NUM('aca_pintura_m2', 'Pintura', 'm² aprox.'),
+        OP('aca_paredes', 'Estado de las paredes', ['bueno', 'desperfectos', 'humedades']),
+        ENT('aca_puertas', 'Carpintería interior: nº de puertas'),
+        ENT('aca_huecos', 'Carpintería exterior: nº de huecos'),
+        OP('aca_material_carp', 'Carpintería exterior: material', ['aluminio', 'pvc', 'madera']),
+        { key: 'aca_calidades', etiqueta: 'Calidades deseadas', tipo: 'textarea' },
+      ],
+      fotos: [{ key: 'aca_foto', etiqueta: 'Zona de acabados', obligatoria: true }],
+    },
+    {
+      // Fichas guardadas con el esquema genérico anterior: sus datos no se pierden.
+      id: 'anteriores', titulo: 'Notas anteriores', soloConDatos: true,
+      campos: [
+        { key: 'estado_actual', etiqueta: 'Estado actual / observaciones', tipo: 'textarea', soloLectura: true },
+        { key: 'instalacion', etiqueta: 'Instalaciones que afectan', tipo: 'multi', soloLectura: true,
+          opciones: ['electricidad', 'fontaneria', 'climatizacion', 'pci', 'domotica', 'otras'] },
+        { key: 'mediciones', etiqueta: 'Mediciones y notas', tipo: 'textarea', soloLectura: true },
       ],
     },
   ],
 };
+
+/** Capítulos y tipos de instalación marcados en una ficha `obra` (o en sus datos).
+ *  Para precargar el buscador de partidas al presupuestar la visita.
+ *  Devuelve { capitulos: [clave…], tipos_instalacion: [clave…] } en orden canónico;
+ *  los tipos solo si «instalaciones» está marcado. Claves = grupos del buscador. */
+export function capitulosDeFicha(ficha) {
+  const d = (ficha && ficha.datos) || ficha || {};
+  const caps = Array.isArray(d.capitulos) ? d.capitulos : [];
+  const tipos = Array.isArray(d.tipos_instalacion) ? d.tipos_instalacion : [];
+  const capitulos = CAPITULOS_TOMA.map((c) => c.key).filter((k) => caps.includes(k));
+  const inst = capitulos.includes('instalaciones');
+  return { capitulos, tipos_instalacion: inst ? TIPOS_INSTALACION_TOMA.map((c) => c.key).filter((k) => tipos.includes(k)) : [] };
+}
 
 export const ESQUEMAS = {
   obra: OBRA,
@@ -690,6 +956,120 @@ export const ETIQUETAS = {
   si_aprovechable: 'Sí, aprovechable', si_a_sustituir: 'Sí, pero a sustituir',
   fachada_vista: 'Fachada vista', canaleta: 'Canaleta', empotrado: 'Empotrado',
   gravedad: 'Por gravedad', bomba: 'Bomba de condensados',
+  // visita de obra por capítulos
+  vivienda_piso: 'Vivienda (piso)',
+  vivienda_unifamiliar: 'Vivienda unifamiliar',
+  hotel: 'Hotel',
+  comunidad_fachada: 'Comunidad / fachada',
+  otro: 'Otro',
+  no_se: 'No se sabe',
+  demoliciones: 'Demoliciones',
+  mov_tierras: 'Movimiento de tierras',
+  estructura: 'Estructura',
+  albanileria: 'Albañilería',
+  tabiqueria: 'Tabiquería y pladur',
+  instalaciones: 'Instalaciones',
+  acabados: 'Acabados',
+  saneamiento: 'Saneamiento y pluviales',
+  electricidad: 'Electricidad',
+  clima: 'Climatización y ventilación',
+  solar: 'Energía solar',
+  tabiques: 'Tabiques',
+  muros: 'Muros',
+  pavimentos: 'Pavimentos',
+  alicatados: 'Alicatados',
+  falsos_techos: 'Falsos techos',
+  cocina: 'Cocina',
+  banos: 'Baños',
+  carpinterias: 'Carpinterías',
+  forjado_estructura: 'Forjado / estructura',
+  otros: 'Otros',
+  ceramico: 'Cerámico',
+  terrazo: 'Terrazo',
+  madera_laminado: 'Madera / laminado',
+  bloque: 'Bloque',
+  ascensor_montacargas: 'Ascensor / montacargas',
+  escalera_mano: 'Escalera a mano',
+  tubo_escombros: 'Tubo de escombros por fachada',
+  grua_camion_pluma: 'Grúa / camión pluma',
+  planta_baja_directa: 'Planta baja directa',
+  calle: 'Sí, en la calle',
+  parcela: 'Sí, en parcela',
+  no_hay: 'No hay',
+  sacas: 'Sacas',
+  agua: 'Agua',
+  gas: 'Gas',
+  tierra: 'Tierra',
+  transito: 'Tránsito',
+  roca: 'Roca',
+  relleno: 'Relleno',
+  retro: 'Retroexcavadora',
+  mini: 'Miniexcavadora',
+  solo_manual: 'Solo manual',
+  vertedero: 'Vertedero',
+  acopio_parcela: 'Acopio en parcela',
+  metalica: 'Metálica',
+  muros_carga: 'Muros de carga',
+  madera: 'Madera',
+  mixta: 'Mixta',
+  hueco: 'Apertura de hueco',
+  refuerzo: 'Refuerzo',
+  forjado_nuevo: 'Forjado nuevo',
+  cimentacion: 'Cimentación',
+  pilares_vigas: 'Pilares / vigas',
+  reparacion_hormigon: 'Reparación de hormigón',
+  otra: 'Otra',
+  en_redaccion: 'En redacción',
+  cubilote_grua: 'Cubilote / grúa',
+  fabricas: 'Fábricas / cerramientos',
+  enfoscados: 'Enfoscados y revocos',
+  soleras: 'Soleras / recrecidos',
+  impermeabilizacion: 'Impermeabilización',
+  aislamiento: 'Aislamiento',
+  recibidos: 'Recibidos',
+  ambos: 'Ambos',
+  continuo: 'Continuo',
+  pvc: 'PVC',
+  fibrocemento: 'Fibrocemento',
+  hierro_plomo: 'Hierro / plomo',
+  red_interior: 'Toda la red interior',
+  derivaciones: 'Solo derivaciones',
+  bajantes: 'Bajantes',
+  pluviales: 'Pluviales',
+  termo_electrico: 'Termo eléctrico',
+  cobre: 'Cobre',
+  multicapa_pex: 'Multicapa / PEX',
+  toda: 'Toda',
+  solo_aparatos: 'Solo aparatos',
+  actual_diferenciales: 'Actual, con diferenciales',
+  completa: 'Instalación completa',
+  reparacion: 'Reparación',
+  solo_cuadro: 'Solo cuadro',
+  iluminacion: 'Iluminación',
+  splits: 'Splits',
+  ventilacion_mecanica: 'Ventilación mecánica',
+  vivienda: 'Vivienda',
+  hotelero: 'Hotelero',
+  comercial: 'Comercial',
+  industrial: 'Industrial',
+  garaje: 'Garaje',
+  extintores: 'Extintores',
+  bie: 'BIE',
+  deteccion_alarma: 'Detección y alarma',
+  alumbrado_emergencia: 'Alumbrado de emergencia',
+  senalizacion: 'Señalización',
+  rociadores: 'Rociadores',
+  sectorizacion: 'Sectorización / puertas EI',
+  carpinteria_interior: 'Carpintería interior',
+  carpinteria_exterior: 'Carpintería exterior',
+  vidrio: 'Vidrio',
+  cerrajeria: 'Cerrajería',
+  bensol: 'BENSOL',
+  cliente: 'El cliente',
+  por_definir: 'Por definir',
+  desperfectos: 'Con desperfectos',
+  humedades: 'Humedades',
+  aluminio: 'Aluminio',
 };
 
 export const etiqueta = (v) => ETIQUETAS[v] || String(v ?? '').replace(/_/g, ' ');
@@ -735,15 +1115,56 @@ export function proponer(categoria, datos, comun) {
 /* ---------------------------------------------------------------------------
  * Validación: qué falta para poder cerrar la ficha.
  * ------------------------------------------------------------------------- */
-export function loQueFalta(esquema, datos) {
+/** ¿Se muestra / se valida esta sección o campo? `si` = {campo, incluye} o array
+ *  de ellas (todas deben cumplirse); `soloConDatos` = solo si algún campo tiene valor.
+ *  Sin `si` ni `soloConDatos` siempre es visible: los esquemas heredados no cambian. */
+const hayValor = (v) => !(v == null || v === '' || (Array.isArray(v) && v.length === 0));
+export function esVisible(x, datos) {
+  if (!x) return false;
+  if (x.soloConDatos && !(x.campos || []).some((c) => hayValor(datos?.[c.key]))) return false;
+  if (!x.si) return true;
+  return (Array.isArray(x.si) ? x.si : [x.si]).every((c) => {
+    const v = datos?.[c.campo];
+    const inc = Array.isArray(c.incluye) ? c.incluye : [c.incluye];
+    return Array.isArray(v) ? inc.some((i) => v.includes(i)) : inc.includes(v);
+  });
+}
+
+/** Huecos de foto del esquema. Con `datos`: los fijos (`fotos_minimas`) más los de
+ *  las secciones visibles. Sin `datos`: todos (para etiquetar fotos ya hechas). */
+export function fotosDe(esquema, datos) {
+  const out = (esquema.fotos_minimas || []).slice();
+  for (const sec of esquema.secciones || []) {
+    if (sec.fotos && (datos === undefined || esVisible(sec, datos))) out.push(...sec.fotos);
+  }
+  return out;
+}
+
+/** Cuántos obligatorios hay ahora mismo (campos visibles + fotos obligatorias visibles). */
+export function totalObligatorios(esquema, datos) {
+  let n = 0;
+  for (const sec of esquema.secciones) {
+    if (!esVisible(sec, datos)) continue;
+    n += sec.campos.filter((c) => c.obligatorio && esVisible(c, datos)).length;
+    n += (sec.fotos || []).filter((f) => f.obligatoria).length;
+  }
+  return n;
+}
+
+/** Qué falta para poder cerrar la ficha. `tieneFoto(key)` (opcional) activa la
+ *  comprobación de las fotos `obligatoria` de las secciones visibles. */
+export function loQueFalta(esquema, datos, tieneFoto) {
   const faltan = [];
   for (const sec of esquema.secciones) {
+    if (!esVisible(sec, datos)) continue;
     for (const c of sec.campos) {
-      if (!c.obligatorio) continue;
-      const v = datos?.[c.key];
-      const vacio = v == null || v === '' ||
-        (Array.isArray(v) && v.length === 0);
-      if (vacio) faltan.push({ seccion: sec.titulo, campo: c.etiqueta });
+      if (!c.obligatorio || !esVisible(c, datos)) continue;
+      if (!hayValor(datos?.[c.key])) faltan.push({ seccion: sec.titulo, campo: c.etiqueta });
+    }
+    if (typeof tieneFoto === 'function') {
+      for (const f of sec.fotos || []) {
+        if (f.obligatoria && !tieneFoto(f.key)) faltan.push({ seccion: sec.titulo, campo: 'Foto: ' + f.etiqueta });
+      }
     }
   }
   return faltan;

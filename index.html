@@ -7325,13 +7325,15 @@ function faltanVisita() {
   vSchemas.loQueFalta(vSchemas.COMUN, d).forEach((x) => out.push('Inmueble: ' + x.campo));
   const cats = d.categorias || [];
   if (!cats.length) out.push('Elegir al menos una categoría');
-  cats.forEach((c) => vSchemas.loQueFalta(vSchemas.ESQUEMAS[c], (V.visitaFichas[c] || {}).datos)
+  cats.forEach((c) => vSchemas.loQueFalta(vSchemas.ESQUEMAS[c], (V.visitaFichas[c] || {}).datos, (k) => !!fotoSrc(c, k))
     .forEach((x) => out.push(nombreCat(c) + ': ' + x.campo)));
   return out;
 }
 
 /* ---------- fotos ---------- */
-const fotosDeCat = (c) => (vSchemas.ESQUEMAS[c] && vSchemas.ESQUEMAS[c].fotos_minimas) || [];
+// Huecos de foto de una categoría. Con `datos`, solo los de las secciones visibles; sin ellos, todos.
+const fotosDeCat = (c, datos) => (vSchemas.ESQUEMAS[c] ? vSchemas.fotosDe(vSchemas.ESQUEMAS[c], datos) : []);
+const datosCat = (c) => (V.visitaFichas[c] || {}).datos || {};
 // La foto local (recién hecha) manda sobre la ya subida. 'pendiente' = subida
 // pero todavía sin enlace firmado para verla.
 function fotoSrc(c, key, adjuntos = V.visitaAdjuntos) {
@@ -7510,7 +7512,7 @@ A.fotoVer = (items, i, cambiar = false) => {
 };
 // Desde la ficha que se está rellenando: las fotos hechas de esa categoría.
 A.fotoVisorForm = (c, key) => {
-  const items = fotosDeCat(c).map((f) => ({ src: fotoSrc(c, f.key), titulo: f.etiqueta, c, key: f.key })).filter((x) => x.src);
+  const items = fotosDeCat(c, datosCat(c)).map((f) => ({ src: fotoSrc(c, f.key), titulo: f.etiqueta, c, key: f.key })).filter((x) => x.src);
   items.forEach((x) => { if (x.src === 'pendiente') x.src = null; });
   A.fotoVer(items, Math.max(0, items.findIndex((x) => x.key === key)), true);
 };
@@ -7591,7 +7593,7 @@ A.guardarVisita = async (completar, trasGuardar) => {
     for (const c of cats) {
       const f = V.visitaFichas[c] || { datos: {} };
       const esq = vSchemas.ESQUEMAS[c];
-      await visitasDB.guardarFicha(d.id, c, normalizarDatos(esq, f.datos), vSchemas.VERSION, !vSchemas.loQueFalta(esq, f.datos).length);
+      await visitasDB.guardarFicha(d.id, c, normalizarDatos(esq, f.datos), vSchemas.VERSION, !vSchemas.loQueFalta(esq, f.datos, (k) => !!fotoSrc(c, k)).length);
     }
     for (const c of (d._catsGuardadas || [])) {
       if (!cats.includes(c)) await visitasDB.quitarFicha(d.id, c);
@@ -8082,14 +8084,15 @@ function resultadosClientesHTML() {
   </div>`).join('');
 }
 
-function fotosHTML(c) {
-  const fotos = fotosDeCat(c); if (!fotos.length) return '';
+// `lista` = huecos propios de una sección (dentro de la ficha); sin ella, los fijos del esquema.
+function fotosHTML(c, datos, lista, enSeccion) {
+  const fotos = lista || ((vSchemas.ESQUEMAS[c] && vSchemas.ESQUEMAS[c].fotos_minimas) || []); if (!fotos.length) return '';
   const hechas = fotos.filter((f) => fotoSrc(c, f.key)).length;
-  return `<div>
-    <div class="row" style="justify-content:space-between;align-items:baseline"><div class="h2">Fotos</div><span class="tiny">${hechas} de ${fotos.length}</span></div>
+  return `<div${enSeccion ? ' style="margin-top:14px"' : ''}>
+    <div class="row" style="justify-content:space-between;align-items:baseline">${enSeccion ? '<div class="lbl">Fotos</div>' : '<div class="h2">Fotos</div>'}<span class="tiny">${hechas} de ${fotos.length}</span></div>
     <div class="rej2" style="margin-top:12px">${fotos.map((f) => {
       const src = fotoSrc(c, f.key);
-      if (!src) return `<div class="foto-hueco" data-a="visitaFoto" data-c="${c}" data-k="${esc(f.key)}">${SVG_CAMARA}<span>${esc(f.etiqueta)}</span></div>`;
+      if (!src) return `<div class="foto-hueco" data-a="visitaFoto" data-c="${c}" data-k="${esc(f.key)}">${SVG_CAMARA}<span>${esc(f.etiqueta)}${f.obligatoria ? ' *' : ''}</span></div>`;
       const fondo = src === 'pendiente' ? '' : `background-image:url('${src}')`;
       return `<div class="foto-v" data-a="fotoVisorForm" data-c="${c}" data-k="${esc(f.key)}" style="${fondo}"><em>${SVG_TICK('#fff', 11)}</em><span>${esc(f.etiqueta)}</span></div>`;
     }).join('')}</div>
@@ -8156,7 +8159,7 @@ function vVisitaNueva() {
     cuerpo = `<div class="col g10">${vSchemas.CATEGORIAS.filter((c) => !c.oculto).map((c) => {
       const on = cats.includes(c.key);
       const esq = vSchemas.ESQUEMAS[c.key];
-      const nf = fotosDeCat(c.key).length;
+      const nf = fotosDeCat(c.key, {}).length;
       return `<div class="card row ${on ? 'elegida' : ''}" data-a="visitaToggleCat" data-c="${c.key}" style="cursor:pointer">
         <div class="grow"><div style="font:600 17px/1.2 var(--sans)">${esc(c.nombre)}</div>
         <div class="sub" style="margin-top:3px">${esc(esq.secciones.slice(0, 4).map((s) => s.titulo).join(' · '))}</div>
@@ -8169,11 +8172,11 @@ function vVisitaNueva() {
     const c = V.visitaCat;
     const esq = vSchemas.ESQUEMAS[c];
     const f = V.visitaFichas[c] || { datos: {}, tocados: {} };
-    const faltan = vSchemas.loQueFalta(esq, f.datos).length;
+    const faltan = vSchemas.loQueFalta(esq, f.datos, (k) => !!fotoSrc(c, k)).length;
     titulo = nombreCat(c);
     sub += faltan ? ` · Faltan ${faltan} obligatorio${faltan === 1 ? '' : 's'}` : ' · Todo lo obligatorio';
     volver = '<div class="volver" data-a="visitaCat" data-c="">‹ Fichas</div>';
-    cuerpo = fotosHTML(c) + vForm.fichaHTML(esq, f.datos, f.tocados);
+    cuerpo = fotosHTML(c, f.datos) + vForm.fichaHTML(esq, f.datos, f.tocados, (sec) => (sec.fotos ? fotosHTML(c, f.datos, sec.fotos, true) : ''));
     pie = '<button class="btn btn-verde" data-a="visitaCat" data-c="">Volver a fichas</button>';
 
   } else if (p === 4) {
@@ -8185,10 +8188,10 @@ function vVisitaNueva() {
       cuerpo = `<div class="col g10">${cats.map((c) => {
         const esq = vSchemas.ESQUEMAS[c];
         const datos = (V.visitaFichas[c] || {}).datos;
-        const faltan = vSchemas.loQueFalta(esq, datos);
-        const total = esq.secciones.reduce((t, s) => t + s.campos.filter((k) => k.obligatorio).length, 0) || 1;
+        const faltan = vSchemas.loQueFalta(esq, datos, (k) => !!fotoSrc(c, k));
+        const total = vSchemas.totalObligatorios(esq, datos || {}) || 1;
         const pct = Math.round(((total - faltan.length) / total) * 100);
-        const fotos = fotosDeCat(c);
+        const fotos = fotosDeCat(c, datos || {});
         const hechas = fotos.filter((x) => fotoSrc(c, x.key)).length;
         return `<div class="card" data-a="visitaCat" data-c="${c}" style="cursor:pointer">
           <div class="row">
@@ -8219,7 +8222,7 @@ function vVisitaNueva() {
     cuerpo = bloqueo
       + tarjetaResumen(cli && cli.nombre ? cli.nombre : 'Sin cliente', '<span class="tiny" data-a="visitaPaso" data-n="2" style="cursor:pointer;color:var(--verde-o)">Editar</span>', vForm.resumenHTML(vSchemas.COMUN, d))
       + cats.map((c) => {
-        const fotos = fotosDeCat(c);
+        const fotos = fotosDeCat(c, datosCat(c));
         const hechas = fotos.filter((x) => fotoSrc(c, x.key)).length;
         return tarjetaResumen(nombreCat(c), `<span class="tiny" data-a="visitaIrFicha" data-c="${c}" style="cursor:pointer;color:var(--verde-o)">Editar</span>`,
           (fotos.length ? `<div class="tiny" style="margin-top:6px">${hechas} de ${fotos.length} fotos</div>` : '')

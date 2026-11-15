@@ -10,7 +10,7 @@
  *   input:  if (f && f.startsWith('vf')) return A.vf(f, t.dataset, t.value);
  * ============================================================================= */
 
-import { etiqueta, proponer } from './visitas-schemas.js';
+import { etiqueta, proponer, esVisible } from './visitas-schemas.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -35,7 +35,12 @@ function campoHTML(c, valor, tocado) {
   const k = esc(c.key);
   let cuerpo = '';
 
-  if (c.tipo === 'texto') {
+  if (c.soloLectura) {
+    // Datos de fichas antiguas: se enseñan, no se editan.
+    const t = valorLegible(c, valor);
+    cuerpo = `<div class="sub" style="white-space:pre-line">${esc(t ?? '—')}</div>`;
+
+  } else if (c.tipo === 'texto') {
     cuerpo = `<input class="inp" data-f="vfCampo" data-k="${k}" value="${esc(valor ?? '')}"
       placeholder="${esc(c.placeholder || '')}">`;
 
@@ -116,15 +121,17 @@ function subcampoHTML(s, valor, listaKey, i) {
 /* ---------------------------------------------------------------------------
  * Una sección y una ficha entera
  * ------------------------------------------------------------------------- */
-export function seccionHTML(sec, datos, tocados = {}) {
+export function seccionHTML(sec, datos, tocados = {}, extra) {
   return `<div class="vf-sec">
     <div class="h2">${esc(sec.titulo)}</div>
-    ${sec.campos.map((c) => campoHTML(c, datos?.[c.key], tocados[c.key])).join('')}
+    ${sec.campos.filter((c) => esVisible(c, datos)).map((c) => campoHTML(c, datos?.[c.key], tocados[c.key])).join('')}
+    ${typeof extra === 'function' ? extra(sec) : ''}
   </div>`;
 }
 
-export function fichaHTML(esquema, datos, tocados = {}) {
-  return esquema.secciones.map((s) => seccionHTML(s, datos, tocados)).join('');
+/** `extra(sec)` (opcional) devuelve HTML que se añade al final de cada sección (fotos). */
+export function fichaHTML(esquema, datos, tocados = {}, extra) {
+  return esquema.secciones.filter((s) => esVisible(s, datos)).map((s) => seccionHTML(s, datos, tocados, extra)).join('');
 }
 
 /* ---------------------------------------------------------------------------
@@ -150,9 +157,10 @@ function valorLegible(c, v) {
  * De aquí salen el resumen de la pantalla, el texto para Teamleader y el PDF.
  */
 export function resumenFilas(esquema, datos) {
-  return (esquema.secciones || []).map((sec) => ({
+  return (esquema.secciones || []).filter((sec) => esVisible(sec, datos)).map((sec) => ({
     titulo: sec.titulo,
     filas: sec.campos
+      .filter((c) => esVisible(c, datos))
       .map((c) => [c.etiqueta, valorLegible(c, datos?.[c.key])])
       .filter(([, v]) => v != null),
   })).filter((s) => s.filas.length);
@@ -160,7 +168,9 @@ export function resumenFilas(esquema, datos) {
 
 export function resumenHTML(esquema, datos) {
   const bloques = esquema.secciones.map((sec) => {
+    if (!esVisible(sec, datos)) return '';
     const filas = sec.campos
+      .filter((c) => esVisible(c, datos))
       .map((c) => [c, valorLegible(c, datos?.[c.key])])
       .filter(([, v]) => v != null);
     if (!filas.length) return '';
@@ -179,7 +189,9 @@ export function resumenHTML(esquema, datos) {
 export function resumenTexto(esquema, datos) {
   const partes = [];
   for (const sec of esquema.secciones) {
+    if (!esVisible(sec, datos)) continue;
     const filas = sec.campos
+      .filter((c) => esVisible(c, datos))
       .map((c) => [c, valorLegible(c, datos?.[c.key])])
       .filter(([, v]) => v != null);
     if (!filas.length) continue;
