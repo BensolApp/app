@@ -1,0 +1,69 @@
+# BENSOL · Control de obra
+
+PWA de control de obra de BENSOL Ingeniería y Construcción (Palma de Mallorca): visitas y toma de datos, citas, presupuestos, firma del cliente, obras con fases, partes, planillas y horas. Producción en https://app.bensolic.es.
+
+Idioma de trabajo: español. Respuestas concisas y directas.
+
+## Dónde vive cada cosa
+
+| Pieza | Dato |
+|---|---|
+| Web | Este repositorio, rama `main`, publicado con GitHub Pages desde la raíz (`CNAME` = app.bensolic.es). Publica en 1-2 minutos tras el push. |
+| Backend | Supabase, proyecto `qmlweijcckzdtnebhbdj` (Postgres con RLS, Storage, Edge Functions en Deno, pg_cron) |
+| Correo | Resend, remitente `noreply@bensolic.es`, respuesta a `info@bensolic.es` |
+| DNS | Hostalia (lo gestiona el dueño) |
+
+**Este repositorio es público.** No subir nunca claves, PIN, datos de clientes, bases de precios de pago (archivos BC3 del colegio) ni precios propios o de terceros. Los secretos van solo en Supabase → Edge Functions → Secrets, y nunca se piden por chat.
+
+Las migraciones SQL y el código de las Edge Functions **no están en este repositorio**: se aplican y despliegan con el conector de Supabase. Para ver el estado real, usar `list_migrations`, `list_edge_functions` y `get_edge_function` (el código desplegado manda).
+
+## Arquitectura de la web
+
+- `index.html`: SPA en un solo archivo (~15.000 líneas, ~1 MB) con `<script type="module">`. No leerlo entero: localizar con `grep -n` y leer tramos.
+  - Las acciones se disparan con atributos `data-a`. **`A.ag(a,d,e)` solo atiende acciones que empiezan por `ag_`**; cualquier otra acción nueva hay que añadirla a la cadena principal `if (a === '...')`, si no, no hace nada.
+  - Escapar todo dato que se pinte con `esc()`.
+  - No usar `alert`, `confirm` ni `prompt`: confirmaciones en pantalla.
+  - Los `<input type="file">` deben estar añadidos al DOM (si no, fallan en iPhone).
+- `sw.js`: service worker. **Subir la versión de caché en cada cambio web** (`bensol-vN` → `N+1`; ahora `bensol-v17`). El código se sirve red-primero; imágenes y `vendor/` desde caché. Todo archivo listado en el precaché tiene que existir (un 404 rompe la instalación).
+- `supabase-client.js` (cliente, supabase-js fijado a una versión exacta), `supabase-auth.js` (login por perfil y PIN), `supabase-db.js` (acceso a datos, exporta `Bensol.db`).
+- `visitas-schemas.js` (tipos de visita y esquemas de toma de datos, con `loQueFalta`, condiciones `si: {campo, incluye}`, `capitulosDeFicha`), `visitas-form.js`, `visitas-db.js`.
+- `presu-idiomas.js`: textos del presupuesto en es / en / ca / de.
+- `bc3-import.js`: lector de BC3 (FIEBDC-3) para importar bases de precios desde la app. `partidas-calc.js`: precio de una partida con exclusión de materiales («sin suministro»).
+- `firmar.html`: página pública donde el cliente ve y firma el presupuesto (por token en la URL).
+- `vendor/`: html2canvas, jsPDF y pdf-lib autoalojados (sin CDN).
+
+## Roles
+
+`admin` (Administración), `jefe` (Encargado), `presupuestos`, `colaborador` (solo sus clientes asignados). Las políticas RLS usan funciones auxiliares (`es_admin()`, `es_jefe()`, `es_motor()`…).
+
+## Marca (nov-2026)
+
+Negro `#1A1A1A`; amarillo `#FABF10` solo en acentos y TOTAL; gris de etiquetas `#F2F2F2`; títulos en Arial Narrow negrita en mayúsculas, texto en Arial. **Sin fondos negros** (se imprimen): títulos de sección en blanco con línea negra fina; correos con cabecera blanca y logo en color. Ningún rastro de Sysefen (empresa de la que procede el código, con permiso) en textos, nombres ni comentarios.
+
+## Cómo trabajar
+
+1. **Web**: cambios mínimos, sin refactorizar ni reformatear (producción con usuarios reales). Antes de publicar:
+   - extraer el `<script type="module">` de `index.html` a un archivo `.mjs` y ejecutar `node --check`; igual con cada `.js` tocado;
+   - revisar el `git diff` completo;
+   - subir la caché de `sw.js`;
+   - commit en español y push a `main` (nunca `--force`).
+2. **Base de datos**: migración nueva `etapaNNN_descripcion` (la última aplicada es la 109), aditiva, con cabecera que explique qué hace y cómo revertir; aplicar con `apply_migration`. Revisar RLS y permisos (`anon` no debe tener acceso nuevo). Probar con SQL dentro de una transacción con `ROLLBACK`.
+3. **Edge Functions**: leer el código desplegado, cambio mínimo, comprobar sintaxis (`deno check` o `esbuild`), desplegar con `verify_jwt: false` (validan la sesión y el rol dentro del código), y revisar logs tras el despliegue. Guardar copia de la versión anterior.
+4. **Comprobar antes de dar algo por hecho**: SQL, logs de Supabase, estado en Resend (si pone «delivered» y no llega, mirar spam).
+5. Al cerrar un tema, resumir en 3-5 líneas qué cambia en «Pendiente».
+
+## Estado (23-11-2026)
+
+- Tipo de visita único: «Visita de obra - Instalaciones» (clave `obra`), con toma de datos guiada por capítulos (demoliciones, movimiento de tierras, estructura, albañilería, tabiquería, instalaciones por tipo, acabados). Los tipos heredados (solar, aerotermia, aire, electricidad) están ocultos pero se conservan para registros antiguos.
+- Categorías de obra de BENSOL con sus fases: RI reforma integral, ON obra nueva, RF rehabilitación de fachada, IN instalaciones, MT mantenimiento (+ OT otro). Las heredadas se muestran solo si la obra ya las tiene.
+- Presupuestos: «Nuevo presupuesto» arranca en `obra` en modo libre. Catálogo de partidas (tablas `partida_*`), importador BC3 en Ajustes → Bases de precios, buscador por pasos (capítulo → tipo de instalación → familia → subcapítulo), «Añadir partida de la base» con opción sin suministro, presupuesto agrupado por capítulos con subtotales y ajustes de precio (indirectos, GG+BI, coeficiente de reforma; por defecto 0).
+- El motor de presupuestos heredado sigue en el código pero no se alcanza desde la interfaz.
+
+## Pendiente
+
+- Importar la base de precios del colegio (COAATMCA 2026) desde la app y probar un presupuesto completo de principio a fin.
+- Probar en uso real: firma de presupuesto, envío de presupuesto y de parte, visita nueva con la toma de datos por capítulos, obra nueva con categorías BENSOL.
+- Precargar el buscador de partidas con los capítulos de la visita (`capitulosDeFicha`).
+- Datos del dueño: IBAN de BENSOL (`PRESU_IBAN`), teléfono en correos, correos reales de avisos, Google Drive.
+- Seguridad (decidido aplazar): reforzar el login por PIN; retirar a `anon` el permiso de ejecutar funciones internas.
+- Limpieza: tareas cron heredadas inactivas, tabla `tl_oauth`, columnas `tl_*` y `drive_*` sin uso.
