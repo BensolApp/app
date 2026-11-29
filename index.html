@@ -4633,7 +4633,7 @@ A.importarConfirmar = async () => {
     im.busy = false;
     const msg = e && e.message ? e.message : 'error';
     if (msg === 'FALTA_ETAPA9') {
-      im.error = 'Falta una actualización del servidor (avisa a Administración): sin esa migración el servidor pisaría todas las horas con la fecha de hoy. No se ha guardado nada.';
+      im.error = 'Falta una actualización del servidor (avisa a Administración): sin ella el servidor pisaría todas las horas con la fecha de hoy. No se ha guardado nada.';
     } else if (/fichajes_empleado_entrada_uk|duplicate key/i.test(msg)) {
       im.error = 'Hay filas que ya estaban cargadas. Vuelve a exportar el CSV solo con lo que falte, o recarga la app para que se vea lo que ya hay.';
     } else {
