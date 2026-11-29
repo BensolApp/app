@@ -3583,6 +3583,19 @@ function horasDeObraEnFecha(oid, fecha) {
   Object.keys(horas).forEach((k) => { horas[k] = cuarto(horas[k]); });
   return horas;
 }
+// Tope de horas de una persona en un día, sumando todos sus partes. Lo fija
+// Administración en Ajustes (columna empresa.tope_horas_dia, etapa 110); sin
+// esa columna, 12 h.
+const topeHorasDia = () => { const n = Number((S.leg || {}).tope_horas_dia); return n > 0 ? n : 12; };
+function errorHorasParte(d) {
+  const con = d.incluidos.filter((id) => (d.horas[id] || 0) > 0);
+  if (!con.length) return 'El parte no tiene horas: incluye al menos a una persona con sus horas.';
+  const tope = topeHorasDia();
+  const delDia = (S.partes || []).filter((p) => p.fecha === d.fecha && p.estado !== 'anulado');
+  const pasados = con.filter((id) => d.horas[id] + delDia.reduce((t, p) => t + (Number((p.horas || {})[id]) || 0), 0) > tope);
+  if (pasados.length) return 'Más de ' + fmtH(tope) + ' h en el día: ' + pasados.map((id) => esExterno(id) ? etiquetaExterno(id) : userById(id).nombre).join(', ') + '. Revisa las horas (cuentan también sus otros partes de ese día).';
+  return '';
+}
 // Partes ya guardados de una obra en un día (para avisar de un parte repetido).
 const partesMismoDia = (oid, fecha) => (S.partes || []).filter((p) => p.obraId === oid && p.fecha === fecha && p.estado !== 'anulado');
 // Sin imputaciones ese día, el encargado parte de la cuadrilla y las horas del
@@ -3614,6 +3627,7 @@ A.nuevoParte = (obraId, planId, seguro) => {
     render(); return;
   }
   V.sheet = null;
+  cargarEmpresaLeg(); // el tope de horas por día puede haber cambiado
   const fecha = hoyISO(); // por defecto, siempre el día en curso
   const horas = horasDeObraEnFecha(oid, fecha);
   // El operario no tiene imputaciones a mano: sus horas salen de su fichaje de
@@ -3786,6 +3800,7 @@ async function comprimir(file, max = 1100, calidad = 0.72) {
 A.aPaso = (p) => {
   sincronizarRuedas();
   if (p === 'p2' && !V.draft.desc.trim()) { avisar('Describe los trabajos realizados.'); return; }
+  if (p === 'p2' && V.view === 'p1') { const eh = errorHorasParte(V.draft); if (eh) { avisar(eh); return; } }
   if (p === 'p3' && !V.draft.firma && !V.draft.clienteAusente) { avisar('Falta la firma del cliente, o marca «Cliente no presente».'); return; }
   V.view = p; render();
 };
@@ -3806,6 +3821,7 @@ A.guardarEnviar = async (enviar) => {
   const d = V.draft; if (!d) return;
   // Dos toques seguidos creaban dos partes iguales.
   if (V.parteBusy) return;
+  const eh = errorHorasParte(d); if (eh) { avisar(eh); return; }
   if (!navigator.onLine) { avisar('Sin conexión — el parte no se ha guardado'); return; }
   V.parteBusy = true; render();
   const empId = empIdDeUser(V.user.id);
@@ -6766,6 +6782,14 @@ function vAjustes() {
       <input class="inp" data-f="empresa" value="${esc(S.empresa)}" placeholder="Nombre de la empresa">
       <input class="inp" data-f="cif" value="${esc(S.cif)}" style="margin-top:8px" placeholder="CIF (sale en el PDF)">
       <input class="inp" data-f="emailCopia" value="${esc(S.emailCopia)}" style="margin-top:8px" type="email" inputmode="email" autocapitalize="off" placeholder="Email de copia (gestoría)">
+    </div>
+    <div class="card" style="margin-bottom:12px">
+      <div style="font:600 15px var(--sans)">Tope de horas por persona y día</div>
+      <div class="sub" style="font-size:12px;margin-top:4px">Un parte no se guarda si alguien pasa de estas horas en el día, sumando sus otros partes. Por defecto, 12 h.</div>
+      <div class="row g8" style="margin-top:10px;align-items:center">
+        <input class="inp grow" data-f="topeHoras" type="number" inputmode="decimal" min="1" max="24" step="0.5" value="${esc(V.topeHorasTxt != null ? V.topeHorasTxt : topeHorasDia())}" style="padding:11px 12px">
+        <div class="btn" data-a="guardarTopeHoras" style="width:auto;padding:11px 16px">Guardar</div>
+      </div>
     </div>` : ''}
 
     ${opts.length ? `<div class="card" style="padding:0;overflow:hidden;margin-bottom:12px">
@@ -10006,6 +10030,14 @@ async function cargarEmpresaLeg() {
   } catch (_) { /* sin etapa 55: se avisa al enviar */ }
 }
 
+A.guardarTopeHoras = async () => {
+  if (!esAdmin()) return;
+  const n = Number(String(V.topeHorasTxt != null ? V.topeHorasTxt : topeHorasDia()).replace(',', '.'));
+  if (!(n >= 1 && n <= 24)) { avisar('El tope tiene que estar entre 1 y 24 horas.'); return; }
+  if (!navigator.onLine) { avisar('Sin conexión — no se ha guardado.'); return; }
+  try { S.leg = await visitasDB.guardarEmpresa({ tope_horas_dia: n }); V.topeHorasTxt = null; save(); toast('Guardado'); render(); }
+  catch (e) { avisar(/tope_horas_dia|does not exist|schema cache/i.test(msgError(e)) ? 'Esta opción aún no está activada en el servidor: de momento se aplica el tope de 12 h.' : 'No se pudo guardar: ' + msgError(e)); }
+};
 A.legGuardarEmpresa = async () => {
   if (!esAdmin()) return;
   if (!navigator.onLine) { avisar('Sin conexión.'); return; }
@@ -14966,6 +14998,7 @@ document.addEventListener('click', (e) => {
   if (a === 'pedirArchivo') return A.pedirArchivo(!!d.foto);
   if (a === 'aPaso') return A.aPaso(d.p);
   if (a === 'parteCancelar') return A.parteCancelar();
+  if (a === 'guardarTopeHoras') return A.guardarTopeHoras();
   if (a === 'parteCancelarSi') return A.parteCancelarSi();
   if (a === 'borrarFirma') return A.borrarFirma();
   if (a === 'guardarEnviar') return A.guardarEnviar(!!d.enviar);
@@ -15307,6 +15340,7 @@ document.addEventListener('input', (e) => {
   if (f === 'presuExtTl') { if (V.sheet) V.sheet.tl = t.value; return; }
   if (f === 'presuExtTitulo') { if (V.sheet) V.sheet.titulo = t.value; return; }
   if (f === 'extNombre' || f === 'extCat') { if (V.draft) V.draft[f] = t.value; return; }
+  if (f === 'topeHoras') { V.topeHorasTxt = t.value; return; }
   if (f === 'categoriaOtra') { if (V.draft) V.draft.categoriaOtra = t.value; return; }
   if (f === 'faseNota') { if (V.sheet) V.sheet.nota = t.value; return; }
   if (f === 'faseNombre') { if (V.sheet) V.sheet.nombre = t.value; return; }
