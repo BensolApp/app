@@ -5734,7 +5734,7 @@ function cardParte(p) {
   const inc = p.nivel !== 'Sin incidencias';
   return `<div class="card" style="margin-bottom:10px;${p.estado === 'anulado' ? 'opacity:.62' : ''}">
     <div class="row" style="align-items:baseline;justify-content:space-between;gap:10px">
-      <div class="tiny" style="letter-spacing:.08em">${esc(p.ref)} · ${fechaCorta(p.creado)}</div>
+      <div class="tiny" style="letter-spacing:.08em">${esc(p.ref)} · ${fechaCorta(p.fecha ? p.fecha + 'T12:00' : p.creado)}</div>
       <span class="badge" style="background:${bg[0]};color:${bg[1]}">${bg[2]}</span>
     </div>
     <div class="h2" style="margin-top:9px">${esc(nombreObra(o))}</div>
