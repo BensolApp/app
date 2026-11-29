@@ -3903,9 +3903,11 @@ function horasDeObraEnFecha(oid, fecha) {
 // Administración en Ajustes (columna empresa.tope_horas_dia, etapa 110); sin
 // esa columna, 12 h.
 const topeHorasDia = () => { const n = Number((S.leg || {}).tope_horas_dia); return n > 0 ? n : 12; };
+// Sin horas (p. ej. el operario que no ha fichado) no se bloquea: solo se avisa.
+const sinHorasParte = (d) => !d.incluidos.some((id) => (d.horas[id] || 0) > 0);
 function errorHorasParte(d) {
   const con = d.incluidos.filter((id) => (d.horas[id] || 0) > 0);
-  if (!con.length) return 'El parte no tiene horas: incluye al menos a una persona con sus horas.';
+  if (!con.length) return '';
   const tope = topeHorasDia();
   const delDia = (S.partes || []).filter((p) => p.fecha === d.fecha && p.estado !== 'anulado');
   const pasados = con.filter((id) => d.horas[id] + delDia.reduce((t, p) => t + (Number((p.horas || {})[id]) || 0), 0) > tope);
@@ -4152,12 +4154,21 @@ async function comprimir(file, max = 1100, calidad = 0.72) {
 }
 A.aPaso = (p) => {
   sincronizarRuedas();
-  if (p === 'p2' && !V.draft.desc.trim()) { avisar('Describe los trabajos realizados.'); return; }
-  if (p === 'p2' && V.view === 'p1') { const eh = errorHorasParte(V.draft) || errorRepartoParte(V.draft); if (eh) { avisar(eh); return; } }
-  if (p === 'p3' && !V.draft.firma && !V.draft.clienteAusente) { avisar('Falta la firma del cliente, o marca «Cliente no presente».'); return; }
+  const desdeP1 = V.view === 'p1' && (p === 'p2' || p === 'p3');
+  if (desdeP1 && !V.draft.desc.trim()) { avisar('Describe los trabajos realizados.'); return; }
+  if (desdeP1) { const eh = errorHorasParte(V.draft) || errorRepartoParte(V.draft); if (eh) { avisar(eh); return; } if (sinHorasParte(V.draft)) toast('Aviso: el parte no lleva horas. Se puede guardar igual.'); }
+  if (p === 'p3' && V.draft.pedirFirma && !V.draft.firma && !V.draft.clienteAusente) { avisar('Falta la firma del cliente, o marca «Cliente no presente».'); return; }
   V.view = p; render();
 };
 A.borrarFirma = () => { V.draft.firma = null; render(); };
+// La firma del cliente es opcional (29-11-2026): solo con la casilla marcada
+// aparece el paso de firma. Al desmarcarla se descarta lo firmado.
+A.togglePedirFirma = () => {
+  const d = V.draft; if (!d) return;
+  d.pedirFirma = !d.pedirFirma;
+  if (!d.pedirFirma) { d.firma = null; d.firmante = ''; d.clienteAusente = false; }
+  render();
+};
 // Sin firma: no se guarda ni trazo ni nombre de firmante. Un parte guardado sin
 // firma significa "cliente no presente": antes era imposible guardarlo sin
 // firmar, así que no hace falta otra columna en la base de datos.
@@ -4187,10 +4198,10 @@ A.guardarEnviar = async (enviar) => {
     nivel_incidencia: d.nivel,
     incidencia: d.nivel !== 'Sin incidencias' ? (d.inc || null) : null,
     observaciones: d.obs || null,
-    firmante: d.clienteAusente ? null : (d.firmante || null),
-    firma: d.clienteAusente ? null : (d.firma || null),
+    firmante: !d.pedirFirma || d.clienteAusente ? null : (d.firmante || null),
+    firma: !d.pedirFirma || d.clienteAusente ? null : (d.firma || null),
     email_cliente: d.email || null,
-    estado: 'firmado',
+    estado: d.pedirFirma ? 'firmado' : 'guardado',
     actualizado_en: ahora,
     // La ayuda externa (etapa 54): {peon: 8, oficial: 4}, solo los que tienen horas.
     horas_externas: Object.fromEntries(d.incluidos
@@ -4319,7 +4330,7 @@ function enviarEmail(p) {
   // app de correo del móvil y NO puede llevar archivos. Decir "se adjunta el
   // PDF" hacía que el cliente recibiera un correo prometiendo algo que no iba.
   // Cuando la app genere el PDF y lo envíe desde el servidor, irá de verdad.
-  lineas.push('', p.firma ? 'Firmado por ' + (p.firmante || 'el cliente') + ' el ' + fechaLarga(p.fecha) + '.' : 'Cliente no presente: parte emitido sin firma del cliente.', '', 'Si necesita el PDF, respóndanos a este correo y se lo hacemos llegar.');
+  lineas.push('', p.firma ? 'Firmado por ' + (p.firmante || 'el cliente') + ' el ' + fechaLarga(p.fecha) + '.' : p.estado === 'firmado' ? 'Cliente no presente: parte emitido sin firma del cliente.' : 'Parte emitido sin firma del cliente.', '', 'Si necesita el PDF, respóndanos a este correo y se lo hacemos llegar.');
   const dest = [p.email, S.emailCopia].filter(Boolean).join(',');
   const url = 'mailto:' + encodeURIComponent(dest) + '?subject=' + encodeURIComponent('Parte de trabajo ' + p.ref + ' — ' + nombreObra(o)) + '&body=' + encodeURIComponent(lineas.join('\n'));
   location.href = url;
@@ -5500,6 +5511,8 @@ function restaurarBorradorParte() {
   if (!b || !b.draft || !V.user || b.user !== V.user.id) return false;
   if (Date.now() - (b.t || 0) > 36 * 3600e3 || !obraById(b.draft.obraId)) { limpiarBorradorParte(); return false; }
   V.draft = b.draft; V.view = /^p[123]$/.test(b.view) ? b.view : 'p1';
+  // Borradores de antes de la firma opcional: si ya iban a firma, la siguen pidiendo.
+  if (V.draft.pedirFirma == null && (V.draft.firma || V.draft.clienteAusente || b.view === 'p2')) V.draft.pedirFirma = true;
   toast('Se recupera el parte que tenías a medias' + (b.sinFotos ? '. Las fotos no cabían: vuelve a adjuntarlas' : '') + '.');
   return true;
 }
@@ -6137,7 +6150,8 @@ function vAlta() {
 /* --- partes --- */
 function cardParte(p) {
   const o = obraById(p.obraId) || { titulo: '—', cliente: '' };
-  const bg0 = { enviado: ['rgba(20,23,15,.07)', 'var(--t2)', 'Enviado'], firmado: ['#e3efe5', 'var(--verde-o)', 'Firmado'], anulado: ['var(--rojo-cl)', 'var(--rojo)', 'Anulado'] }[p.estado];
+  const bg0 = { enviado: ['rgba(20,23,15,.07)', 'var(--t2)', 'Enviado'], firmado: ['#e3efe5', 'var(--verde-o)', 'Firmado'], guardado: ['rgba(20,23,15,.07)', 'var(--t2)', 'Guardado'], anulado: ['var(--rojo-cl)', 'var(--rojo)', 'Anulado'] }[p.estado]
+    || ['rgba(20,23,15,.07)', 'var(--t2)', esc(String(p.estado || '—'))];   // un estado nuevo no rompe la lista
   const bg = bg0 && p.estado === 'firmado' && !p.firma ? [bg0[0], bg0[1], 'Sin firma'] : bg0;
   const inc = p.nivel !== 'Sin incidencias';
   return `<div class="card" style="margin-bottom:10px;${p.estado === 'anulado' ? 'opacity:.62' : ''}">
@@ -7340,9 +7354,9 @@ function vP1() {
     <div class="row g12">
       <div data-a="parteCancelar" class="volver">Cancelar</div>
       <div class="grow" style="text-align:center;font:600 15px var(--sans)">Parte de trabajo</div>
-      <div class="tiny" style="color:rgba(255,255,255,.45)">1/3</div>
+      <div class="tiny" style="color:rgba(255,255,255,.45)">1/${d.pedirFirma ? 3 : 2}</div>
     </div>
-    <div class="pasos"><i class="on"></i><i></i><i></i></div>
+    <div class="pasos"><i class="on"></i>${d.pedirFirma ? '<i></i>' : ''}<i></i></div>
     <div style="font:600 21px/1.15 var(--cond);margin-top:16px">${esc(nombreObra(o))}</div>
     <div class="tiny" style="color:rgba(255,255,255,.5);margin-top:5px">${esc(o.dir || '')} · ${fechaLarga(d.fecha)}</div>
   </div>
@@ -7451,9 +7465,14 @@ function vP1() {
       <div class="dash" data-a="pedirArchivo" data-foto="1">Hacer foto</div>
     </div>
 
+    <div class="card row" data-a="togglePedirFirma" style="margin-top:22px;cursor:pointer">
+      <div class="grow"><div style="font:500 15px var(--sans)">Pedir firma al cliente</div>
+      <div class="sub" style="font-size:12px;margin-top:4px">Solo si hace falta que el cliente lo firme en el móvil. Sin marcar, el parte se guarda sin firma.</div></div>
+      <div class="sw" style="background:${d.pedirFirma ? 'var(--verde)' : 'rgba(20,23,15,.16)'};justify-content:${d.pedirFirma ? 'flex-end' : 'flex-start'}"><i></i></div>
+    </div>
   </div>
   <div style="flex:none;padding:14px 20px calc(14px + var(--safe-b));background:rgba(247,246,243,.96);border-top:1px solid var(--l1)">
-    <button class="btn" data-a="aPaso" data-p="p2">Continuar a la firma</button>
+    <button class="btn" data-a="aPaso" data-p="${d.pedirFirma ? 'p2' : 'p3'}">${d.pedirFirma ? 'Continuar a la firma' : 'Revisar y guardar'}</button>
   </div>`;
 }
 
@@ -7565,10 +7584,10 @@ function docParteHTML(d, previa) {
         <div style="font:400 13px/1.45 var(--sans);color:rgba(20,23,15,.78);margin-top:6px">${esc(d.inc || '—')}</div></div>` : ''}
       ${d.adjuntos.length ? `<div class="lbl" style="margin:14px 0 7px">Adjuntos · ${d.adjuntos.length}</div>
         <div class="wrap">${d.adjuntos.map((a) => a.img ? `<img src="${a.data}" style="width:64px;height:64px;object-fit:cover;border-radius:6px">` : `<div class="tiny" style="padding:8px 10px;background:#efede6;border-radius:6px">${esc(a.nombre)}</div>`).join('')}</div>` : ''}
-      <div class="hr"></div>
+      ${d.pedirFirma ? `<div class="hr"></div>
       <div class="lbl">Conforme el cliente</div>
       ${previa && !d.firma && !d.clienteAusente ? '<div style="margin-top:8px;height:64px;border:1.5px dashed rgba(20,23,15,.3);border-radius:8px;display:flex;align-items:center;justify-content:center;font:600 13px var(--sans);color:var(--t2);letter-spacing:.04em">FIRMA PENDIENTE</div>' : d.clienteAusente ? '<div class="sub" style="font-size:13px;margin-top:4px">Cliente no presente en la finalización de los trabajos. Parte emitido sin firma del cliente.</div>' : (d.firma ? `<img src="${d.firma}" style="width:100%;max-height:90px;object-fit:contain;margin-top:4px">` : '')}
-      <div class="tiny" style="margin-top:2px">${d.clienteAusente ? 'Sin firma' : esc(d.firmante || 'Firmado por el cliente')} · ${new Date().toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
+      <div class="tiny" style="margin-top:2px">${d.clienteAusente ? 'Sin firma' : esc(d.firmante || 'Firmado por el cliente')} · ${new Date().toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
     </div>`;
 }
 /* --- paso 3: vista previa --- */
@@ -7576,21 +7595,21 @@ function vP3() {
   const d = V.draft;
   return `<div class="hdr-dark" style="padding-bottom:16px">
     <div class="row g12">
-      <div data-a="aPaso" data-p="p2" class="volver">‹ Atrás</div>
+      <div data-a="aPaso" data-p="${d.pedirFirma ? 'p2' : 'p1'}" class="volver">‹ Atrás</div>
       <div class="grow" style="text-align:center;font:600 15px var(--sans)">Enviar informe</div>
-      <div class="tiny" style="color:rgba(255,255,255,.45)">3/3</div>
+      <div class="tiny" style="color:rgba(255,255,255,.45)">${d.pedirFirma ? '3/3' : '2/2'}</div>
     </div>
-    <div class="pasos"><i class="on"></i><i class="on"></i><i class="on"></i></div>
+    <div class="pasos"><i class="on"></i>${d.pedirFirma ? '<i class="on"></i>' : ''}<i class="on"></i></div>
   </div>
   <div class="scroll pad" style="padding-bottom:120px">
     ${docParteHTML(d, false)}
     <div class="lbl" style="margin:20px 0 8px">Enviar PDF a</div>
     <input class="inp" data-f="email" value="${esc(d.email)}" type="email" inputmode="email" autocapitalize="off" placeholder="cliente@correo.es">
-    <div class="sub" style="font-size:12px;margin-top:10px">Al pulsar «Firmar y enviar informe», el PDF firmado llega a este correo desde noreply@bensolic.es. Viene puesto el correo de la obra; si está vacío, escríbelo.</div>
+    <div class="sub" style="font-size:12px;margin-top:10px">${d.pedirFirma ? 'Al pulsar «Firmar y enviar informe», el PDF firmado llega' : 'Al pulsar «Guardar y enviar informe», el PDF llega'} a este correo desde noreply@bensolic.es. Viene puesto el correo de la obra; si está vacío, escríbelo.</div>
     <button class="btn btn-gris" data-a="guardarEnviar" data-enviar="" style="margin-top:14px;border-radius:99px" ${V.parteBusy ? 'disabled' : ''}>Guardar sin enviar</button>
   </div>
   <div style="flex:none;padding:14px 20px calc(14px + var(--safe-b));background:rgba(247,246,243,.96);border-top:1px solid var(--l1)">
-    <button class="btn btn-verde" data-a="guardarEnviar" data-enviar="1" ${V.parteBusy ? 'disabled' : ''}>${V.parteBusy ? 'Guardando…' : 'Firmar y enviar informe'}</button>
+    <button class="btn btn-verde" data-a="guardarEnviar" data-enviar="1" ${V.parteBusy ? 'disabled' : ''}>${V.parteBusy ? 'Guardando…' : d.pedirFirma ? 'Firmar y enviar informe' : 'Guardar y enviar informe'}</button>
   </div>`;
 }
 function vOk() {
@@ -7599,7 +7618,7 @@ function vOk() {
     <img src="logo-blanco.png?v=5" alt="" style="width:150px;max-width:52%;margin-bottom:26px">
     <div class="av" style="width:78px;height:78px;background:#fff;color:var(--verde-o);font-size:34px">✓</div>
     <div style="font:600 30px/1.1 var(--cond);color:#fff;margin-top:22px">Parte guardado</div>
-    <div style="font:400 15px/1.5 var(--sans);color:rgba(255,255,255,.85);margin-top:10px;max-width:260px">${esc(p.ref)} ${p.firma ? 'firmado por el cliente.' : 'guardado sin firma: cliente no presente.'}${
+    <div style="font:400 15px/1.5 var(--sans);color:rgba(255,255,255,.85);margin-top:10px;max-width:260px">${esc(p.ref)} ${p.firma ? 'firmado por el cliente.' : p.estado === 'firmado' ? 'guardado sin firma: cliente no presente.' : 'guardado.'}${
       V.okEnvio && V.okEnvio.enviando ? '<br>Enviando a ' + esc(V.okEnvio.a) + '…'
       : V.okEnvio && V.okEnvio.ok ? '<br><b>Enviado a ' + esc(V.okEnvio.a) + '.</b>'
       : V.okEnvio && V.okEnvio.ok === false ? '<br><b>No se pudo enviar:</b> ' + esc(V.okEnvio.err) + '<br>Pulsa «Enviar el parte» para reintentar.'
@@ -15390,6 +15409,7 @@ document.addEventListener('click', (e) => {
   if (a === 'pedirArchivo') return A.pedirArchivo(!!d.foto, !!d.galeria);
   if (a === 'aPaso') return A.aPaso(d.p);
   if (a === 'parteCancelar') return A.parteCancelar();
+  if (a === 'togglePedirFirma') return A.togglePedirFirma();
   if (a === 'guardarTopeHoras') return A.guardarTopeHoras();
   if (a === 'parteCancelarSi') return A.parteCancelarSi();
   if (a === 'borrarFirma') return A.borrarFirma();
