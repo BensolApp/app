@@ -24,7 +24,7 @@ Las migraciones SQL y el código de las Edge Functions **no están en este repos
   - Escapar todo dato que se pinte con `esc()`.
   - No usar `alert`, `confirm` ni `prompt`: confirmaciones en pantalla.
   - Los `<input type="file">` deben estar añadidos al DOM (si no, fallan en iPhone).
-- `sw.js`: service worker. **Subir la versión de caché en cada cambio web** (`bensol-vN` → `N+1`; ahora `bensol-v17`). El código se sirve red-primero; imágenes y `vendor/` desde caché. Todo archivo listado en el precaché tiene que existir (un 404 rompe la instalación).
+- `sw.js`: service worker. **Subir la versión de caché en cada cambio web** (`bensol-vN` → `N+1`; ahora `bensol-v18`). El código se sirve red-primero; imágenes y `vendor/` desde caché. Todo archivo listado en el precaché tiene que existir (un 404 rompe la instalación).
 - `supabase-client.js` (cliente, supabase-js fijado a una versión exacta), `supabase-auth.js` (login por perfil y PIN), `supabase-db.js` (acceso a datos, exporta `Bensol.db`).
 - `visitas-schemas.js` (tipos de visita y esquemas de toma de datos, con `loQueFalta`, condiciones `si: {campo, incluye}`, `capitulosDeFicha`), `visitas-form.js`, `visitas-db.js`.
 - `presu-idiomas.js`: textos del presupuesto en es / en / ca / de.
@@ -60,6 +60,9 @@ Negro `#1A1A1A`; amarillo `#FABF10` solo en acentos y TOTAL; gris de etiquetas `
 - El motor de presupuestos heredado sigue en el código pero no se alcanza desde la interfaz.
 
 ## Pendiente
+
+- «Subir factura» (rama `facturas-recibidas`, sin desplegar): migración `etapa110_facturas_recibidas`, Edge Function `factura-recibida` y `facturas-recibidas.js` en `supabase/` y raíz. Falta: OK de Benjamín, secretos `ANTHROPIC_API_KEY` y `DRIVE_CARPETA_FACTURAS_RECIBIDAS`, aplicar, desplegar y probar con una factura real.
+- Drive: las carpetas por obra que crean `parte-drive`/`factura-recibida` quedan sueltas en la raíz de partes (p. ej. «Finca limonada»); decidir estructura.
 
 - Importar la base de precios del colegio (COAATMCA 2026) desde la app y probar un presupuesto completo de principio a fin.
 - Probar en uso real: firma de presupuesto, envío de presupuesto y de parte, visita nueva con la toma de datos por capítulos, obra nueva con categorías BENSOL.

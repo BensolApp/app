@@ -1,0 +1,125 @@
+// BENSOL · Facturas recibidas («Subir factura»)
+//
+// Módulo sin dependencias de la app para poder reutilizarlo en MaresApp:
+//   armarPdf(archivos, PDFLib)  fotos y/o PDF → un solo PDF (una foto = una página)
+//   extraer / confirmar / marcarEstado / listar  hablan con la Edge Function
+//   `factura-recibida` y con la tabla `facturas_recibidas`.
+// La marca (BENSOL / MARES) la pasa quien llama.
+
+const A4 = [595.28, 841.89];     // puntos
+const MARGEN = 18;
+const LADO_MAX = 2000;           // px: legible y por debajo de ~400 KB por página
+
+// Foto → JPEG enderezado (la orientación EXIF se aplica al decodificar),
+// reducido y con un ajuste suave de niveles para que el papel quede blanco.
+async function fotoAJpeg(file) {
+  let bmp;
+  try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (_) { bmp = await createImageBitmap(file); }
+  const k = Math.min(1, LADO_MAX / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  const g = c.getContext('2d');
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  if (bmp.close) bmp.close();
+  try { nivelar(g, c.width, c.height); } catch (_) { /* sin ajuste */ }
+  const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.82));
+  return { bytes: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height };
+}
+
+// Estira el histograma de luminancia (percentiles 2 % y 98 %): quita el gris
+// de las fotos con poca luz sin tocar el color. Si la foto ya va bien, casi no cambia.
+function nivelar(g, w, h) {
+  const img = g.getImageData(0, 0, w, h), d = img.data, hist = new Uint32Array(256);
+  for (let i = 0; i < d.length; i += 16) hist[(d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8]++;
+  const total = hist.reduce((a, b) => a + b, 0);
+  let acc = 0, lo = 0, hi = 255;
+  for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > total * 0.02) { lo = v; break; } }
+  acc = 0;
+  for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > total * 0.02) { hi = v; break; } }
+  if (hi - lo < 40 || (lo < 12 && hi > 243)) return;
+  const esc = 255 / (hi - lo);
+  for (let i = 0; i < d.length; i += 4) {
+    d[i] = (d[i] - lo) * esc; d[i + 1] = (d[i + 1] - lo) * esc; d[i + 2] = (d[i + 2] - lo) * esc;
+  }
+  g.putImageData(img, 0, 0);
+}
+
+/** archivos: File[] (imágenes y/o PDF). PDFLib: window.PDFLib ya cargado. */
+export async function armarPdf(archivos, PDFLib) {
+  const { PDFDocument } = PDFLib;
+  const doc = await PDFDocument.create();
+  for (const f of archivos) {
+    const esPdf = /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name || '');
+    if (esPdf) {
+      const otro = await PDFDocument.load(await f.arrayBuffer(), { ignoreEncryption: true });
+      const paginas = await doc.copyPages(otro, otro.getPageIndices());
+      paginas.forEach((p) => doc.addPage(p));
+      continue;
+    }
+    if (!/^image\//.test(f.type) && !/\.(jpe?g|png|heic|heif|webp)$/i.test(f.name || '')) throw new Error(`«${f.name}» no es una foto ni un PDF`);
+    const j = await fotoAJpeg(f);
+    const img = await doc.embedJpg(j.bytes);
+    const apaisada = j.w > j.h;
+    const [W, H] = apaisada ? [A4[1], A4[0]] : A4;
+    const k = Math.min((W - 2 * MARGEN) / j.w, (H - 2 * MARGEN) / j.h);
+    const p = doc.addPage([W, H]);
+    p.drawImage(img, { x: (W - j.w * k) / 2, y: (H - j.h * k) / 2, width: j.w * k, height: j.h * k });
+  }
+  if (!doc.getPageCount()) throw new Error('no hay nada que subir');
+  const bytes = await doc.save();
+  return { bytes, paginas: doc.getPageCount(), blob: new Blob([bytes], { type: 'application/pdf' }) };
+}
+
+function aBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+async function llamar(supabase, cuerpo) {
+  const { data, error } = await supabase.functions.invoke('factura-recibida', { body: cuerpo });
+  if (error) {
+    let msg = error.message || 'error';
+    const nombre = error.name || '';
+    if (nombre === 'FunctionsFetchError' || nombre === 'FunctionsRelayError' || /failed to (send|fetch)/i.test(msg)) {
+      msg = 'la función factura-recibida no está subida todavía';
+    } else {
+      try {
+        const ctx = error.context;
+        if (ctx && typeof ctx.clone === 'function') { const c = await ctx.clone().json(); if (c && c.error) msg = c.error; }
+      } catch (_) { /* no era JSON */ }
+    }
+    throw new Error(msg);
+  }
+  if (data && data.error) throw new Error(data.error);
+  return data;
+}
+
+/** Sube el PDF, lo lee la IA y queda «pendiente de revisión». Devuelve la fila. */
+export async function extraer(supabase, { marca = 'BENSOL', obraId = null, pdf }) {
+  if (pdf.bytes.length > 10 * 1048576) throw new Error('el PDF pasa de 10 MB: haz menos fotos o más pequeñas');
+  const r = await llamar(supabase, { accion: 'extraer', marca, obra_id: obraId, pdf_base64: aBase64(pdf.bytes), paginas: pdf.paginas });
+  return r.factura;
+}
+
+/** Guarda lo revisado, pasa a «revisada» y copia a Drive. Devuelve { factura, avisos }. */
+export async function confirmar(supabase, id, campos) {
+  const r = await llamar(supabase, { accion: 'confirmar', id, campos });
+  return { factura: r.factura, avisos: r.avisos || [] };
+}
+
+export async function marcarEstado(supabase, id, estado) {
+  return (await llamar(supabase, { accion: 'estado', id, estado })).factura;
+}
+
+/** Facturas visibles para quien llama (RLS: ve_costes() o las suyas). */
+export async function listar(supabase, { marca = 'BENSOL', estado = null, limite = 50 } = {}) {
+  let q = supabase.from('facturas_recibidas').select('*').eq('marca', marca).order('creado_en', { ascending: false }).limit(limite);
+  if (estado) q = q.eq('estado', estado);
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
+export const ESTADOS = { pendiente_revision: 'Pendiente de revisar', revisada: 'Revisada', pagada: 'Pagada' };
