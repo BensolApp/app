@@ -5831,7 +5831,8 @@ function vAlta() {
 /* --- partes --- */
 function cardParte(p) {
   const o = obraById(p.obraId) || { titulo: '—', cliente: '' };
-  const bg0 = { enviado: ['rgba(20,23,15,.07)', 'var(--t2)', 'Enviado'], firmado: ['#e3efe5', 'var(--verde-o)', 'Firmado'], guardado: ['rgba(20,23,15,.07)', 'var(--t2)', 'Guardado'], anulado: ['var(--rojo-cl)', 'var(--rojo)', 'Anulado'] }[p.estado];
+  const bg0 = { enviado: ['rgba(20,23,15,.07)', 'var(--t2)', 'Enviado'], firmado: ['#e3efe5', 'var(--verde-o)', 'Firmado'], guardado: ['rgba(20,23,15,.07)', 'var(--t2)', 'Guardado'], anulado: ['var(--rojo-cl)', 'var(--rojo)', 'Anulado'] }[p.estado]
+    || ['rgba(20,23,15,.07)', 'var(--t2)', esc(String(p.estado || '—'))];   // un estado nuevo no rompe la lista
   const bg = bg0 && p.estado === 'firmado' && !p.firma ? [bg0[0], bg0[1], 'Sin firma'] : bg0;
   const inc = p.nivel !== 'Sin incidencias';
   return `<div class="card" style="margin-bottom:10px;${p.estado === 'anulado' ? 'opacity:.62' : ''}">
