@@ -3954,7 +3954,7 @@ A.guardarEnviar = async (enviar) => {
     } catch (e) {
       if (e && e.noDesplegada) {
         V.okEnvio = null; render();
-        avisar('El envío directo no está activo. Te abro compartir para mandarlo tú.');
+        avisar((navigator.onLine ? 'No se pudo usar el envío directo.' : 'Sin conexión.') + ' Te abro compartir para mandarlo tú.');
         return A.compartirParte(p.id);
       }
       V.okEnvio = { ok: false, err: (e && e.message) || 'No se pudo enviar.' };
@@ -4243,7 +4243,7 @@ A.confirmarEnvioParte = async () => {
     s.busy = false;
     if (e && e.noDesplegada) {
       V.sheet = null; render();
-      avisar('El envío directo aún no está activo. Te abro compartir para mandarlo tú.');
+      avisar((navigator.onLine ? 'No se pudo usar el envío directo.' : 'Sin conexión.') + ' Te abro compartir para mandarlo tú.');
       return A.compartirParte(p.id);
     }
     s.err = (e && e.message) || 'No se pudo enviar.';
