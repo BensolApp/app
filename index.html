@@ -15236,6 +15236,9 @@ document.addEventListener('drop', (e) => {
 document.addEventListener('input', (e) => {
   const t = e.target;
   const f = t.dataset.f, fm = t.dataset.fm;
+  // El parte a medias se guarda también al teclear, no solo al repintar: lo
+  // recién escrito sobrevive a una recarga o a que se cierre la app.
+  if (/^p[123]$/.test(V.view) && V.draft) programarBorradorParte();
   if (fm) {
     const [id, k] = fm.split(':');
     const m = V.draft.mats.find((x) => x.id === id); if (m) m[k] = t.value;
