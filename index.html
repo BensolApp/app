@@ -3583,6 +3583,23 @@ function horasDeObraEnFecha(oid, fecha) {
   Object.keys(horas).forEach((k) => { horas[k] = cuarto(horas[k]); });
   return horas;
 }
+// Partes ya guardados de una obra en un día (para avisar de un parte repetido).
+const partesMismoDia = (oid, fecha) => (S.partes || []).filter((p) => p.obraId === oid && p.fecha === fecha && p.estado !== 'anulado');
+// Sin imputaciones ese día, el encargado parte de la cuadrilla y las horas del
+// último parte de esa obra (lo normal es que repita la misma gente). Las revisa
+// antes de seguir; se le dice de qué día salen.
+function precargarDeUltimoParte(d) {
+  if (!puedeCrear() || Object.keys(d.horas).length) return;
+  const ult = (S.partes || []).filter((p) => p.obraId === d.obraId && p.estado !== 'anulado' && p.fecha && p.fecha < d.fecha)
+    .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0];
+  if (!ult) return;
+  const horas = {};
+  Object.keys(ult.horas || {}).forEach((id) => { if ((ult.horas[id] || 0) > 0 && (esExterno(id) || S.users.some((u) => u.id === id))) horas[id] = ult.horas[id]; });
+  if (!Object.keys(horas).length) return;
+  d.horas = horas; d.incluidos = Object.keys(horas);
+  d.extras = d.incluidos.filter(esExterno);
+  d.precargaDe = ult.fecha;
+}
 A.nuevoParte = (obraId, planId, seguro) => {
   // Sin obra por defecto: un parte que sale con una obra puesta "porque sí" se
   // firma sin mirar y acaba con las horas en el cliente equivocado.
@@ -3609,6 +3626,7 @@ A.nuevoParte = (obraId, planId, seguro) => {
     mats: [], nivel: 'Sin incidencias', inc: '', adjuntos: [],
     importe: '', obs: '', firmante: '', firma: null, email: o.email || '',
   };
+  precargarDeUltimoParte(V.draft);
   V.view = 'p1'; render();
 };
 // Cambiar la fecha del parte (p. ej. hacer hoy un parte de la semana pasada).
@@ -3621,6 +3639,8 @@ A.parteFecha = (v) => {
   const horas = horasDeObraEnFecha(V.draft.obraId, v);
   V.draft.horas = horas;
   V.draft.incluidos = Object.keys(horas);
+  V.draft.precargaDe = null;
+  precargarDeUltimoParte(V.draft);
   render();
 };
 A.pcampo = (k, val) => { V.draft[k] = val; };
@@ -6935,6 +6955,7 @@ function vP1() {
       <input class="inp" data-f="parteFecha" type="date" value="${d.fecha}" max="${hoyISO()}" style="flex:1;padding:11px 12px">
     </div>
     <div class="tiny" style="margin-bottom:18px">${d.fecha === hoyISO() ? 'Hoy. Cámbiala si el parte es de otro día.' : 'Parte de un día anterior. Las horas salen de las imputaciones de ese día.'}</div>
+    ${(() => { const rep = partesMismoDia(d.obraId, d.fecha); return rep.length ? `<div class="card" style="margin:-8px 0 18px;padding:11px 13px;background:#f6eddb;color:var(--ambar-o);font:500 13px/1.35 var(--sans)">Ya hay ${rep.length === 1 ? 'un parte' : rep.length + ' partes'} de esta obra para este día (${rep.map((p) => esc(p.ref)).join(', ')}). Sigue solo si es otro distinto.</div>` : ''; })()}
     <div class="lbl" style="margin-bottom:8px">Trabajos realizados</div>
     <textarea class="inp" data-f="desc" rows="4" placeholder="Qué se ha hecho hoy en la obra...">${esc(d.desc)}</textarea>
     ${avanceParteHTML(d)}
@@ -6946,6 +6967,7 @@ function vP1() {
         <div class="tiny">pasos de 15 min</div>
       </div>
     </div>
+    ${d.precargaDe ? `<div class="tiny" style="margin:-2px 0 8px;color:var(--ambar-o)">Cuadrilla y horas copiadas del último parte de esta obra (${fechaCorta(d.precargaDe + 'T12:00')}). Revísalas.</div>` : ''}
     <div class="card" style="padding:0;overflow:hidden">
       ${(puedeCrear() ? equipo() : equipo().filter((uu) => uu.id === V.user.id)).map((uu, i) => { const id = uu.id; const on = d.incluidos.includes(id); return `<div style="padding:12px 13px;${i ? 'border-top:1px solid var(--l1)' : ''}">
         <div class="row" data-a="togglePersona" data-id="${id}" style="gap:10px;cursor:pointer;padding:4px 0">
