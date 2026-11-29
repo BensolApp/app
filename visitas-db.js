@@ -261,9 +261,9 @@ async function invocar(nombre, cuerpo) {
     let msg = error.message || 'error';
     const clase = error.name || '';
     if (clase === 'SesionCaducada') { /* el mensaje ya es claro */ } else if (clase === 'FunctionsFetchError' || clase === 'FunctionsRelayError' || /failed to (send|fetch)/i.test(msg)) {
-      // El navegador no llegó a la función: o no está subida, o está subida
-      // una versión sin CORS, o no hay red. No se puede distinguir desde aquí.
-      msg = 'no se pudo llamar a la función ' + nombre + ' (no está subida, o está subida una versión antigua)';
+      // El navegador no llegó a la función. Casi siempre es la red (antes se
+      // decía «no está subida» y despistaba): sin red se dice así.
+      msg = navigator.onLine === false ? 'sin conexión: revisa la cobertura y vuelve a intentarlo' : 'no se pudo conectar con el servidor: revisa la conexión y vuelve a intentarlo';
     } else {
       try {
         const ctx = error.context;

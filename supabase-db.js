@@ -616,7 +616,7 @@ export async function enviarParteCorreo({ para, copia, asunto, texto, pdfBlob, n
         if (cuerpo && cuerpo.error) msg = cuerpo.error;
       }
     } catch (_) { /* cuerpo no JSON */ }
-    const e = new Error(noDesplegada ? 'La función enviar-parte no está desplegada todavía.' : msg);
+    const e = new Error(navigator.onLine === false ? 'Sin conexión: revisa la cobertura y vuelve a intentarlo.' : noDesplegada ? 'No se pudo conectar con el servicio de correo.' : msg);
     e.noDesplegada = noDesplegada;
     throw e;
   }
@@ -640,7 +640,7 @@ export async function subirParteADrive(parteId, pdfBlob) {
     let msg = error.message || 'error';
     const nombre = error.name || '';
     if (nombre === 'SesionCaducada') { /* el mensaje ya es claro */ } else if (nombre === 'FunctionsFetchError' || nombre === 'FunctionsRelayError' || /failed to (send|fetch)/i.test(msg)) {
-      msg = 'la función parte-drive no está subida todavía';
+      msg = navigator.onLine === false ? 'sin conexión: revisa la cobertura y vuelve a intentarlo' : 'no se pudo conectar con el servidor: revisa la conexión y vuelve a intentarlo';
     } else {
       try {
         const ctx = error.context;
@@ -767,7 +767,7 @@ export async function subirPlanillaADrive(documentoId) {
     let msg = error.message || 'error';
     const nombre = error.name || '';
     if (nombre === 'SesionCaducada') { /* el mensaje ya es claro */ } else if (nombre === 'FunctionsFetchError' || nombre === 'FunctionsRelayError' || /failed to (send|fetch)/i.test(msg)) {
-      msg = 'la función planilla-drive no está subida todavía';
+      msg = navigator.onLine === false ? 'sin conexión: revisa la cobertura y vuelve a intentarlo' : 'no se pudo conectar con el servidor: revisa la conexión y vuelve a intentarlo';
     } else {
       // La función explica el motivo en su respuesta: se prefiere ese texto.
       try {
