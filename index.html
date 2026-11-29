@@ -2559,7 +2559,7 @@ A.subirAvatar = () => {
       render();
     }
   };
-  inp.click();
+  abrirSelectorArchivo(inp);
 };
 
 async function empIdParaFichar(nombre) {
@@ -3781,12 +3781,25 @@ A.quitarMat = (id) => { V.draft.mats = V.draft.mats.filter((m) => m.id !== id); 
 A.toggleCompra = (id) => { const m = V.draft.mats.find((x) => x.id === id); m.compra = !m.compra; render(); };
 A.nivel = (n) => { V.draft.nivel = n; render(); };
 A.quitarAdj = (id) => { V.draft.adjuntos = V.draft.adjuntos.filter((a) => a.id !== id); render(); };
-A.pedirArchivo = (soloFoto) => {
+// Los <input type="file"> tienen que estar en la página: en el iPhone, uno
+// suelto a veces no abre el selector o no avisa del archivo elegido.
+function abrirSelectorArchivo(inp) {
+  document.querySelectorAll('input[data-selector]').forEach((x) => x.remove());
+  inp.dataset.selector = '1';
+  inp.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;width:1px;height:1px';
+  document.body.appendChild(inp);
+  const alElegir = inp.onchange;
+  inp.onchange = (e) => { setTimeout(() => inp.remove(), 0); return alElegir && alElegir.call(inp, e); };
+  inp.click();
+}
+// soloFoto: abre la cámara. galeria: varias fotos del carrete de una vez.
+A.pedirArchivo = (soloFoto, galeria) => {
   const inp = document.createElement('input');
   inp.type = 'file'; inp.multiple = true;
   if (soloFoto) { inp.accept = 'image/*'; inp.capture = 'environment'; }
+  else if (galeria) inp.accept = 'image/*';
   inp.onchange = () => { [...inp.files].forEach(añadirArchivo); };
-  inp.click();
+  abrirSelectorArchivo(inp);
 };
 async function añadirArchivo(file) {
   try {
@@ -4583,7 +4596,7 @@ A.abrirImportar = () => {
       V.view = 'importar'; render();
     } catch (e) { avisar('No se pudo leer ese archivo.'); }
   };
-  inp.click();
+  abrirSelectorArchivo(inp);
 };
 A.volverDeImportar = () => { V.imp = null; V.view = 'ajustes'; render(); };
 A.impVerMal = () => { if (V.imp) { V.imp.verMal = !V.imp.verMal; render(); } };
@@ -5639,7 +5652,7 @@ A.nuevoDocObra = () => {
       render();
     } catch (e) { avisar('No se pudo leer ese archivo.'); }
   };
-  inp.click();
+  abrirSelectorArchivo(inp);
 };
 
 A.docTipo = (t) => { if (V.sheet && V.sheet.tipo === 'docObra') { V.sheet.tipoDoc = t; render(); } };
@@ -7093,6 +7106,7 @@ function vP1() {
     </div>
     <div class="row g8" style="margin-top:9px">
       <div class="dash" data-a="pedirArchivo">Adjuntar archivo</div>
+      <div class="dash" data-a="pedirArchivo" data-galeria="1">Fotos de la galería</div>
       <div class="dash" data-a="pedirArchivo" data-foto="1">Hacer foto</div>
     </div>
 
@@ -7626,7 +7640,7 @@ A.visitaFoto = (c, key) => {
       guardarBorradorVisita(); render();
     } catch (e) { avisar('No se pudo leer la foto.'); }
   };
-  inp.click();
+  abrirSelectorArchivo(inp);
 };
 
 // Guardar (borrador o cerrada)
@@ -9607,7 +9621,7 @@ A.cliDocNuevo = (id, tipo) => {
     }
     V.cliDocBusy = null; render();
   };
-  inp.click();
+  abrirSelectorArchivo(inp);
 };
 A.cliDocBorrar = async (id) => {
   const todos = Object.values(V.cliDocs).flat(); const d = todos.find((x) => x.id === id); if (!d) return;
@@ -15020,7 +15034,7 @@ document.addEventListener('click', (e) => {
   if (a === 'toggleCompra') return A.toggleCompra(d.id);
   if (a === 'nivel') return A.nivel(d.n);
   if (a === 'quitarAdj') return A.quitarAdj(d.id);
-  if (a === 'pedirArchivo') return A.pedirArchivo(!!d.foto);
+  if (a === 'pedirArchivo') return A.pedirArchivo(!!d.foto, !!d.galeria);
   if (a === 'aPaso') return A.aPaso(d.p);
   if (a === 'parteCancelar') return A.parteCancelar();
   if (a === 'guardarTopeHoras') return A.guardarTopeHoras();
