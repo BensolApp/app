@@ -10664,8 +10664,15 @@ function camposSolarHTML(f) {
  * Los totales no se suman en el móvil: se le piden al servidor, que es donde
  * está la aritmética de céntimos.
  * ------------------------------------------------------------------------- */
+// Firmado o enviado al cliente, el presupuesto ya no se toca: lo que vio o
+// firmó el cliente tiene que seguir siendo lo mismo.
+const presuBloqueado = (d) => !!(d && (d.firmado_at || d.enviado_cliente_at || d.respuesta_cliente === 'aceptado'));
+const presuModificarBtn = (d) => presuBloqueado(d)
+  ? `<button class="btn btn-gris" data-a="presuEditar" style="border-radius:99px;opacity:.5">🔒 Modificar</button>`
+  : `<button class="btn btn-gris" data-a="presuEditar" style="border-radius:99px">Modificar</button>`;
 A.presuEditar = () => {
   const v = V.presuVer; if (!v || !v.datos) return;
+  if (presuBloqueado(v.datos)) { avisar(v.datos.firmado_at ? 'Este presupuesto ya está firmado por el cliente: no se puede modificar. Para cambiarlo, haz uno nuevo.' : 'Este presupuesto ya se ha enviado al cliente: no se puede modificar. Para cambiarlo, haz uno nuevo.'); return; }
   V.presuEdit = {
     dto: Number(v.datos.dto_global_pct || 0),
     cambios: {},          // id de línea -> { cantidad, precio_tarifa, descripcion }
@@ -11289,14 +11296,14 @@ function vPresupuestoVer() {
         ? (lineas.length
           ? `<div class="tiny" style="margin-top:12px">Hecho en Teamleader: las líneas son las de la oferta de allí. Lo que se cambie allí llega solo; lo que se cambie aquí con «Modificar» se actualiza allí.</div>
       ${presuIdiomaChipsHTML()}
-      <div class="row g8" style="margin-top:10px"><button class="btn btn-gris" data-a="presuPdf" style="border-radius:99px">PDF</button><button class="btn btn-gris" data-a="presuPdfDescargar" style="border-radius:99px" ${V.presuVer.bajandoPdf ? 'disabled' : ''}>Descargar PDF</button><button class="btn btn-gris" data-a="presuEditar" style="border-radius:99px">Modificar</button>${listaCompraBtn(d)}${abrirAparteBtn()}</div>`
+      <div class="row g8" style="margin-top:10px"><button class="btn btn-gris" data-a="presuPdf" style="border-radius:99px">PDF</button><button class="btn btn-gris" data-a="presuPdfDescargar" style="border-radius:99px" ${V.presuVer.bajandoPdf ? 'disabled' : ''}>Descargar PDF</button>${presuModificarBtn(d)}${listaCompraBtn(d)}${abrirAparteBtn()}</div>`
           : '<div class="tiny" style="margin-top:12px">Hecho en Teamleader: las líneas aún no se han traído. Pulsa ↻ Actualizar desde Teamleader en Presupuestos.</div>')
         : `<div class="tiny" style="margin-top:12px">Calculado con las reglas ${esc(d.motor_version || '')}. Queda congelado con la tarifa de ese día.${d.tl_quotation_id ? ' Lo que se cambie en Teamleader llega solo cada cinco minutos; lo que se cambie aquí con «Modificar» se actualiza allí.' : ''}</div>
       ${presuIdiomaChipsHTML()}
       <div class="row g8" style="margin-top:10px">
         <button class="btn btn-gris" data-a="presuPdf" style="border-radius:99px">PDF</button>
         <button class="btn btn-gris" data-a="presuPdfDescargar" style="border-radius:99px" ${V.presuVer.bajandoPdf ? 'disabled' : ''}>Descargar PDF</button>
-        <button class="btn btn-gris" data-a="presuEditar" style="border-radius:99px">Modificar</button>
+        ${presuModificarBtn(d)}
         ${listaCompraBtn(d)}
         ${abrirAparteBtn()}
       </div>`}
