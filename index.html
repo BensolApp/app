@@ -3624,6 +3624,15 @@ A.parteFecha = (v) => {
   render();
 };
 A.pcampo = (k, val) => { V.draft[k] = val; };
+// «Cancelar» borraba el parte a medias sin preguntar. Si hay algo escrito, se
+// confirma antes; si está en blanco, se sale sin más.
+A.parteCancelar = () => {
+  const d = V.draft;
+  const algo = d && (String(d.desc || '').trim() || (d.mats || []).length || (d.adjuntos || []).length || d.firma || String(d.inc || '').trim() || String(d.obs || '').trim());
+  if (!algo) return A.ir('hoy');
+  V.sheet = { tipo: 'parteCancelar' }; render();
+};
+A.parteCancelarSi = () => { V.sheet = null; A.ir('hoy'); };
 A.togglePersona = (id) => {
   const inc = V.draft.incluidos; const i = inc.indexOf(id);
   if (i < 0) {
@@ -6912,7 +6921,7 @@ function vP1() {
   const frec = ['Tubo multicapa 26', 'Aislamiento 19 mm', 'Luminaria LED 36 W', 'Cable 6 mm²', 'Bridas y soportes'].filter((n) => !d.mats.some((m) => m.nombre === n)).slice(0, 4);
   return `<div class="hdr-dark" style="padding-bottom:16px">
     <div class="row g12">
-      <div data-a="ir" data-v="hoy" class="volver">Cancelar</div>
+      <div data-a="parteCancelar" class="volver">Cancelar</div>
       <div class="grow" style="text-align:center;font:600 15px var(--sans)">Parte de trabajo</div>
       <div class="tiny" style="color:rgba(255,255,255,.45)">1/3</div>
     </div>
@@ -13771,6 +13780,14 @@ function sheet() {
       </div>
     </div></div>`;
   }
+  if (s.tipo === 'parteCancelar') {
+    return `<div class="sheet"><div>
+      <div style="font:600 23px/1.15 var(--cond)">Descartar el parte</div>
+      <div class="sub" style="margin-top:8px">Se pierde lo apuntado en este parte (trabajos, materiales y fotos). No se ha guardado nada todavía.</div>
+      <button class="btn" data-a="parteCancelarSi" style="margin-top:16px;border-radius:14px;background:none;color:var(--rojo);box-shadow:inset 0 0 0 1.5px var(--rojo)">Descartar el parte</button>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:8px;border-radius:99px">Seguir con el parte</button>
+    </div></div>`;
+  }
   if (s.tipo === 'visitaCancelar') {
     return `<div class="sheet"><div>
       <div style="font:600 23px/1.15 var(--cond)">Cancelar la visita</div>
@@ -14926,6 +14943,8 @@ document.addEventListener('click', (e) => {
   if (a === 'quitarAdj') return A.quitarAdj(d.id);
   if (a === 'pedirArchivo') return A.pedirArchivo(!!d.foto);
   if (a === 'aPaso') return A.aPaso(d.p);
+  if (a === 'parteCancelar') return A.parteCancelar();
+  if (a === 'parteCancelarSi') return A.parteCancelarSi();
   if (a === 'borrarFirma') return A.borrarFirma();
   if (a === 'guardarEnviar') return A.guardarEnviar(!!d.enviar);
   if (a === 'verPdf') { e.stopPropagation(); return A.verPdf(d.id); }
