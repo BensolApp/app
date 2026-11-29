@@ -3744,6 +3744,30 @@ A.extAdd = (cat) => {
   d.extNombre = ''; d.extCat = ''; d.verExtra = true;
   render();
 };
+// Mano extra ya apuntada en otros partes (con nombre), la más reciente
+// primero: se añade de un toque con su misma categoría, en vez de reescribirla
+// cada vez con otra grafía.
+function externosUsados(d) {
+  const ya = externosDelParte(d);
+  const vistos = new Set(); const out = [];
+  [...(S.partes || [])].sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || ''))).forEach((p) => {
+    Object.keys(p.horas || {}).forEach((id) => {
+      if (!esExterno(id) || ya.includes(id) || vistos.has(id)) return;
+      const { nombre } = partesExterno(id);
+      if (!nombre || /^\d+$/.test(nombre)) return;
+      vistos.add(id); out.push(id);
+    });
+  });
+  return out.slice(0, 8);
+}
+A.extUsado = (id) => {
+  const d = V.draft; if (!d || !esExterno(id)) return;
+  const k = String(id).slice(4); const i = k.indexOf('|');
+  const c = i < 0 ? k : k.slice(0, i);
+  d.extNombre = i < 0 ? '' : k.slice(i + 1);
+  if (EXT_CATS[c]) return A.extAdd(c);
+  d.extCat = c; return A.extAdd('otra');
+};
 A.extQuitar = (id) => {
   const d = V.draft; if (!d) return;
   sincronizarRuedas();
@@ -7020,6 +7044,7 @@ function vP1() {
         </div>
         ${on ? relojHTML('parte', id, (d.horas[id] || 0) * 60, RELOJ_MAX_DEFECTO, true, 15) : ''}
       </div>`; }).join('') + `<div style="padding:12px 13px;border-top:1px solid var(--l1)">
+        ${(() => { const us = externosUsados(d); return us.length ? `<div class="tiny" style="margin-bottom:6px">Ya usados en otros partes</div><div class="row g8" style="margin-bottom:10px;flex-wrap:wrap">${us.map((id) => `<div class="badge" data-a="extUsado" data-id="${esc(id)}" style="cursor:pointer;padding:8px 12px">+ ${esc(etiquetaExterno(id))}</div>`).join('')}</div>` : ''; })()}
         <input class="inp" data-f="extNombre" value="${esc(d.extNombre || '')}" placeholder="Nombre (opcional)" autocapitalize="words" style="padding:10px 12px;font-size:14px">
         <div class="row g8" style="margin-top:8px;flex-wrap:wrap">
           <div class="badge" data-a="extAdd" data-id="peon" style="cursor:pointer;padding:8px 12px">+ Peón</div>
@@ -15077,6 +15102,7 @@ document.addEventListener('click', (e) => {
   if (a === 'planFueraIgnorar') return A.planFuera(d.id, false);
   if (a === 'parteDePlan') return A.nuevoParte(d.id, d.plan);
   if (a === 'extAdd') return A.extAdd(d.id);
+  if (a === 'extUsado') return A.extUsado(d.id);
   if (a === 'costeCatNueva') return A.costeCatNueva();
   if (a === 'extQuitar') return A.extQuitar(d.id);
   if (a === 'toggleExtra') { if (V.draft) { sincronizarRuedas(); V.draft.verExtra = !V.draft.verExtra; } return render(); }
