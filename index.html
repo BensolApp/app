@@ -489,6 +489,8 @@ body.con-captcha #captcha{display:block}
 @keyframes eoTitilar{from{opacity:.4}to{opacity:1}}
 @keyframes eoSubir{0%{transform:translateY(0);opacity:.7}100%{transform:translateY(-14px);opacity:0}}
 @media (prefers-reduced-motion: reduce){.eo,.eo-carga,.eo-ventana,.eo-halo,.eo-rayo,.eo-sol,.eo-luna,.eo-estrella,.eo-puesto{transition:none}.eo-rayo,.eo-estrella,.eo-rueda,.eo-humo{animation:none}}
+/* Botones de lo heredado (Teamleader, legalizaciones, lista de la compra…): sus funciones no están desplegadas. Se ven solo con el interruptor HEREDADO. */
+body:not(.heredado) :is([data-a="enviarVisita"],[data-a="tlTraerCliente"],[data-a="tlSincronizar"],[data-a="presuCliBuscarCRM"],[data-a="legBuscarCRM"],[data-a="presuATeamleader"],[data-a="presuGuardadoATL"],[data-a="crmBuscarYa"],[data-a="crmTraer"],[data-a="leadsBuscar"],[data-a="listaCompraVer"],[data-a="listaCompraObra"],[data-a="listaCompraRegenerar"],[data-a="listaCompraCorreosGuardar"],[data-a="legEnviar"],[data-a="presuCatAbrir"],[data-a="cliCRMReintentar"]){display:none!important}
 </style>
 </head>
 <body>
@@ -515,6 +517,12 @@ window.Bensol = { supabase, auth: sysAuth, db: sysDB };
 const KEY = 'ch_v1';
 const APP_VERSION = '1.0'; // versión visible de la app (única fuente)
 const $ = (s) => document.querySelector(s);
+// Interruptor de lo heredado: Teamleader, legalizaciones, motor solar y los
+// botones de funciones que no están desplegadas (traducir, lista de la compra…).
+// Apagado no se ve ni se llama; el código se conserva. Para verlo en un móvil:
+// localStorage 'bensol.heredado' = '1' y recargar.
+const HEREDADO = (() => { try { return localStorage.getItem('bensol.heredado') === '1'; } catch (e) { return false; } })();
+if (HEREDADO) document.body.classList.add('heredado');
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -5097,12 +5105,12 @@ function render() {
   else if (v === 'importar' && esAdmin()) html = vImportar();
   else if (v === 'ajustes') html = vAjustes();
   else if (v === 'presupuestos' && verMotor()) html = vPresupuestos();
-  else if (v === 'legalizaciones' && esComercial()) html = vLegalizaciones();
+  else if (v === 'legalizaciones' && HEREDADO && esComercial()) html = vLegalizaciones();
   else if (v === 'costesPersonal' && veCostes()) html = vCostesPersonal();
   else if (v === 'fasesPlantillas' && esAdmin()) html = vFasesPlantillas();
   else if (v === 'basesPrecios' && puedeBuscarPartidas()) html = vBasesPrecios();
   else if (v === 'planificacion' && planifica()) html = vPlanificacion();
-  else if (v === 'legalizacion' && esComercial()) html = vLegalizacion();
+  else if (v === 'legalizacion' && HEREDADO && esComercial()) html = vLegalizacion();
   else if (v === 'presuNuevo' && verMotor()) html = vPresuNuevo();
   else if (v === 'presupuestoVer' && verMotor()) html = vPresupuestoVer();
   else if (v === 'p1') html = vP1();
@@ -6859,12 +6867,12 @@ function vAjustes() {
       <div class="sub" style="font-size:12px;margin-top:4px">Lo que cuesta la hora de cada persona. Con ello cada obra enseña su coste real y su margen.</div></div>
       <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
     </div>` : ''}
-    ${esComercial() ? `<div class="card row" data-a="abrirLegalizaciones" style="margin-top:14px;cursor:pointer">
+    ${HEREDADO && esComercial() ? `<div class="card row" data-a="abrirLegalizaciones" style="margin-top:14px;cursor:pointer">
       <div class="grow"><div style="font:600 15px var(--sans)">Legalizaciones fotovoltaicas</div>
       <div class="sub" style="font-size:12px;margin-top:4px">Modelo 034 y certificado de verificación por obra. A Drive y al correo de quien legaliza.</div></div>
       <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
     </div>` : ''}
-    ${esAdmin() ? `<div class="card" style="margin-top:14px">
+    ${HEREDADO && esAdmin() ? `<div class="card" style="margin-top:14px">
       <div class="lbl">Legalizaciones · datos fijos</div>
       <div class="sub" style="font-size:12px;margin-top:4px">Salen en cada certificado. El correo es a donde llegan los PDF.</div>
       ${[['email_legalizaciones', 'Correo de legalizaciones', 'email'], ['instalador_razon_social', 'Razón social de la empresa instaladora', 'text'], ['instalador_numero', 'Nº de instalador autorizado', 'text'], ['instalador_nombre', 'Nombre del instalador', 'text'], ['instalador_nif', 'DNI / NIF del instalador', 'text'], ['instalador_direccion', 'Dirección', 'text'], ['instalador_cp_localidad', 'CP y localidad', 'text'], ['instalador_telefono', 'Teléfono', 'text'], ['aparato_verificador', 'Aparato verificador (marca, modelo y nº de serie)', 'text']]
@@ -8484,7 +8492,7 @@ function presuResultadosHTML() {
 /** La tarjeta del presupuesto dentro de la ficha de la visita. */
 function presupuestoHTML(v, fichas) {
   if (!esPresupuestos() && !esAdmin()) return '';
-  const cats = (fichas || []).map((f) => f.categoria).filter((c) => CATS_CON_MOTOR.includes(c));
+  const cats = (fichas || []).map((f) => f.categoria).filter((c) => CATS_CON_MOTOR.includes(c) && (HEREDADO || c !== 'solar'));
   if (!cats.length) return '';
   const p = V.presu;
   const d = p.datos;
@@ -9883,9 +9891,9 @@ A.presuCliDe = async (id) => {
       const nuevo = await visitasDB.duplicarPresupuesto(d.id, { cliente_id: c.id, titulo: t.slice(0, 200) });
       anotar(c.id, 'presupuesto', 'Presupuesto de ' + nombreCat(d.categoria) + ' creado (copia de otro)' + (d.total_venta != null ? ' · ' + eur(d.total_venta) : ''));
       V.sheet = null; V.presuLista.cargado = false;
-      toast('Presupuesto nuevo para ' + c.nombre + '. Subiéndolo a Teamleader…');
+      toast('Presupuesto nuevo para ' + c.nombre + (HEREDADO ? '. Subiéndolo a Teamleader…' : '.'));
       await abrirPresuSinOrigen(nuevo.id);
-      if (V.presuVer && V.presuVer.datos && V.presuVer.datos.id === nuevo.id) A.presuATeamleader();
+      if (HEREDADO && V.presuVer && V.presuVer.datos && V.presuVer.datos.id === nuevo.id) A.presuATeamleader();
     } catch (e) { s.busy = false; avisar('No se pudo copiar: ' + msgError(e)); render(); }
     return;
   }
@@ -10478,7 +10486,7 @@ function vPresuNuevo() {
       <div class="wrap">${vSchemas.CATEGORIAS.filter((c) => !c.oculto).map((c) => `<div class="chip ${f.cat === c.key ? 'sel' : ''}" data-a="presuSueltoChip" data-k="cat" data-v="${c.key}">${esc(nombreCatPresu(c.key))}</div>`).join('')}</div>
 
       <div class="lbl" style="margin:16px 0 8px">Cómo se hace</div>
-      <div class="wrap">${CATS_CON_MOTOR.includes(f.cat) ? `<div class="chip ${!f.libre ? 'sel' : ''}" data-a="presuSueltoChip" data-k="libre" data-v="">Con el motor</div>` : ''}<div class="chip ${f.libre ? 'sel' : ''}" data-a="presuSueltoChip" data-k="libre" data-v="1">Libre, de cero</div></div>
+      <div class="wrap">${CATS_CON_MOTOR.includes(f.cat) && (HEREDADO || f.cat !== 'solar') ? `<div class="chip ${!f.libre ? 'sel' : ''}" data-a="presuSueltoChip" data-k="libre" data-v="">Con el motor</div>` : ''}<div class="chip ${f.libre ? 'sel' : ''}" data-a="presuSueltoChip" data-k="libre" data-v="1">Libre, de cero</div></div>
       ${f.libre ? `<div class="tiny" style="margin-top:8px">${CATS_CON_MOTOR.includes(f.cat) ? 'Sin datos que rellenar: el presupuesto empieza vacío y lo montas tú línea a línea, del catálogo o creando conceptos nuevos.' : 'Todavía no hay reglas para ' + esc(nombreCatPresu(f.cat)) + ': se monta línea a línea, del catálogo o creando conceptos nuevos.'}</div>
       <div class="lbl" style="margin:16px 0 8px">Título del presupuesto (opcional)</div>
       <input class="inp" data-f="presuCampo" data-k="titulo" value="${esc(String(f.titulo || ''))}" placeholder="${esc(nombreCatPresu(f.cat))} · ${esc(f.cliente || 'cliente')}">`
@@ -10831,7 +10839,7 @@ A.presuGuardarCambios = async () => {
     V.presuLista.cargado = false; A.cargarPresupuestos();
     await A.presuAbrir(v.datos.id);
     // 5 · si la oferta ya está en Teamleader, se actualiza allí con estas líneas (27-10-2026)
-    if (v.datos.tl_quotation_id) {
+    if (HEREDADO && v.datos.tl_quotation_id) {
       toast('Guardado. Actualizando la oferta en Teamleader…');
       try { await visitasDB.actualizarPresupuestoEnTeamleader(v.datos.id); toast('Presupuesto actualizado, también en Teamleader.'); await A.presuAbrir(v.datos.id); }
       catch (err) { avisar('Guardado en la app, pero no en Teamleader: ' + msgError(err)); }
@@ -11084,7 +11092,8 @@ async function traduccionesPresu(d, idioma) {
     if (t.descripcion && kd && !cache[kd]) cache[kd] = t.descripcion;
   });
   const faltan = textosDelPresu(d).filter((x) => !cache[x]);
-  if (faltan.length) {
+  // Sin la función `traducir` (no desplegada) lo que falte se queda en español.
+  if (faltan.length && HEREDADO) {
     if (!navigator.onLine) throw new Error('sin conexión no se puede traducir');
     const r = await visitasDB.traducir(idioma, faltan);
     Object.assign(cache, (r && r.textos) || {});
@@ -11513,7 +11522,7 @@ A.presuRespuesta = async (r) => {
   const d = V.presuVer && V.presuVer.datos; if (!d || V.presuSegBusy) return;
   V.presuSegBusy = true; render();
   try { Object.assign(d, await visitasDB.seguimientoPresupuesto(d.id, { respuesta_cliente: r, respondido_at: r === 'pendiente' ? null : new Date().toISOString() })); if (V.agenda.cargado) A.cargarAgenda();
-    if (r === 'aceptado' && d.tl_quotation_id) visitasDB.aceptarEnTeamleader(d.id).then(() => toast('La oferta queda aceptada también en Teamleader.')).catch((e) => avisar('Aceptado en la app, pero no en Teamleader: ' + msgError(e)));
+    if (HEREDADO && r === 'aceptado' && d.tl_quotation_id) visitasDB.aceptarEnTeamleader(d.id).then(() => toast('La oferta queda aceptada también en Teamleader.')).catch((e) => avisar('Aceptado en la app, pero no en Teamleader: ' + msgError(e)));
     // Aceptado → la obra se crea sola (27-10-2026) y el cliente sale de Otros/Rechazados si estaba colocado a mano.
     if (r === 'aceptado' && !d.obra_id) { try { await crearObraDePresupuesto(d); } catch (e) { avisar('Aceptado, pero no se pudo crear la obra: ' + msgError(e)); } }
     if (r === 'aceptado' && d.cliente_id) { const c = agCliente(d.cliente_id); if (c && c.tablero_col && c.tablero_col !== 'finalizado') { try { await visitasDB.guardarCliente({ id: c.id, tablero_col: null, tablero_motivo: null }); c.tablero_col = null; c.tablero_motivo = null; } catch (_) { /* da igual */ } } } if (r !== 'pendiente') anotar(d.cliente && d.cliente.id, 'presupuesto', 'El cliente ' + ({ aceptado: 'aceptó', rechazado: 'rechazó', caducado: 'dejó caducar' })[r] + ' el presupuesto de ' + nombreCat(d.categoria)); }
@@ -11835,14 +11844,14 @@ A.tbMover = async (id, k) => {
     if (!p) { avisar('Para marcarlo ' + k + ' primero hace falta un presupuesto.'); render(); return; }
     try {
       Object.assign(p, await visitasDB.seguimientoPresupuesto(p.id, { respuesta_cliente: k, respondido_at: new Date().toISOString() }));
-      if (k === 'aceptado' && p.tl_quotation_id) visitasDB.aceptarEnTeamleader(p.id).catch((e) => avisar('Aceptado en la app, pero no en Teamleader: ' + msgError(e)));
+      if (HEREDADO && k === 'aceptado' && p.tl_quotation_id) visitasDB.aceptarEnTeamleader(p.id).catch((e) => avisar('Aceptado en la app, pero no en Teamleader: ' + msgError(e)));
       if (k === 'aceptado' && !p.obra_id) { try { await crearObraDePresupuesto(Object.assign({ cliente: { id: c.id, nombre: c.nombre } }, p)); } catch (e) { avisar('Aceptado, pero no se pudo crear la obra: ' + msgError(e)); } }
       anotar(id, 'presupuesto', 'Presupuesto ' + k + ' (movido en el tablero)');
       toast('Presupuesto ' + k + '.'); render();
     } catch (e) { avisar('No se pudo: ' + msgError(e)); render(); }
     return;
   }
-  if (k === 'presupuestado') return A.tlTraerCliente(id);   // hecho en Teamleader: se trae de allí con sus líneas
+  if (k === 'presupuestado' && HEREDADO) return A.tlTraerCliente(id);   // hecho en Teamleader: se trae de allí con sus líneas
   avisar('A esa fase se llega con su acción: enviar el presupuesto al cliente desde su ficha.'); render();
 };
 A.segAccionAbrir = (id) => { const c = agCliente(id); if (!c) return; V.sheet = { tipo: 'segAccion', id, texto: c.proxima_accion || '', fecha: c.proxima_accion_at || siguienteLaborable(hoyISO()), quien: c.proxima_accion_por || miEmpId() || null, busy: false }; render(); };
@@ -12317,7 +12326,7 @@ A.cliDriveReintentar = (id) => clienteADrive(id);
  * ya se verá en su ficha.
  */
 async function clienteACRM(id) {
-  if (!id || !navigator.onLine) return;
+  if (!HEREDADO || !id || !navigator.onLine) return;
   V.cliCRM = { id, estado: 'subiendo' }; render();
   try {
     const r = await visitasDB.clienteATeamleader(id);
@@ -12514,7 +12523,7 @@ A.copiaAhora = async () => {
   } catch (e) { V.copias.error = msgError(e); }
   V.copias.busy = false; render();
 };
-const verCRM = () => esAdmin() || rol() === 'presupuestos';
+const verCRM = () => HEREDADO && (esAdmin() || rol() === 'presupuestos');
 
 A.crmEstado = async () => {
   if (!verCRM() || V.crm.busy) return;
@@ -13588,7 +13597,7 @@ function nav(v) {
   const items = esColaborador()
     ? [['agenda', 'Agenda', '5px'], ['clientes', 'Clientes', '3px'], ['presupuestos', 'Presup.', '2px'], ['ajustes', 'Perfil', '99px']]
     : esPresupuestos()
-    ? [['agenda', 'Agenda', '5px'], ['clientes', 'Clientes', '3px'], ['presupuestos', 'Presup.', '2px'], ['obras', 'Obras', '5px'], ['legalizaciones', 'Legaliz.', '6px'], ['ajustes', 'Perfil', '99px']]
+    ? [['agenda', 'Agenda', '5px'], ['clientes', 'Clientes', '3px'], ['presupuestos', 'Presup.', '2px'], ['obras', 'Obras', '5px'], ...(HEREDADO ? [['legalizaciones', 'Legaliz.', '6px']] : []), ['ajustes', 'Perfil', '99px']]
     : esAdmin()
     ? [['hoy', 'Hoy', '99px'], ['empleados', 'Empleados', '4px'], ['obras', 'Obras', '5px'], ['partes', 'Partes', '3px'], ['horas', 'Horas', '2px'], ['agenda', 'Citas', '6px'], ['ajustes', 'Ajustes', '99px']]
     : puedeCrear()
