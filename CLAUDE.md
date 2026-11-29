@@ -24,7 +24,7 @@ Las migraciones SQL y el código de las Edge Functions **no están en este repos
   - Escapar todo dato que se pinte con `esc()`.
   - No usar `alert`, `confirm` ni `prompt`: confirmaciones en pantalla.
   - Los `<input type="file">` deben estar añadidos al DOM (si no, fallan en iPhone).
-- `sw.js`: service worker. **Subir la versión de caché en cada cambio web** (`bensol-vN` → `N+1`; ahora `bensol-v17`). El código se sirve red-primero; imágenes y `vendor/` desde caché. Todo archivo listado en el precaché tiene que existir (un 404 rompe la instalación).
+- `sw.js`: service worker. **Subir la versión de caché en cada cambio web** (`bensol-vN` → `N+1`; ahora `bensol-v18`). El código se sirve red-primero; imágenes y `vendor/` desde caché. Todo archivo listado en el precaché tiene que existir (un 404 rompe la instalación).
 - `supabase-client.js` (cliente, supabase-js fijado a una versión exacta), `supabase-auth.js` (login por perfil y PIN), `supabase-db.js` (acceso a datos, exporta `Bensol.db`).
 - `visitas-schemas.js` (tipos de visita y esquemas de toma de datos, con `loQueFalta`, condiciones `si: {campo, incluye}`, `capitulosDeFicha`), `visitas-form.js`, `visitas-db.js`.
 - `presu-idiomas.js`: textos del presupuesto en es / en / ca / de.
@@ -47,7 +47,7 @@ Negro `#1A1A1A`; amarillo `#FABF10` solo en acentos y TOTAL; gris de etiquetas `
    - revisar el `git diff` completo;
    - subir la caché de `sw.js`;
    - commit en español y push a `main` (nunca `--force`).
-2. **Base de datos**: migración nueva `etapaNNN_descripcion` (la última aplicada es la 109), aditiva, con cabecera que explique qué hace y cómo revertir; aplicar con `apply_migration`. Revisar RLS y permisos (`anon` no debe tener acceso nuevo). Probar con SQL dentro de una transacción con `ROLLBACK`.
+2. **Base de datos**: migración nueva `etapaNNN_descripcion` (la última aplicada es la 109; la 110 está escrita en `sql/` sin aplicar), aditiva, con cabecera que explique qué hace y cómo revertir; aplicar con `apply_migration`. Revisar RLS y permisos (`anon` no debe tener acceso nuevo). Probar con SQL dentro de una transacción con `ROLLBACK`.
 3. **Edge Functions**: leer el código desplegado, cambio mínimo, comprobar sintaxis (`deno check` o `esbuild`), desplegar con `verify_jwt: false` (validan la sesión y el rol dentro del código), y revisar logs tras el despliegue. Guardar copia de la versión anterior.
 4. **Comprobar antes de dar algo por hecho**: SQL, logs de Supabase, estado en Resend (si pone «delivered» y no llega, mirar spam).
 5. Al cerrar un tema, resumir en 3-5 líneas qué cambia en «Pendiente».
