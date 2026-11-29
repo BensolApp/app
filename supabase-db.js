@@ -209,6 +209,42 @@ export async function guardarAvanceParte(parteId, filas) {
 export async function avanceDeParte(parteId) {
   return unwrap(await supabase.from('parte_fases').select('*, fase:obra_fases(nombre, categoria)').eq('parte_id', parteId)) || [];
 }
+/* ---------------- presupuesto de la obra e imputación del parte (sql/etapa111) ----
+ * Capítulos y partidas: copia congelada del presupuesto de la obra (la carga
+ * Administración). parte_reparto: a qué capítulo/partida van las horas del parte. */
+export async function presupuestoObra(obraId) {
+  const [caps, partidas] = await Promise.all([
+    supabase.from('obra_capitulos').select('*').eq('obra_id', obraId).order('orden'),
+    supabase.from('obra_partidas').select('*').eq('obra_id', obraId).order('orden'),
+  ]);
+  return { caps: unwrap(caps) || [], partidas: unwrap(partidas) || [] };
+}
+/** El reparto de los partes de una obra (con fecha y estado del parte). */
+export async function repartoObra(obraId) {
+  return unwrap(await supabase.from('parte_reparto').select('*, parte:partes!inner(obra_id, fecha, estado, zona_ejecucion)').eq('parte.obra_id', obraId)) || [];
+}
+export async function guardarRepartoParte(parteId, filas) {
+  const rows = filas.map((f) => ({ ...f, parte_id: parteId }));
+  return unwrap(await supabase.from('parte_reparto').insert(rows).select());
+}
+export async function actualizarReparto(id, cambios) {
+  return unwrap(await supabase.from('parte_reparto').update(cambios).eq('id', id).select().single());
+}
+export async function crearPartidaObra(fila) {
+  return unwrap(await supabase.from('obra_partidas').insert(fila).select().single());
+}
+/** Importa capítulos y partidas (upsert: por nombre de capítulo y por código). */
+export async function importarPresupuestoObra(obraId, caps, partidas) {
+  const cs = unwrap(await supabase.from('obra_capitulos')
+    .upsert(caps.map((c, i) => ({ obra_id: obraId, nombre: c, orden: i })), { onConflict: 'obra_id,nombre' }).select()) || [];
+  const idCap = Object.fromEntries(cs.map((c) => [c.nombre, c.id]));
+  const rows = partidas.map((p, i) => ({
+    obra_id: obraId, capitulo_id: idCap[p.capitulo], codigo: p.codigo, resumen: p.resumen,
+    unidad: p.unidad || null, medicion: p.medicion, precio: p.precio, origen: p.origen, orden: i,
+  }));
+  const ps = rows.length ? unwrap(await supabase.from('obra_partidas').upsert(rows, { onConflict: 'obra_id,codigo' }).select('id')) : [];
+  return { caps: cs.length, partidas: (ps || []).length };
+}
 export async function generarFasesObra(obraId) {
   const { data, error } = await supabase.rpc('generar_fases_obra', { p_obra: obraId });
   if (error) throw new Error(error.message);

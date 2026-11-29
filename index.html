@@ -1023,6 +1023,8 @@ function mapParteDeDB(row, horasFilas, matsFilas, adjFilas) {
     })),
     importe: '',  // `partes` no tiene columna importe
     obs: row.observaciones || '',
+    zona: row.zona_ejecucion || '',
+    obsTrabajo: row.observaciones_trabajo || '',
     firmante: row.firmante || '',
     firma: row.firma || null,
     email: row.email_cliente || '',
@@ -2912,6 +2914,307 @@ A.parteAvance = (faseId, pct) => {
 };
 // Las filas de avance que se guardan con el parte: solo lo que cambió.
 const avanceFilasDe = (d) => Object.keys(d.avance || {}).map((id) => { const f = faseById(id); return f && Number(d.avance[id]) !== Number(f.pct) ? { fase_id: id, pct_antes: Number(f.pct) || 0, pct_despues: Number(d.avance[id]) } : null; }).filter(Boolean);
+/* ---------- imputación del parte a capítulo → partida (sql/etapa111) ----------
+ * Cada obra puede tener su presupuesto cargado (copia congelada: capítulos y
+ * partidas, contradictorios incluidos). En el parte se elige el capítulo (sale
+ * propuesto el último usado en la obra) y, si se quiere, la partida. «+ Repartir»
+ * divide las horas entre hasta 3 partidas. Sin presupuesto, no sale nada.
+ * Lo escrito «a mano» queda como «Sin clasificar» y lo reclasifica Administración.
+ * ------------------------------------------------------------------------------- */
+V.ppto = {};
+const REP_MAX = 3;
+function pptoDe(oid) {
+  const c = V.ppto[oid];
+  if (c) return c.cargando ? null : c;
+  V.ppto[oid] = { cargando: true };
+  Promise.all([Bensol.db.presupuestoObra(oid), Bensol.db.repartoObra(oid)])
+    .then(([pp, reparto]) => { V.ppto[oid] = { caps: pp.caps, partidas: pp.partidas, reparto }; })
+    .catch((e) => { V.ppto[oid] = { caps: [], partidas: [], reparto: [], error: msgError(e) }; })
+    .then(() => { if ((V.draft && V.draft.obraId === oid) || V.obraId === oid) render(); });
+  return null;
+}
+const recargarPpto = (oid) => { delete V.ppto[oid]; pptoDe(oid); };
+const capById = (pp, id) => (pp.caps || []).find((c) => c.id === id) || null;
+const partidaById = (pp, id) => (pp.partidas || []).find((p) => p.id === id) || null;
+const etiquetaPartida = (p) => (p.codigo ? p.codigo + ' · ' : '') + String(p.resumen || '').slice(0, 70);
+const repVivo = (pp) => (pp.reparto || []).filter((r) => r.parte && r.parte.estado !== 'anulado');
+// Las partidas de un capítulo, las más usadas en esta obra arriba.
+function partidasDeCap(pp, capId) {
+  const uso = {};
+  repVivo(pp).forEach((r) => { if (r.partida_id) uso[r.partida_id] = (uso[r.partida_id] || 0) + 1; });
+  return (pp.partidas || []).filter((p) => p.capitulo_id === capId)
+    .sort((a, b) => (uso[b.id] || 0) - (uso[a.id] || 0) || a.orden - b.orden);
+}
+// El capítulo propuesto: el último usado en esta obra.
+function capUltimo(pp) {
+  const r = repVivo(pp).filter((x) => x.capitulo_id && capById(pp, x.capitulo_id))
+    .sort((a, b) => String(b.parte.fecha).localeCompare(String(a.parte.fecha)) || String(b.created_at).localeCompare(String(a.created_at)))[0];
+  return r ? r.capitulo_id : '';
+}
+const totalDraft = (d) => d.incluidos.reduce((t, id) => t + (d.horas[id] || 0), 0);
+const repNecesitaTexto = (r) => r.cap === '__mano' || r.par === '__mano';
+function repOpcionesPartida(pp, r, i) {
+  const q = sinTildes((V.draft && V.draft.repBuscar && V.draft.repBuscar[i]) || '');
+  const lista = partidasDeCap(pp, r.cap).filter((p) => !q || sinTildes(p.codigo + ' ' + p.resumen).includes(q) || p.id === r.par);
+  return `<option value="">— Sin partida (solo el capítulo) —</option>`
+    + lista.map((p) => `<option value="${p.id}" ${r.par === p.id ? 'selected' : ''}>${esc(etiquetaPartida(p))}</option>`).join('')
+    + `<option value="__mano" ${r.par === '__mano' ? 'selected' : ''}>Otra / a mano</option>`;
+}
+function repartoParteHTML(d) {
+  const pp = pptoDe(d.obraId);
+  if (!pp || pp.error || !pp.caps.length) return '';
+  if (!d.rep) d.rep = [{ cap: capUltimo(pp), par: '', mano: '', horas: '' }];
+  const total = totalDraft(d), varias = d.rep.length > 1;
+  const suma = d.rep.reduce((t, r) => t + (Number(r.horas) || 0), 0);
+  return `<div class="row" style="justify-content:space-between;margin:22px 0 8px;align-items:baseline">
+      <div class="lbl">Partida del presupuesto</div>
+      ${d.rep.length < REP_MAX ? '<div data-a="repAnadir" style="font:500 12px var(--sans);color:var(--verde-o);cursor:pointer">+ Repartir</div>' : ''}
+    </div>
+    <div class="col g8">${d.rep.map((r, i) => {
+      const parts = r.cap && r.cap !== '__mano' ? partidasDeCap(pp, r.cap) : [];
+      return `<div class="card" style="padding:11px 13px">
+        <div class="row g8" style="align-items:center">
+          <select class="inp grow" data-f="repCap" data-i="${i}" style="padding:10px 12px;font-size:14px">
+            ${r.cap ? '' : '<option value="" selected>— Elige capítulo —</option>'}
+            ${pp.caps.map((c) => `<option value="${c.id}" ${r.cap === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}
+            <option value="__mano" ${r.cap === '__mano' ? 'selected' : ''}>Otra / a mano</option>
+          </select>
+          ${varias ? `<button class="av" data-a="repQuitar" data-i="${i}" style="width:26px;height:26px;background:#eeece5;font-size:14px;color:var(--t2)">×</button>` : ''}
+        </div>
+        ${r.cap && r.cap !== '__mano' ? `${parts.length > 8 ? `<input class="inp" data-f="repBuscar" data-i="${i}" value="${esc((d.repBuscar || {})[i] || '')}" placeholder="Buscar partida (${parts.length})…" style="margin-top:8px;padding:10px 12px;font-size:14px">` : ''}
+          <select class="inp" id="rep-par-${i}" data-f="repPar" data-i="${i}" style="margin-top:8px;padding:10px 12px;font-size:14px">${repOpcionesPartida(pp, r, i)}</select>` : ''}
+        ${repNecesitaTexto(r) ? `<input class="inp" data-f="repMano" data-i="${i}" value="${esc(r.mano)}" maxlength="120" placeholder="Qué se hizo (queda «Sin clasificar»)" style="margin-top:8px;padding:10px 12px;font-size:14px">` : ''}
+        ${varias ? `<div class="row g8" style="margin-top:8px;align-items:center"><div class="tiny grow">Horas de esta partida</div>
+          <input class="inp" data-f="repHoras" data-i="${i}" type="number" inputmode="decimal" min="0" step="0.25" value="${esc(r.horas)}" style="width:96px;padding:9px 10px;text-align:right"></div>` : ''}
+      </div>`; }).join('')}</div>
+    ${varias ? `<div class="tiny" id="rep-suma" style="margin-top:6px;${Math.abs(suma - total) > 0.01 ? 'color:var(--rojo)' : ''}">Repartidas ${fmtH(suma)} h de ${fmtH(total)} h del parte.</div>`
+      : `<div class="tiny" style="margin-top:6px">${d.rep[0].cap && d.rep[0].cap === capUltimo(pp) ? 'Propuesto: el último capítulo usado en esta obra.' : 'Elige el capítulo.'} La partida es opcional.</div>`}`;
+}
+// Zona: sugerencias de las ya usadas en esta obra, las más repetidas primero.
+function zonasDeObra(oid) {
+  const n = {};
+  (S.partes || []).forEach((p) => { if (p.obraId === oid && p.zona) n[p.zona] = (n[p.zona] || 0) + 1; });
+  return Object.keys(n).sort((a, b) => n[b] - n[a]).slice(0, 20);
+}
+function zonaParteHTML(d) {
+  const zs = zonasDeObra(d.obraId);
+  return `<div class="lbl" style="margin:22px 0 8px">Zona de ejecución <span class="tiny">(opcional)</span></div>
+    <input class="inp" data-f="zona" list="zonas-obra" maxlength="80" value="${esc(d.zona || '')}" placeholder="Planta baja, Cubierta, Fachada norte…">
+    <datalist id="zonas-obra">${zs.map((z) => `<option value="${esc(z)}"></option>`).join('')}</datalist>`;
+}
+function errorRepartoParte(d) {
+  const pp = V.ppto[d.obraId];
+  if (!d.rep || !pp || !pp.caps || !pp.caps.length) return '';
+  if (d.rep.some((r) => repNecesitaTexto(r) && !String(r.mano || '').trim())) return 'Escribe en qué se ha trabajado («Otra / a mano») o elige una partida.';
+  if (d.rep.length < 2) return '';
+  if (d.rep.some((r) => !r.cap)) return 'Elige el capítulo de cada reparto, o quita el que sobre.';
+  if (d.rep.some((r) => !(Number(r.horas) > 0))) return 'Pon las horas de cada partida del reparto.';
+  const suma = d.rep.reduce((t, r) => t + Number(r.horas), 0), total = totalDraft(d);
+  if (Math.abs(suma - total) > 0.01) return 'Las horas repartidas (' + fmtH(suma) + ' h) no cuadran con el total del parte (' + fmtH(total) + ' h).';
+  return '';
+}
+const repartoFilasDe = (d) => {
+  const pp = V.ppto[d.obraId];
+  if (!d.rep || !pp || !pp.caps || !pp.caps.length) return [];
+  const total = totalDraft(d), varias = d.rep.length > 1;
+  return d.rep.filter((r) => r.cap).map((r) => ({
+    capitulo_id: r.cap === '__mano' ? null : r.cap,
+    partida_id: r.par && r.par !== '__mano' ? r.par : null,
+    texto_mano: repNecesitaTexto(r) ? String(r.mano).trim().slice(0, 120) : null,
+    horas: varias ? Number(r.horas) : total,
+  }));
+};
+A.repAnadir = () => {
+  const d = V.draft; if (!d || !d.rep || d.rep.length >= REP_MAX) return;
+  sincronizarRuedas();
+  // Al pasar a repartir, la primera fila se queda con todas las horas.
+  if (d.rep.length === 1 && !(Number(d.rep[0].horas) > 0)) d.rep[0].horas = totalDraft(d);
+  d.rep.push({ cap: d.rep[d.rep.length - 1].cap, par: '', mano: '', horas: '' });
+  render();
+};
+A.repQuitar = (i) => {
+  const d = V.draft; if (!d || !d.rep || d.rep.length < 2) return;
+  sincronizarRuedas();
+  d.rep.splice(Number(i), 1); d.repBuscar = {};
+  if (d.rep.length === 1) d.rep[0].horas = '';
+  render();
+};
+function repCampo(f, i, v) {
+  const d = V.draft; if (!d || !d.rep || !d.rep[i]) return;
+  const r = d.rep[i];
+  if (f === 'repCap') { r.cap = v; r.par = ''; d.repBuscar = Object.assign(d.repBuscar || {}, { [i]: '' }); sincronizarRuedas(); return render(); }
+  if (f === 'repPar') { r.par = v; sincronizarRuedas(); return render(); }
+  if (f === 'repMano') { r.mano = v; return; }
+  if (f === 'repHoras') {
+    r.horas = v;
+    const el = document.getElementById('rep-suma');
+    if (el) { const suma = d.rep.reduce((t, x) => t + (Number(x.horas) || 0), 0), total = totalDraft(d); el.textContent = 'Repartidas ' + fmtH(suma) + ' h de ' + fmtH(total) + ' h del parte.'; el.style.color = Math.abs(suma - total) > 0.01 ? 'var(--rojo)' : ''; }
+    return;
+  }
+  if (f === 'repBuscar') {
+    d.repBuscar = Object.assign(d.repBuscar || {}, { [i]: v });
+    const sel = document.getElementById('rep-par-' + i), pp = V.ppto[d.obraId];
+    if (sel && pp) sel.innerHTML = repOpcionesPartida(pp, r, i);
+  }
+}
+
+/* --- en la ficha de la obra: carga del presupuesto e informe de horas --- */
+function pptoObraHTML(o) {
+  const pp = pptoDe(o.id);
+  const cab = `<div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin:22px 0 10px">Presupuesto · horas por partida</div>`;
+  if (!pp) return cab + '<div class="card"><div class="sub">Cargando…</div></div>';
+  if (pp.error) return esAdmin() ? cab + '<div class="card"><div class="sub">No disponible: falta una actualización del servidor (avisa a Administración).</div></div>' : '';
+  const btn = esAdmin() ? `<button class="pill grow" data-a="pptoImportar" data-id="${o.id}" style="padding:12px;text-align:center;margin-top:10px">${pp.caps.length ? 'Volver a importar / añadir partidas' : 'Importar presupuesto (Excel / CSV)'}</button>` : '';
+  if (!pp.caps.length) return esAdmin() ? cab + '<div class="card"><div class="sub">Sin presupuesto cargado. Mientras no haya, el parte no pide partida.</div></div>' + btn : '';
+  const rep = repVivo(pp);
+  const hCap = {}, hPar = {}, hSinPar = {};
+  rep.forEach((r) => {
+    const h = Number(r.horas) || 0;
+    if (r.capitulo_id) hCap[r.capitulo_id] = (hCap[r.capitulo_id] || 0) + h;
+    if (r.partida_id) hPar[r.partida_id] = (hPar[r.partida_id] || 0) + h;
+    else if (r.capitulo_id && !r.texto_mano) hSinPar[r.capitulo_id] = (hSinPar[r.capitulo_id] || 0) + h;
+  });
+  const sinClas = rep.filter((r) => !r.partida_id && r.texto_mano);
+  const total = rep.reduce((t, r) => t + (Number(r.horas) || 0), 0);
+  const abierto = V.pptoAbierto || {};
+  return cab + `<div class="card" style="padding:4px 15px 12px">
+    ${pp.caps.map((c) => {
+      const ps = (pp.partidas || []).filter((p) => p.capitulo_id === c.id && hPar[p.id]).sort((a, b) => hPar[b.id] - hPar[a.id]);
+      const ab = abierto[c.id];
+      return `<div style="padding:10px 0;border-bottom:1px solid var(--l1)">
+        <div class="row" data-a="pptoCapVer" data-id="${c.id}" style="justify-content:space-between;gap:12px;cursor:pointer">
+          <div class="grow" style="font:500 14px/1.25 var(--sans)">${esc(c.nombre)}</div>
+          <div class="num" style="font-size:15px;flex:none">${hCap[c.id] ? fmtH(hCap[c.id]) + ' h' : '—'}</div>
+        </div>
+        ${ab ? `<div style="padding:6px 0 0 10px">${ps.map((p) => `<div class="row tiny" style="justify-content:space-between;gap:10px;padding:3px 0"><span class="grow">${esc(etiquetaPartida(p))}</span><span class="num">${fmtH(hPar[p.id])} h</span></div>`).join('')}
+          ${hSinPar[c.id] ? `<div class="row tiny" style="justify-content:space-between;padding:3px 0"><span class="grow">Sin partida (solo capítulo)</span><span class="num">${fmtH(hSinPar[c.id])} h</span></div>` : ''}
+          ${!ps.length && !hSinPar[c.id] ? '<div class="tiny">Sin horas.</div>' : ''}</div>` : ''}
+      </div>`; }).join('')}
+    ${sinClas.length ? `<div style="padding:10px 0;border-bottom:1px solid var(--l1)">
+      <div class="row" style="justify-content:space-between"><div class="grow" style="font:500 14px var(--sans);color:var(--ambar-o)">Sin clasificar</div><div class="num" style="font-size:15px">${fmtH(sinClas.reduce((t, r) => t + Number(r.horas), 0))} h</div></div>
+      ${sinClas.map((r) => `<div class="row tiny" style="justify-content:space-between;gap:10px;padding:4px 0 0 10px;align-items:center"><span class="grow">${esc(r.texto_mano)} · ${fechaCorta(r.parte.fecha + 'T12:00')}${r.capitulo_id && capById(pp, r.capitulo_id) ? ' · ' + esc(capById(pp, r.capitulo_id).nombre) : ''}</span><span class="num">${fmtH(r.horas)} h</span>${esAdmin() ? `<span data-a="repReclasificar" data-id="${r.id}" data-o="${o.id}" style="color:var(--verde-o);cursor:pointer">Reclasificar</span>` : ''}</div>`).join('')}
+    </div>` : ''}
+    <div class="row" style="justify-content:space-between;padding-top:10px"><div class="sub">Total imputado en partes</div><div class="num" style="font-size:17px">${fmtH(total)} h</div></div>
+  </div>${btn}`;
+}
+A.pptoCapVer = (id) => { V.pptoAbierto = V.pptoAbierto || {}; V.pptoAbierto[id] = !V.pptoAbierto[id]; render(); };
+
+// CSV con comillas (los resúmenes llevan comas y punto y coma).
+function filasCSV(texto, sep) {
+  const filas = []; let fila = [], campo = '', q = false;
+  for (let i = 0; i < texto.length; i++) {
+    const ch = texto[i];
+    if (q) { if (ch === '"') { if (texto[i + 1] === '"') { campo += '"'; i++; } else q = false; } else campo += ch; continue; }
+    if (ch === '"') q = true;
+    else if (ch === sep) { fila.push(campo); campo = ''; }
+    else if (ch === '\n') { fila.push(campo); filas.push(fila); fila = []; campo = ''; }
+    else campo += ch;
+  }
+  fila.push(campo); filas.push(fila);
+  return filas.map((f) => f.map((c) => c.trim())).filter((f) => f.some(Boolean));
+}
+const numPpto = (v) => { const s = String(v || '').replace(/\s|€/g, ''); if (!s) return null; const n = Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s); return isFinite(n) ? n : null; };
+// Columnas: capítulo, código, resumen, unidad, medición, precio (+ origen, opcional).
+function analizarPresupuesto(texto) {
+  const limpio = String(texto || '').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  const l0 = limpio.split('\n')[0] || '';
+  const sep = ['\t', ';', ','].map((s) => [s, l0.split(s).length]).sort((a, b) => b[1] - a[1])[0][0];
+  let filas = filasCSV(limpio, sep);
+  if (!filas.length) return { error: 'No hay datos.' };
+  const NOMBRES = { capitulo: /^cap/, codigo: /^cod/, resumen: /^(resumen|descrip|concepto)/, unidad: /^(unidad|ud|ut)$/, medicion: /^(medic|cant)/, precio: /^(precio|pres)/, origen: /^origen/ };
+  const cab = filas[0].map(sinTildes);
+  const col = {};
+  Object.keys(NOMBRES).forEach((k) => { col[k] = cab.findIndex((c) => NOMBRES[k].test(c)); });
+  if (col.resumen >= 0) filas = filas.slice(1);
+  else ['capitulo', 'codigo', 'resumen', 'unidad', 'medicion', 'precio', 'origen'].forEach((k, i) => { col[k] = i; });
+  const v = (f, k) => (col[k] >= 0 ? f[col[k]] || '' : '');
+  const caps = [], porCodigo = new Map(), avisos = [];
+  let cap = '', sinCod = 0;
+  filas.forEach((f, n) => {
+    if (v(f, 'capitulo')) cap = v(f, 'capitulo').replace(/\s+/g, ' ').slice(0, 120);
+    const resumen = v(f, 'resumen').replace(/\s+/g, ' ').slice(0, 250);
+    if (!resumen) return;
+    if (!cap) { avisos.push('Fila ' + (n + 2) + ': sin capítulo, no entra.'); return; }
+    if (!caps.includes(cap)) caps.push(cap);
+    const codigo = v(f, 'codigo').slice(0, 40) || 'SC-' + String(++sinCod).padStart(3, '0');
+    const o = sinTildes(v(f, 'origen'));
+    const origen = /contra|adic|^pc/.test(o) || /^(pc|ad)[-\s]?\d/i.test(codigo) ? 'contradictorio' : 'presupuesto';
+    porCodigo.set(codigo, { capitulo: cap, codigo, resumen, unidad: v(f, 'unidad').slice(0, 20), medicion: numPpto(v(f, 'medicion')), precio: numPpto(v(f, 'precio')), origen });
+  });
+  const partidas = [...porCodigo.values()];
+  if (!partidas.length) return { error: 'No encuentro partidas. Columnas: capítulo, código, resumen, unidad, medición, precio.' };
+  return { caps, partidas, avisos, contradictorios: partidas.filter((p) => p.origen === 'contradictorio').length };
+}
+A.pptoImportar = (oid) => { if (!esAdmin()) return; V.sheet = { tipo: 'pptoImportar', obraId: oid, res: null, archivo: '', busy: false }; render(); };
+A.pptoArchivo = () => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.csv,.tsv,.txt,text/csv,text/plain';
+  inp.onchange = async () => {
+    try { if (!V.sheet || V.sheet.tipo !== 'pptoImportar') return; V.sheet.res = analizarPresupuesto(await inp.files[0].text()); V.sheet.archivo = inp.files[0].name; render(); }
+    catch (e) { avisar('No se pudo leer ese archivo.'); }
+  };
+  abrirSelectorArchivo(inp);
+};
+A.pptoImportarSi = async () => {
+  const s = V.sheet; if (!s || !s.res || s.res.error || s.busy || !esAdmin()) return;
+  s.busy = true; render();
+  try {
+    const r = await Bensol.db.importarPresupuestoObra(s.obraId, s.res.caps, s.res.partidas);
+    V.sheet = null; recargarPpto(s.obraId);
+    toast('Importados ' + r.caps + ' capítulos y ' + r.partidas + ' partidas.');
+  } catch (e) { s.busy = false; avisar('No se pudo importar: ' + msgError(e)); render(); }
+};
+function sheetPptoImportar(s) {
+  const r = s.res;
+  return `<div class="sheet"><div>
+    <div style="font:600 23px/1.15 var(--cond)">Importar presupuesto de la obra</div>
+    <div class="sub" style="margin-top:6px">Columnas: capítulo, código, resumen, unidad, medición, precio (y «origen», opcional). Los códigos PC / AD entran como contradictorios. Lo que ya exista con el mismo código se actualiza; no se borra nada.</div>
+    <button class="btn btn-gris" data-a="pptoArchivo" style="margin-top:14px;border-radius:14px">Elegir archivo CSV</button>
+    <div class="lbl" style="margin:14px 0 6px">O pega aquí las celdas copiadas del Excel</div>
+    <textarea class="inp" data-f="pptoPegar" rows="4" placeholder="Copia las columnas en el Excel (con la fila de títulos) y pega">${esc(s.pegado || "")}</textarea>
+    ${r ? (r.error ? `<div class="card" style="margin-top:12px;color:var(--rojo)">${esc(r.error)}</div>`
+      : `<div class="card" style="margin-top:12px">${s.archivo ? esc(s.archivo) + ': ' : ''}<b>${r.caps.length}</b> capítulos, <b>${r.partidas.length}</b> partidas${r.contradictorios ? ' (' + r.contradictorios + ' contradictorios)' : ''}.
+        ${r.avisos.length ? `<div class="tiny" style="margin-top:6px;color:var(--ambar-o)">${r.avisos.slice(0, 5).map(esc).join('<br>')}${r.avisos.length > 5 ? '<br>…' : ''}</div>` : ''}</div>`) : ''}
+    <div class="row g8" style="margin-top:16px">
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+      <button class="btn btn-verde" data-a="pptoImportarSi" ${r && !r.error && !s.busy ? '' : 'disabled'}>${s.busy ? 'Importando…' : 'Importar'}</button>
+    </div>
+  </div></div>`;
+}
+// Reclasificar lo «Sin clasificar» (Administración).
+A.repReclasificar = (id, oid) => {
+  const pp = V.ppto[oid]; const r = pp && (pp.reparto || []).find((x) => x.id === id); if (!r || !esAdmin()) return;
+  V.sheet = { tipo: 'repReclasificar', id, obraId: oid, cap: r.capitulo_id || '', par: '', busy: false }; render();
+};
+A.repReclasificarSi = async (crear) => {
+  const s = V.sheet; if (!s || s.busy || !esAdmin()) return;
+  const pp = V.ppto[s.obraId]; const r = (pp.reparto || []).find((x) => x.id === s.id); if (!r) return;
+  if (!s.cap) { avisar('Elige el capítulo.'); return; }
+  s.busy = true; render();
+  try {
+    let par = s.par || null;
+    if (crear) par = (await Bensol.db.crearPartidaObra({ obra_id: s.obraId, capitulo_id: s.cap, codigo: null, resumen: r.texto_mano, origen: 'a_mano', a_mano: true, orden: 9999 })).id;
+    if (!par) { s.busy = false; avisar('Elige la partida o crea una con este texto.'); render(); return; }
+    await Bensol.db.actualizarReparto(s.id, { capitulo_id: s.cap, partida_id: par });
+    V.sheet = null; recargarPpto(s.obraId); toast('Reclasificado.');
+  } catch (e) { s.busy = false; avisar('No se pudo reclasificar: ' + msgError(e)); render(); }
+};
+function sheetRepReclasificar(s) {
+  const pp = V.ppto[s.obraId] || { caps: [], partidas: [], reparto: [] };
+  const r = (pp.reparto || []).find((x) => x.id === s.id) || {};
+  return `<div class="sheet"><div>
+    <div style="font:600 23px/1.15 var(--cond)">Reclasificar</div>
+    <div class="sub" style="margin-top:6px">«${esc(r.texto_mano || '')}» · ${fmtH(r.horas)} h</div>
+    <div class="lbl" style="margin:14px 0 6px">Capítulo</div>
+    <select class="inp" data-f="rcCap"><option value="">— Elige —</option>${pp.caps.map((c) => `<option value="${c.id}" ${s.cap === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
+    ${s.cap ? `<div class="lbl" style="margin:14px 0 6px">Partida</div>
+    <select class="inp" data-f="rcPar"><option value="">— Elige —</option>${partidasDeCap(pp, s.cap).map((p) => `<option value="${p.id}" ${s.par === p.id ? 'selected' : ''}>${esc(etiquetaPartida(p))}</option>`).join('')}</select>
+    <button class="btn btn-gris" data-a="repReclasificarCrear" style="margin-top:10px;border-radius:14px" ${s.busy ? 'disabled' : ''}>Crear partida «a mano» con este texto</button>` : ''}
+    <div class="row g8" style="margin-top:16px">
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+      <button class="btn btn-verde" data-a="repReclasificarSi" ${s.busy ? 'disabled' : ''}>Guardar</button>
+    </div>
+  </div></div>`;
+}
 // Una fase a mano, desde la ficha.
 A.faseVer = (id) => { const f = faseById(id); if (!f) return; V.sheet = { tipo: 'faseVer', id, nota: f.nota || '', busy: false }; render(); };
 A.fasePct = async (id, pct) => {
@@ -3850,7 +4153,7 @@ async function comprimir(file, max = 1100, calidad = 0.72) {
 A.aPaso = (p) => {
   sincronizarRuedas();
   if (p === 'p2' && !V.draft.desc.trim()) { avisar('Describe los trabajos realizados.'); return; }
-  if (p === 'p2' && V.view === 'p1') { const eh = errorHorasParte(V.draft); if (eh) { avisar(eh); return; } }
+  if (p === 'p2' && V.view === 'p1') { const eh = errorHorasParte(V.draft) || errorRepartoParte(V.draft); if (eh) { avisar(eh); return; } }
   if (p === 'p3' && !V.draft.firma && !V.draft.clienteAusente) { avisar('Falta la firma del cliente, o marca «Cliente no presente».'); return; }
   V.view = p; render();
 };
@@ -3871,7 +4174,7 @@ A.guardarEnviar = async (enviar) => {
   const d = V.draft; if (!d) return;
   // Dos toques seguidos creaban dos partes iguales.
   if (V.parteBusy) return;
-  const eh = errorHorasParte(d); if (eh) { avisar(eh); return; }
+  const eh = errorHorasParte(d) || errorRepartoParte(d); if (eh) { avisar(eh); return; }
   if (!navigator.onLine) { avisar('Sin conexión — el parte no se ha guardado'); return; }
   V.parteBusy = true; render();
   const empId = empIdDeUser(V.user.id);
@@ -3917,6 +4220,21 @@ A.guardarEnviar = async (enviar) => {
     if (avance.length) {
       try { await Bensol.db.guardarAvanceParte(nuevo.id, avance); await sincronizarFases(); }
       catch (eA) { avisar('El parte se guardó, pero el avance de las fases no: ' + msgError(eA)); }
+    }
+    // Zona, observaciones y reparto por partidas (etapa 111): aparte, para que
+    // si fallan no se pierda el parte.
+    const extra = {};
+    if (String(d.zona || '').trim()) extra.zona_ejecucion = String(d.zona).trim().slice(0, 80);
+    if (String(d.obsTrabajo || '').trim()) extra.observaciones_trabajo = String(d.obsTrabajo).trim();
+    if (Object.keys(extra).length) {
+      try { await Bensol.db.actualizarParte(nuevo.id, extra); }
+      catch (eZ) { avisar('El parte se guardó, pero la zona y las observaciones no: ' + msgError(eZ)); }
+    }
+    const reparto = repartoFilasDe(d);
+    if (reparto.length) {
+      try { await Bensol.db.guardarRepartoParte(nuevo.id, reparto); }
+      catch (eR) { avisar('El parte se guardó, pero la partida del presupuesto no: ' + msgError(eR)); }
+      delete V.ppto[d.obraId];
     }
     // Las fotos van a Supabase Storage. Si alguna falla no se tira el parte
     // entero a la basura: se guarda igual y se dice cuántas no subieron, que
@@ -5554,6 +5872,7 @@ function vObra() {
       <button class="pill grow" data-a="exportarHorasObraCSV" style="padding:12px;text-align:center">Exportar CSV</button>
     </div>` : ''}
     ${proyectoHTML(o)}
+    ${puedeCrear() || veCostes() ? pptoObraHTML(o) : ''}
     ${veCostes() ? economiaHTML(o) : ''}
     ${puedeObras() ? listaCompraObraHTML(o) : ''}
     ${puedeCrear() || veCostes() ? docsObraHTML(o) : ''}
@@ -5828,6 +6147,7 @@ function cardParte(p) {
     </div>
     <div class="h2" style="margin-top:9px">${esc(nombreObra(o))}</div>
     <div class="sub" style="margin-top:4px">${esc(p.desc.slice(0, 90))}${p.desc.length > 90 ? '…' : ''}</div>
+    ${p.zona || p.obsTrabajo ? `<div class="tiny" style="margin-top:6px">${p.zona ? 'Zona: ' + esc(p.zona) : ''}${p.zona && p.obsTrabajo ? ' · ' : ''}${p.obsTrabajo ? 'Obs.: ' + esc(p.obsTrabajo.slice(0, 80)) + (p.obsTrabajo.length > 80 ? '…' : '') : ''}</div>` : ''}
     ${inc ? `<div class="row" style="gap:7px;margin-top:9px"><span class="dot" style="width:7px;height:7px;background:var(--rojo)"></span><span style="font:500 12px/1.35 var(--sans);color:var(--rojo)">${esc(p.nivel)}${p.inc ? ' · ' + esc(p.inc.slice(0, 46)) : ''}</span></div>` : ''}
     <div class="row" style="align-items:baseline;gap:12px;margin-top:12px;padding-top:11px;border-top:1px solid var(--l1)">
       <div class="tiny">${Object.keys(p.horas).length} op · ${fmtH(totalHoras(p))} h${p.adjuntos.length ? ' · ' + p.adjuntos.length + ' adj' : ''}</div>
@@ -7035,6 +7355,8 @@ function vP1() {
     ${(() => { const rep = partesMismoDia(d.obraId, d.fecha); return rep.length ? `<div class="card" style="margin:-8px 0 18px;padding:11px 13px;background:#f6eddb;color:var(--ambar-o);font:500 13px/1.35 var(--sans)">Ya hay ${rep.length === 1 ? 'un parte' : rep.length + ' partes'} de esta obra para este día (${rep.map((p) => esc(p.ref)).join(', ')}). Sigue solo si es otro distinto.</div>` : ''; })()}
     <div class="lbl" style="margin-bottom:8px">Trabajos realizados</div>
     <textarea class="inp" data-f="desc" rows="4" placeholder="Qué se ha hecho hoy en la obra...">${esc(d.desc)}</textarea>
+    ${repartoParteHTML(d)}
+    ${zonaParteHTML(d)}
     ${avanceParteHTML(d)}
 
     <div class="row" style="justify-content:space-between;margin:22px 0 8px;align-items:baseline">
@@ -7109,6 +7431,9 @@ function vP1() {
     <div class="lbl" style="margin:22px 0 8px">Incidencias</div>
     <div class="wrap">${niveles.map((n) => `<div class="chip ${d.nivel === n ? (n === 'Sin incidencias' ? 'ok' : 'alerta') : ''}" data-a="nivel" data-n="${esc(n)}">${n}</div>`).join('')}</div>
     ${d.nivel !== 'Sin incidencias' ? `<textarea class="inp" data-f="inc" rows="3" style="margin-top:10px" placeholder="Qué ha pasado, a quién afecta y qué hace falta para resolverlo...">${esc(d.inc)}</textarea>` : ''}
+
+    <div class="lbl" style="margin:22px 0 8px">Observaciones <span class="tiny">(opcional)</span></div>
+    <textarea class="inp" data-f="obsTrabajo" rows="3" placeholder="Notas para la oficina: lo que queda pendiente, avisos… (no salen en el PDF del cliente)">${esc(d.obsTrabajo || '')}</textarea>
 
     <div class="row" style="justify-content:space-between;margin:22px 0 8px">
       <div class="lbl">Adjuntos</div><div class="tiny">tickets, albaranes, fotos</div>
@@ -14132,6 +14457,8 @@ function sheet() {
       <div data-a="compartirParte" data-id="${esc(s.id)}" class="tiny" style="margin-top:12px;text-align:center;text-decoration:underline;cursor:pointer">O compartirlo yo (WhatsApp, otro correo…)</div>
     </div></div>`;
   }
+  if (s.tipo === 'pptoImportar') return sheetPptoImportar(s);
+  if (s.tipo === 'repReclasificar') return sheetRepReclasificar(s);
   if (s.tipo === 'faseVer') {
     const f = faseById(s.id); if (!f) { V.sheet = null; return ''; }
     const puede = puedeAvance(f.obra_id);
@@ -15148,6 +15475,15 @@ document.addEventListener('click', (e) => {
   if (a === 'toggleExtra') { if (V.draft) { sincronizarRuedas(); V.draft.verExtra = !V.draft.verExtra; } return render(); }
   if (a === 'parteOtraObraSeguro') return A.nuevoParte(d.id, null, true);
   if (a === 'parteAvance') return A.parteAvance(d.id, d.p);
+  if (a === 'repAnadir') return A.repAnadir();
+  if (a === 'repQuitar') return A.repQuitar(d.i);
+  if (a === 'pptoImportar') return A.pptoImportar(d.id);
+  if (a === 'pptoArchivo') return A.pptoArchivo();
+  if (a === 'pptoImportarSi') return A.pptoImportarSi();
+  if (a === 'pptoCapVer') return A.pptoCapVer(d.id);
+  if (a === 'repReclasificar') return A.repReclasificar(d.id, d.o);
+  if (a === 'repReclasificarSi') return A.repReclasificarSi(false);
+  if (a === 'repReclasificarCrear') return A.repReclasificarSi(true);
   if (a === 'faseVer') return A.faseVer(d.id);
   if (a === 'fasePct') return A.fasePct(d.id, d.p);
   if (a === 'faseNoAplica') return A.faseNoAplica(d.id);
@@ -15464,6 +15800,15 @@ document.addEventListener('input', (e) => {
   if (f === 'docNota') { if (V.sheet) V.sheet.nota = t.value; return; }
   if (f === 'impFecha') return A.impFecha(t.value);
   if (f === 'parteFecha') return A.parteFecha(t.value);
+  if (/^rep(Cap|Par|Mano|Horas|Buscar)$/.test(f)) return repCampo(f, Number(t.dataset.i), t.value);
+  if (f === 'rcCap') { if (V.sheet) { V.sheet.cap = t.value; V.sheet.par = ''; render(); } return; }
+  if (f === 'rcPar') { if (V.sheet) V.sheet.par = t.value; return; }
+  if (f === 'pptoPegar') {
+    const s = V.sheet; if (!s || s.tipo !== 'pptoImportar') return;
+    s.pegado = t.value; clearTimeout(V._tPegar);
+    V._tPegar = setTimeout(() => { s.res = s.pegado.trim() ? analizarPresupuesto(s.pegado) : null; s.archivo = ''; render(); }, 600);
+    return;
+  }
   if (f === 'empNombre') { A.empCampo('nombre', t.value); return; }
   if (f === 'empEmail') { A.empCampo('email', t.value); return; }
   if (f === 'empTelefono') { A.empCampo('telefono', t.value); return; }
