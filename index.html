@@ -4831,12 +4831,15 @@ A.presuAjustePrecio = (k, v) => {
   p.guardado = null; p.enTL = false; p.errTL = null;
 };
 function partidasPintar(est) { const box = document.getElementById(est.id + '-res'); if (box) box.innerHTML = partidasResultadosHTML(est); }
+// Como Number(), pero entiende el formato español: «1.234,5» es 1234,5 (antes
+// pasaba a 0 sin avisar). Vacío = 0; texto que no es número = NaN.
+const numES = (v) => { const n = numeroVisita(v); return n != null ? n : (String(v == null ? '' : v).trim() === '' ? 0 : NaN); };
 /* Cálculo vivo de la partida abierta en modo presupuesto: precio unitario (con las exclusiones de material) e importe. */
 function partidaCalcDe(est) {
   const d = est.det || {};
   if (!d.c || !d.l) return null;
   const calc = pcalc.recalcularPrecioPartida(d.l, est.excl || [], d.c.precio);
-  const cant = Number(String(est.cant == null ? '' : est.cant).replace(',', '.'));
+  const cant = numES(est.cant);
   return { calc, cant: Number.isFinite(cant) ? cant : 0, importe: Math.round(calc.precio * (Number.isFinite(cant) ? cant : 0) * 100) / 100 };
 }
 function partidaCalcHTML(est) {
@@ -9419,7 +9422,7 @@ A.presuQuitarExtra = (i) => {
 };
 A.presuCantidadExtra = (i, v) => {
   const l = V.presu.extra[Number(i)]; if (!l) return;
-  l.cantidad = Math.max(0, Number(String(v).replace(',', '.')) || 0);
+  l.cantidad = Math.max(0, numES(v) || 0);
 };
 
 /* =============================================================================
@@ -10691,7 +10694,7 @@ A.presuLineaCampo = (id, campo, valor) => {
   const e = V.presuEdit; if (!e) return;
   const c = (e.cambios[id] = e.cambios[id] || {});
   const d = V.presuVer && V.presuVer.datos; const l = d && (d.lineas || []).find((x) => x.id === id);
-  const num = (v) => Number(String(v == null ? '' : v).replace(',', '.'));
+  const num = numES;
   const pon = (k, v) => { const inp = document.querySelector(`[data-f="presuLinea"][data-id="${id}"][data-k="${k}"]`); if (inp && document.activeElement !== inp) inp.value = v; };
   // El PVP es fijo (27-10-2026): escribir un margen cambia el COSTE que lo
   // da, coste = precio × (1 − margen); escribir coste o precio enseña el margen.
@@ -10769,7 +10772,7 @@ A.presuGuardarCambios = async () => {
   const v = V.presuVer, e = V.presuEdit;
   if (!v || !e || e.guardando) return;
   if (!navigator.onLine) { avisar('Sin conexión: los cambios no se han guardado.'); return; }
-  const num = (x) => Number(String(x == null ? '' : x).replace(',', '.'));
+  const num = numES;
   e.guardando = true; render();
   try {
     // 1 · las que se quitan
@@ -10843,7 +10846,7 @@ A.presuGuardarCambios = async () => {
  */
 function previaEditHTML(d) {
   const e = V.presuEdit; if (!e) return '';
-  const num = (v) => Number(String(v == null ? '' : v).replace(',', '.')) || 0;
+  const num = (v) => numES(v) || 0;
   let bruto = 0, coste = 0, sinCoste = 0;
   (d.lineas || []).forEach((l) => {
     if (e.quitadas.includes(l.id)) return;
