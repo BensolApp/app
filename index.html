@@ -2163,9 +2163,14 @@ A.altaGuardar = async () => {
     render();
   }
 };
+// El fichaje es el registro legal de jornada: el primer toque solo pide
+// confirmación en la misma fila; el segundo («Sí, borrar») lo borra.
 A.borrarFichaje = async (id) => {
   if (!esAdmin()) return;
+  const sh = V.sheet && V.sheet.tipo === 'diaFichajes' ? V.sheet : null;
+  if (sh && sh.borrar !== id) { sh.borrar = id; render(); return; }
   if (!navigator.onLine) { avisar('Sin conexión — no se ha borrado'); return; }
+  if (sh) sh.borrar = null;
   try {
     await Bensol.db.borrarFichaje(id);
     await refrescarDatos();
@@ -13761,8 +13766,10 @@ function sheet() {
         ${fs.length ? fs.map((f) => `<div class="card row" style="padding:11px 13px">
           <div class="grow"><div style="font:500 15px var(--sans)">${hhmm(f.entrada)} – ${f.salida ? hhmm(f.salida) : '—'}</div>
           <div class="tiny" style="margin-top:3px">${f.salida ? durMin(minEntre(f.entrada, f.salida)) : 'jornada abierta'}</div></div>
-          <button class="pill" data-a="abrirCorregirFichaje" data-id="${f.id}">Corregir</button>
-          <button class="pill pill-rojo" data-a="borrarFichaje" data-id="${f.id}">Borrar</button>
+          ${s.borrar === f.id ? `<span class="tiny" style="color:var(--rojo)">¿Borrar?</span>
+          <button class="pill" data-a="borrarFichajeNo">No</button>
+          <button class="pill pill-rojo" data-a="borrarFichaje" data-id="${f.id}">Sí, borrar</button>` : `<button class="pill" data-a="abrirCorregirFichaje" data-id="${f.id}">Corregir</button>
+          <button class="pill pill-rojo" data-a="borrarFichaje" data-id="${f.id}">Borrar</button>`}
         </div>`).join('') : '<div class="tiny">No hay ningún fichaje este día.</div>'}
       </div>
       <button class="btn btn-gris" data-a="altaFichaje" data-id="${s.userId}" data-fecha="${s.fecha}" style="border-radius:14px;margin-top:14px">+ Añadir fichaje</button>
@@ -15205,6 +15212,7 @@ document.addEventListener('click', (e) => {
   if (a === 'quitarFestivo') return A.quitarFestivo(d.fecha);
   if (a === 'altaGuardar') return A.altaGuardar();
   if (a === 'borrarFichaje') { e.stopPropagation(); return A.borrarFichaje(d.id); }
+  if (a === 'borrarFichajeNo') { e.stopPropagation(); if (V.sheet) V.sheet.borrar = null; return render(); }
   if (a === 'corrGuardar') return A.corrGuardar();
   if (a === 'abrirPlanilla') { e.stopPropagation(); return A.abrirPlanilla(d.id); }
   if (a === 'planMesNav') return A.planMesNav(d.d);
