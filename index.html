@@ -1603,7 +1603,7 @@ A.abrirErrores = async () => {
   } catch (e) {
     const m = msgError(e);
     V.errores.error = /does not exist|schema cache|PGRST20[05]/i.test(m)
-      ? 'Falta ejecutar sql/etapa35_errores.sql en Supabase.' : m;
+      ? 'Falta una actualización del servidor (avisa a Administración).' : m;
   }
   V.errores.cargando = false; render();
 };
@@ -2133,7 +2133,7 @@ A.quitarAusencia = async (userId, fecha) => {
 const mensajeAusencia = (err) => {
   const m = (err && err.message) || '';
   return /ausencias|festivos|schema cache|does not exist/i.test(m)
-    ? 'Falta ejecutar sql/etapa17_vacaciones.sql en Supabase.'
+    ? 'Falta una actualización del servidor (avisa a Administración).'
     : (m || 'No se pudo guardar.');
 };
 
@@ -2166,7 +2166,7 @@ A.altaGuardar = async () => {
     s.busy = false;
     const msg = e && e.message ? e.message : 'error';
     s.err = (msg === 'FALTA_ETAPA9' || /un_abierto_por_empleado/.test(msg))
-      ? 'Falta ejecutar sql/etapa9_importar_historico.sql en Supabase. Sin esa migración el servidor no acepta fichajes con horas de días pasados.'
+      ? 'Falta una actualización del servidor (avisa a Administración): sin ella el servidor no acepta fichajes con horas de días pasados.'
       : msg;
     render();
   }
@@ -2537,7 +2537,7 @@ A.ponerEmoji = async (e) => {
 const mensajeAvatar = (err) => {
   const m = (err && err.message) || '';
   return /guardar_mi_avatar|schema cache|Bucket not found|does not exist/i.test(m)
-    ? 'Falta ejecutar sql/etapa16_avatar.sql en Supabase.'
+    ? 'Falta una actualización del servidor (avisa a Administración).'
     : (m || 'No se pudo guardar.');
 };
 
@@ -2923,7 +2923,7 @@ A.faseOpcion = async (id, op) => {
   const f = faseById(id); if (!f || !puedeAvance(f.obra_id)) return;
   const set = new Set(f.opciones || []); set.has(op) ? set.delete(op) : set.add(op);
   try { const nf = await Bensol.db.actualizarFase(id, { opciones: [...set] }); Object.assign(f, nf); render(); }
-  catch (e) { avisar(/opciones/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa70 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); }
+  catch (e) { avisar(/opciones/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); }
 };
 A.faseNoAplica = async (id) => {
   const f = faseById(id); if (!f || !esComercial()) return;
@@ -2955,7 +2955,7 @@ A.faseCrear = async () => {
     let orden = 700;
     for (const nombre of nombres) { const nf = await Bensol.db.crearFase({ obra_id: s.obraId, categoria: null, grupo, nombre, orden: orden++ }); S.fases.push(nf); }
     V.sheet = null; toast('Fase «' + grupo + '» añadida con ' + nombres.length + (nombres.length === 1 ? ' subfase.' : ' subfases.')); render();
-  } catch (e) { s.busy = false; avisar(faltaEtapa73(e) ? 'Falta ejecutar sql/etapa73 en Supabase.' : faltaEtapa63(e) ? 'Falta ejecutar sql/etapa63 en Supabase.' : 'No se pudo añadir: ' + msgError(e)); render(); }
+  } catch (e) { s.busy = false; avisar(faltaEtapa73(e) ? 'Falta una actualización del servidor (avisa a Administración).' : faltaEtapa63(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo añadir: ' + msgError(e)); render(); }
 };
 A.subfaseNueva = (obraId, clave) => { V.sheet = { tipo: 'subfaseNueva', obraId, nombre: '', clave: clave || (gruposParaSubfase(obraId)[1] || ['ini'])[0], busy: false }; render(); };
 A.subfaseCrear = async () => {
@@ -2969,11 +2969,11 @@ A.subfaseCrear = async () => {
   const hermanas = fasesDe(s.obraId).filter((f) => esGrupo ? f.grupo === fila.grupo : esCat ? f.categoria === clave : (!f.categoria && !f.grupo && (clave === 'fin' ? f.orden >= 500 : f.orden < 500)));
   fila.orden = hermanas.length ? Math.max(...hermanas.map((f) => f.orden)) + 1 : (esGrupo ? 700 : esCat ? 400 : clave === 'fin' ? 540 : 40);
   try { const nf = await Bensol.db.crearFase(fila); S.fases.push(nf); V.sheet = null; toast('Subfase añadida.'); render(); }
-  catch (e) { s.busy = false; avisar(faltaEtapa73(e) ? 'Falta ejecutar sql/etapa73 en Supabase.' : faltaEtapa63(e) ? 'Falta ejecutar sql/etapa63 en Supabase.' : 'No se pudo añadir: ' + msgError(e)); render(); }
+  catch (e) { s.busy = false; avisar(faltaEtapa73(e) ? 'Falta una actualización del servidor (avisa a Administración).' : faltaEtapa63(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo añadir: ' + msgError(e)); render(); }
 };
 A.faseGenerar = async (obraId) => {
   try { await Bensol.db.generarFasesObra(obraId); await sincronizarFases(); render(); }
-  catch (e) { avisar(faltaEtapa63(e) ? 'Falta ejecutar sql/etapa63 en Supabase.' : 'No se pudo: ' + msgError(e)); }
+  catch (e) { avisar(faltaEtapa63(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo: ' + msgError(e)); }
 };
 // Las plantillas (Administración): qué fases lleva cada categoría.
 A.abrirPlantillas = async () => {
@@ -3010,7 +3010,7 @@ function vFasesPlantillas() {
     <div class="sub" style="margin-top:6px">Las fases que lleva cada obra nueva según lo que tenga (reforma integral, obra nueva, rehabilitación de fachada, instalaciones, mantenimiento). Las de «Preparación» y «Cierre» las llevan todas. Quitar una no la borra de las obras que ya la tienen.</div>
   </div>
   <div class="scroll pad pb-nav">
-    ${V.plantillasError ? `<div class="card"><div class="sub">${faltaEtapa63(V.plantillasError) ? 'Falta ejecutar sql/etapa63 en Supabase.' : esc(V.plantillasError)}</div></div>` : !ts ? '<div class="card"><div class="sub">Cargando…</div></div>'
+    ${V.plantillasError ? `<div class="card"><div class="sub">${faltaEtapa63(V.plantillasError) ? 'Falta una actualización del servidor (avisa a Administración).' : esc(V.plantillasError)}</div></div>` : !ts ? '<div class="card"><div class="sub">Cargando…</div></div>'
       : grupo('Preparación (todas las obras)', ts.filter((t) => !t.categoria && !t.al_final), '')
         + ['RI', 'ON', 'RF', 'IN', 'MT', 'FV', 'AE', 'AC', 'EL', 'BAT', 'CC'].map((k) => grupo(CAT_NOMBRE[k], ts.filter((t) => t.categoria === k), k)).join('')
         + grupo('Cierre (todas las obras)', ts.filter((t) => !t.categoria && t.al_final), '')}
@@ -3125,7 +3125,7 @@ A.planGuardar = async () => {
     await Bensol.db.crearPlanificacion(filas);
     V.sheet = null; toast(filas.length === 1 ? 'Asignado.' : filas.length + ' personas asignadas.');
     await A.cargarPlan();
-  } catch (e) { s.busy = false; avisar(faltaEtapa60(e) ? 'Falta ejecutar sql/etapa60 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); render(); }
+  } catch (e) { s.busy = false; avisar(faltaEtapa60(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); render(); }
 };
 // Repetir lo del último día de trabajo: para una persona o para todos.
 A.planRepetir = async (empId) => {
@@ -3134,7 +3134,7 @@ A.planRepetir = async (empId) => {
   if (!base.length) { avisar('No hay nada que repetir del ' + planFechaTxt(ayer) + '.'); return; }
   const filas = base.map((f) => ({ obra_id: f.obra_id, empleado_id: f.empleado_id, fecha: dia, hora_prevista: f.hora_prevista, nota: f.nota }));
   try { await Bensol.db.crearPlanificacion(filas); toast('Repetido lo del ' + planFechaTxt(ayer) + '.'); await A.cargarPlan(); }
-  catch (e) { avisar(faltaEtapa60(e) ? 'Falta ejecutar sql/etapa60 en Supabase.' : 'No se pudo: ' + msgError(e)); }
+  catch (e) { avisar(faltaEtapa60(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo: ' + msgError(e)); }
 };
 // Las obras de un cliente: por el enlace (cliente_id) o, si no lo hay, por el nombre.
 const obrasDeCliente = (c) => S.obras.filter((o) => (o.clienteId && o.clienteId === c.id) || (o.cliente && c.nombre && sinTildes(o.cliente) === sinTildes(c.nombre))).sort(porNumeroDesc);
@@ -3164,7 +3164,7 @@ A.ag_sinCitaGuardar = async () => {
     V.sheet = null; toast(motivo === SIN_VISITA ? 'Pasa a visitado · por presupuestar.' + (cerradas ? ' Sus ' + cerradas + ' cita(s) pendiente(s) quedan como visitadas.' : '') : 'Resuelto sin cita.'); render();
     anotar(s.id, 'sistema', 'Sin cita: ' + motivo + (cerradas ? ' · ' + cerradas + ' cita(s) dada(s) por visitada(s)' : ''));
     if (cerradas) A.cargarAgenda();
-  } catch (e) { s.busy = false; avisar(/sin_cita_motivo|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa69 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); render(); }
+  } catch (e) { s.busy = false; avisar(/sin_cita_motivo|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); render(); }
 };
 A.ag_sinCitaQuitar = async (id) => {
   try { const cambios = { sin_cita_motivo: null, sin_cita_at: null, sin_cita_por: null }; await visitasDB.guardarCliente(Object.assign({ id }, cambios)); const c = agCliente(id); if (c) Object.assign(c, cambios); toast('Vuelve a estar pendiente.'); render(); }
@@ -3255,7 +3255,7 @@ function vPlanificacion() {
     </div>
   </div>
   <div class="scroll pad pb-nav">
-    ${p.error ? `<div class="card" style="margin-bottom:12px"><div class="sub">${faltaEtapa60(p.error) ? 'Falta ejecutar sql/etapa60 en Supabase.' : 'No se pudo cargar: ' + esc(p.error)}</div></div>` : ''}
+    ${p.error ? `<div class="card" style="margin-bottom:12px"><div class="sub">${faltaEtapa60(p.error) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo cargar: ' + esc(p.error)}</div></div>` : ''}
     ${planFueraHTML()}
     <div class="card" style="margin-bottom:12px;padding:12px 15px;${sin.length ? 'box-shadow:0 0 0 1.5px var(--ambar),var(--sh)' : ''}">
       <div class="row g8" style="align-items:center"><span class="dot" style="width:8px;height:8px;background:${sin.length ? 'var(--ambar)' : 'var(--verde)'}"></span>
@@ -3311,7 +3311,7 @@ function sinPlanHoyHTML() {
   if (puedeCrear()) return '';
   // Si la planificación no se pudo cargar, que se vea por qué (etapa 60 sin
   // ejecutar, permiso, red): antes la tarjeta simplemente no salía.
-  if (!V.planCargado) return V.planError ? `<div class="card" style="margin-bottom:10px"><div class="sub" style="color:var(--rojo)">No se pudo cargar tu planificación: ${esc(faltaEtapa60(V.planError) ? 'falta ejecutar sql/etapa60 en Supabase.' : V.planError)}</div></div>` : '';
+  if (!V.planCargado) return V.planError ? `<div class="card" style="margin-bottom:10px"><div class="sub" style="color:var(--rojo)">No se pudo cargar tu planificación: ${esc(faltaEtapa60(V.planError) ? 'falta una actualización del servidor (avisa a Administración).' : V.planError)}</div></div>` : '';
   const hoy = hoyISO();
   if ((V.planMio || []).some((f) => f.fecha === hoy)) return '';
   return `<div class="card" style="margin-bottom:10px">
@@ -3351,7 +3351,7 @@ function economiaHTML(o) {
   const cab = `<div class="row" style="justify-content:space-between;align-items:baseline;margin:22px 0 10px">
       <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2)">Economía</div>
       <span class="tiny">Solo Administración y presupuestos</span></div>`;
-  if (err) return cab + `<div class="card"><div class="sub">${faltaEtapa59(err) ? 'Falta ejecutar sql/etapa59 en Supabase.' : 'No se pudo cargar: ' + esc(err)}</div></div>`;
+  if (err) return cab + `<div class="card"><div class="sub">${faltaEtapa59(err) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo cargar: ' + esc(err)}</div></div>`;
   if (!d) return cab + '<div class="card"><div class="sub">Cargando…</div></div>';
   const e = d.eco || {};
   const sem = semaforoEco(e);
@@ -3406,7 +3406,7 @@ A.enlazarPresuElegir = async (presuId) => {
   const s = V.sheet; if (!s || s.tipo !== 'enlazarPresu' || s.busy) return;
   s.busy = true; render();
   try { await Bensol.db.enlazarPresupuesto(presuId, s.obraId); V.sheet = null; toast('Presupuesto enlazado.'); await A.cargarEconomia(s.obraId); }
-  catch (e) { s.busy = false; avisar(faltaEtapa59(e) ? 'Falta ejecutar sql/etapa59 en Supabase.' : 'No se pudo enlazar: ' + msgError(e)); render(); }
+  catch (e) { s.busy = false; avisar(faltaEtapa59(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo enlazar: ' + msgError(e)); render(); }
 };
 A.desenlazarPresu = async (presuId, obraId) => {
   try { await Bensol.db.enlazarPresupuesto(presuId, null); toast('Quitado.'); await A.cargarEconomia(obraId); }
@@ -3461,7 +3461,7 @@ A.costeEmpGuardar = async () => {
     await Bensol.db.guardarCosteEmpleado(rol ? { externo: rol, coste_hora: coste, desde: s.desde } : { empleado_id: s.empId, coste_hora: coste, desde: s.desde });
     if (rol) V.costesCatsNuevas = [...new Set([...(V.costesCatsNuevas || []), rol])];
     V.sheet = null; toast('Tarifa guardada.'); await A.abrirCostes();
-  } catch (e) { s.busy = false; avisar(faltaEtapa59(e) ? 'Falta ejecutar sql/etapa59 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); render(); }
+  } catch (e) { s.busy = false; avisar(faltaEtapa59(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); render(); }
 };
 function costesListaHTML() {
   const q = String(V.costesBuscar || '').trim().toLowerCase();
@@ -3497,7 +3497,7 @@ function vCostesPersonal() {
     <input class="inp" data-f="costesBuscar" value="${esc(V.costesBuscar || '')}" placeholder="Buscar persona" autocomplete="off" style="margin-top:12px">
   </div>
   <div class="scroll pad pb-nav">
-    ${err ? `<div class="card" style="margin-bottom:12px"><div class="sub">${faltaEtapa59(err) ? 'Falta ejecutar sql/etapa59 en Supabase.' : 'No se pudo cargar: ' + esc(err)}</div></div>` : ''}
+    ${err ? `<div class="card" style="margin-bottom:12px"><div class="sub">${faltaEtapa59(err) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo cargar: ' + esc(err)}</div></div>` : ''}
     <div id="costes-lista">${costesListaHTML()}</div>
   </div>`;
 }
@@ -3933,7 +3933,7 @@ A.guardarEnviar = async (enviar) => {
       // parte ya guardado todavía no se pueden añadir fotos.
       const sinAlmacen = /bucket not found|does not exist|PGRST205|schema cache/i.test(motivo);
       avisar(sinAlmacen
-        ? 'El parte se guardó, pero las fotos no tienen dónde guardarse: falta ejecutar sql/etapa12_adjuntos.sql en Supabase.'
+        ? 'El parte se guardó, pero las fotos no tienen dónde guardarse: falta una actualización del servidor (avisa a Administración).'
         : 'El parte se guardó, pero no subió ' + fallos.length + (fallos.length === 1 ? ' foto' : ' fotos') + (motivo ? ': ' + motivo : '.'));
     }
     const p = S.partes.find((x) => x.id === nuevo.id);
@@ -4633,7 +4633,7 @@ A.importarConfirmar = async () => {
     im.busy = false;
     const msg = e && e.message ? e.message : 'error';
     if (msg === 'FALTA_ETAPA9') {
-      im.error = 'Falta ejecutar sql/etapa9_importar_historico.sql en Supabase: sin esa migración el servidor pisaría todas las horas con la fecha de hoy. No se ha guardado nada.';
+      im.error = 'Falta una actualización del servidor (avisa a Administración): sin esa migración el servidor pisaría todas las horas con la fecha de hoy. No se ha guardado nada.';
     } else if (/fichajes_empleado_entrada_uk|duplicate key/i.test(msg)) {
       im.error = 'Hay filas que ya estaban cargadas. Vuelve a exportar el CSV solo con lo que falte, o recarga la app para que se vea lo que ya hay.';
     } else {
@@ -4671,7 +4671,7 @@ A.abrirBasesPrecios = async () => {
   try {
     V.bp.grupos = await Bensol.db.listarGruposPartidas();
     V.bp.bases = await Bensol.db.listarBasesPrecios();
-  } catch (e) { V.bp.error = /relation|does not exist|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa106 en Supabase.' : msgError(e); }
+  } catch (e) { V.bp.error = /relation|does not exist|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : msgError(e); }
   render();
 };
 
@@ -4697,7 +4697,7 @@ A.partidasArbolCargar = async (baseId) => {
   if (!baseId || bp.arboles[baseId] !== undefined || bp.arbolCarga[baseId]) return;
   bp.arbolCarga[baseId] = true;
   try { bp.arboles[baseId] = { filas: await Bensol.db.partidasArbol(baseId) }; }
-  catch (e) { bp.arboles[baseId] = { error: /function|does not exist|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa109 en Supabase.' : msgError(e) }; }
+  catch (e) { bp.arboles[baseId] = { error: /function|does not exist|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : msgError(e) }; }
   bp.arbolCarga[baseId] = false; render();
 };
 /** Calcula qué se muestra en cada paso a partir del estado y del árbol (función pura). */
@@ -4769,7 +4769,7 @@ A.partidasPresuAbrir = async () => {
     V.bp.error = null;
     if (!V.bp.grupos) V.bp.grupos = await Bensol.db.listarGruposPartidas();
     if (!V.bp.bases) V.bp.bases = await Bensol.db.listarBasesPrecios();
-  } catch (e) { V.bp.error = /relation|does not exist|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa106 en Supabase.' : msgError(e); }
+  } catch (e) { V.bp.error = /relation|does not exist|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : msgError(e); }
   render();
 };
 A.partidaIncluir = (id, orden) => {
@@ -4894,7 +4894,7 @@ function partidasDetalleHTML(est) {
   </div>`;
 }
 function partidasResultadosHTML(est) {
-  if (est.error) return `<div class="sub" style="padding:8px 0">${/function|does not exist|schema cache/i.test(est.error) ? 'Falta ejecutar sql/etapa106 en Supabase.' : 'No se pudo buscar: ' + esc(est.error)}</div>`;
+  if (est.error) return `<div class="sub" style="padding:8px 0">${/function|does not exist|schema cache/i.test(est.error) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo buscar: ' + esc(est.error)}</div>`;
   if (est.res == null) { const k = partidasCtx(est); return est.cargando ? '<div class="sub" style="padding:8px 0">Buscando…</div>' : `<div class="sub" style="padding:8px 0">Elige una familia o escribe para buscar en ${esc(k.sub ? k.sub.nombre : k.cap ? k.cap.nombre : 'el capítulo')}.</div>`; }
   if (!est.res.length) return est.cargando ? '<div class="sub" style="padding:8px 0">Buscando…</div>' : '<div class="sub" style="padding:8px 0">Sin resultados.</div>';
   return (est.cargando ? '<div class="tiny" style="padding:4px 0">Buscando…</div>' : '') + est.res.map((r, i) => {
@@ -5588,7 +5588,7 @@ A.obraComentariosGuardar = async (id) => {
     toast('Comentarios guardados.');
   } catch (e) {
     const msg = (e && e.message) || 'error';
-    avisar(/comentarios|schema cache/i.test(msg) ? 'Falta ejecutar sql/etapa82 en Supabase.' : 'No se pudo guardar: ' + msg);
+    avisar(/comentarios|schema cache/i.test(msg) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msg);
   }
   V.obraComentarioBusy = null; render();
 };
@@ -5625,7 +5625,7 @@ A.horasObraGuardar = async () => {
   } catch (e) {
     s.busy = false; render();
     const msg = (e && e.message) || 'error';
-    avisar(/row-level security|policy|permission/i.test(msg) ? 'Sin permiso para apuntar horas con esta cuenta. Si eres de presupuestos, falta ejecutar sql/etapa82 en Supabase (y solo puedes apuntarte las tuyas).' : 'No se pudo apuntar: ' + msg);
+    avisar(/row-level security|policy|permission/i.test(msg) ? 'Sin permiso para apuntar horas con esta cuenta. Si eres de presupuestos, falta una actualización del servidor (avisa a Administración) (y solo puedes apuntarte las tuyas).' : 'No se pudo apuntar: ' + msg);
   }
 };
 
@@ -5696,8 +5696,8 @@ A.guardarDocObra = async () => {
   } catch (e) {
     s.busy = false;
     const msg = (e && e.message) || 'error';
-    s.err = faltaTablaDocs(msg) ? 'Falta preparar Supabase: ejecuta sql/etapa21_obra_documentos.sql.'
-      : /row-level security|policy|permission|403/i.test(msg) ? 'Sin permiso para guardar albaranes con esta cuenta. Si eres de presupuestos, falta ejecutar sql/etapa82 en Supabase.'
+    s.err = faltaTablaDocs(msg) ? 'Falta una actualización del servidor (avisa a Administración).'
+      : /row-level security|policy|permission|403/i.test(msg) ? 'Sin permiso para guardar albaranes con esta cuenta. Si eres de presupuestos, falta una actualización del servidor (avisa a Administración).'
       : 'No se pudo guardar: ' + msg;
     render();
   }
@@ -5752,7 +5752,7 @@ function docsObraHTML(o) {
     </div>
     ${falta ? `<div class="card" style="background:var(--rojo-cl);margin-bottom:10px">
       <div style="font:600 14px var(--sans);color:var(--rojo)">Falta preparar Supabase</div>
-      <div class="sub" style="font-size:13px;margin-top:6px;color:var(--rojo)">Ejecuta sql/etapa21_obra_documentos.sql en el SQL Editor.</div>
+      <div class="sub" style="font-size:13px;margin-top:6px;color:var(--rojo)">Falta una actualización del servidor (avisa a Administración).</div>
     </div>` : ''}
     ${err && !falta ? `<div class="tiny" style="margin-bottom:10px;color:var(--rojo)">No se pudieron cargar: ${esc(err)}</div>` : ''}
     ${!docs && !err ? '<div class="tiny" style="margin-bottom:10px">Cargando…</div>' : ''}
@@ -8156,7 +8156,7 @@ function vVisitas() {
     const faltaSQL = /does not exist|PGRST205|schema cache|relation/i.test(V.visitasError);
     aviso = `<div class="card" style="background:var(--rojo-cl);margin-bottom:14px">
       <div style="font:600 14px var(--sans);color:var(--rojo)">${faltaSQL ? 'Falta preparar la base de datos' : 'No se pudieron cargar las visitas'}</div>
-      <div class="sub" style="font-size:13px;margin-top:6px;color:var(--rojo)">${faltaSQL ? 'Hay que ejecutar sql/etapa20_toma_datos.sql en Supabase.' : esc(V.visitasError)}</div>
+      <div class="sub" style="font-size:13px;margin-top:6px;color:var(--rojo)">${faltaSQL ? 'Falta una actualización del servidor (avisa a Administración).' : esc(V.visitasError)}</div>
     </div>`;
   }
 
@@ -9633,7 +9633,7 @@ A.cliDocNuevo = (id, tipo) => {
       anotar(id, 'nota', cliDocTipoNombre(tipo || 'factura') + ' subida: ' + base);
       await A.cargarDocsCliente(id);
     } catch (e) {
-      avisar(/bucket not found|does not exist|schema cache|PGRST205/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa90 en Supabase.' : /row-level security|policy/i.test(msgError(e)) ? 'Sin permiso para subir documentos con esta cuenta.' : 'No se pudo subir: ' + msgError(e));
+      avisar(/bucket not found|does not exist|schema cache|PGRST205/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : /row-level security|policy/i.test(msgError(e)) ? 'Sin permiso para subir documentos con esta cuenta.' : 'No se pudo subir: ' + msgError(e));
     }
     V.cliDocBusy = null; render();
   };
@@ -10099,7 +10099,7 @@ A.legGuardarEmpresa = async () => {
   const campos = ['email_legalizaciones', 'instalador_razon_social', 'instalador_numero', 'instalador_nombre', 'instalador_nif', 'instalador_direccion', 'instalador_cp_localidad', 'instalador_telefono', 'aparato_verificador'];
   const cambios = {}; campos.forEach((k) => { cambios[k] = String((S.leg || {})[k] || '').trim(); });
   try { S.leg = await visitasDB.guardarEmpresa(cambios); save(); toast('Guardado'); render(); }
-  catch (e) { avisar(/does not exist|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa50 y etapa55 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); }
+  catch (e) { avisar(/does not exist|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); }
 };
 
 A.cargarLegalizaciones = async () => {
@@ -11448,7 +11448,7 @@ A.presuProrrogar = async () => {
     Object.assign(d, await visitasDB.seguimientoPresupuesto(d.id, { prorroga_dias: (Number(d.prorroga_dias) || 0) + 15, aviso_vencimiento_at: null }));
     toast('Prorrogado 15 días: vence el ' + fechaCorta(vencePresu(d) + 'T12:00') + '.');
     anotar(d.cliente_id || (d.cliente && d.cliente.id), 'presupuesto', 'Prórroga de 15 días del presupuesto' + (d.tl_numero ? ' nº ' + d.tl_numero : '') + ': vence el ' + fechaCorta(vencePresu(d) + 'T12:00'));
-  } catch (e) { avisar(/prorroga_dias|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa88 en Supabase.' : 'No se pudo: ' + msgError(e)); }
+  } catch (e) { avisar(/prorroga_dias|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo: ' + msgError(e)); }
   V.presuSegBusy = false; render();
 };
 let presuTlNumT;
@@ -11456,7 +11456,7 @@ A.presuTlNumero = async (v) => {
   const d = V.presuVer && V.presuVer.datos; if (!d) return;
   const num = String(v || '').trim() || null; if (num === (d.tl_numero || null)) return;
   try { Object.assign(d, await visitasDB.seguimientoPresupuesto(d.id, { tl_numero: num })); toast(num ? 'Nº de Teamleader apuntado.' : 'Nº de Teamleader quitado.'); }
-  catch (e) { avisar(/tl_numero|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa88 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); }
+  catch (e) { avisar(/tl_numero|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); }
 };
 function seguimientoHTML(d) {
   const sg = seguimientoPresu(d);
@@ -11508,14 +11508,14 @@ A.presuRevisado = async () => {
   const d = V.presuVer && V.presuVer.datos; if (!d || V.presuSegBusy) return;
   V.presuSegBusy = true; render();
   try { Object.assign(d, await visitasDB.seguimientoPresupuesto(d.id, { revisado_at: new Date().toISOString(), revisado_por: miEmpId() || null, estado: d.estado === 'revisar' || d.estado === 'generado' ? 'aprobado' : d.estado })); toast('Apuntado: revisado.'); if (V.agenda.cargado) A.cargarAgenda(); anotar(d.cliente && d.cliente.id, 'presupuesto', 'Presupuesto de ' + nombreCat(d.categoria) + ' revisado'); }
-  catch (e) { avisar(/revisado_at/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa65 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); }
+  catch (e) { avisar(/revisado_at/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); }
   V.presuSegBusy = false; render();
 };
 A.presuEnviadoCliente = async () => {
   const d = V.presuVer && V.presuVer.datos; if (!d || V.presuSegBusy) return;
   V.presuSegBusy = true; render();
   try { Object.assign(d, await visitasDB.seguimientoPresupuesto(d.id, { estado: 'enviado', enviado_cliente_at: new Date().toISOString(), enviado_cliente_por: miEmpId() || null, revisado_at: d.revisado_at || new Date().toISOString(), revisado_por: d.revisado_por || miEmpId() || null })); toast('Apuntado: enviado al cliente.'); if (V.agenda.cargado) A.cargarAgenda(); anotar(d.cliente && d.cliente.id, 'presupuesto', 'Presupuesto de ' + nombreCat(d.categoria) + ' enviado al cliente · ' + eur(d.total_venta)); }
-  catch (e) { avisar(/enviado_cliente/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa64 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); }
+  catch (e) { avisar(/enviado_cliente/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); }
   V.presuSegBusy = false; render();
 };
 A.presuRespuesta = async (r) => {
@@ -11624,7 +11624,7 @@ const AG_DURACIONES = [30, 45, 60, 90, 120];
 const AG_ESTADOS = { pendiente: 'Pendiente', visitada: 'Visitada', no_estaba: 'No estaba', anulada: 'Anulada' };
 const puedeCitar = () => esPresupuestos() || esAdmin(); // BENSOL: Administración también cita
 const faltaAgendaSQL = (m) => /does not exist|schema cache|PGRST20[05]|could not find/i.test(String(m || ''));
-const agErrorTxt = (e) => (faltaAgendaSQL(msgError(e)) ? 'Falta preparar Supabase: ejecuta sql/etapa23_agenda_citas.sql.' : msgError(e));
+const agErrorTxt = (e) => (faltaAgendaSQL(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : msgError(e));
 
 const agHoy = () => hoyISO();
 const agDiaDe = (iso) => (iso ? fechaLocal(iso) : null);
@@ -11671,7 +11671,7 @@ A.agContactado = async (id, estado) => {
     toast(estado === 'contactado' ? 'Apuntado: contactado por ti.' : estado === 'no_contesta' ? 'Apuntado: no cogió el teléfono.' : 'Quitado.');
     render();
     if (estado !== 'quitar') anotar(id, 'llamada', estado === 'contactado' ? 'Contactado por teléfono' : 'Llamada sin respuesta (no cogió)');
-  } catch (e) { avisar(/contacto_|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa56 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); }
+  } catch (e) { avisar(/contacto_|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); }
 };
 
 /* ---------- seguimiento por cliente: bitácora, próxima acción, aplazar (sql/etapa71) ----------
@@ -11751,7 +11751,7 @@ A.tbColocarGuardar = async () => {
     anotar(s.id, 'sistema', (s.k === 'otros' ? 'Pasado a Otros' : s.k === 'finalizado' ? 'Dado por finalizado' : s.k === 'no_responde' ? 'No responde a llamadas ni correos' : 'Rechazado sin presupuesto') + (motivo ? ' · ' + motivo : ''));
   } catch (e) {
     s.busy = false; render();
-    avisar(/tablero_col|schema cache|check constraint/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa81 y etapa83 en Supabase.' : 'No se pudo: ' + msgError(e));
+    avisar(/tablero_col|schema cache|check constraint/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo: ' + msgError(e));
   }
 };
 A.tbMoverAbrir = (id) => { const c = agCliente(id); if (!c || !puedeCitar()) return; V.sheet = { tipo: 'tbMover', id, actual: agEstadoCliente(c).k }; render(); };
@@ -11865,7 +11865,7 @@ A.segAccionGuardar = async () => {
     const c = agCliente(s.id); if (c) Object.assign(c, cambios);
     V.sheet = null; render();
     anotar(s.id, 'accion', 'Próxima acción: ' + texto + (s.fecha ? ' · ' + fechaCorta(s.fecha + 'T12:00') : '') + (s.quien ? ' · ' + agNombreEmp(s.quien) : ''));
-  } catch (e) { s.busy = false; avisar(faltaEtapa71(e) ? 'Falta ejecutar sql/etapa71 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); render(); }
+  } catch (e) { s.busy = false; avisar(faltaEtapa71(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); render(); }
 };
 A.segAccionHecha = async (id) => {
   const c = agCliente(id); if (!c) return;
@@ -11890,7 +11890,7 @@ A.segAplazarGuardar = async () => {
     const c = agCliente(s.id); if (c) Object.assign(c, cambios);
     V.sheet = null; toast('Aplazado hasta ' + fechaCorta(s.fecha + 'T12:00') + '. Volverá a la agenda una semana antes.'); render();
     anotar(s.id, 'aplazado', 'Aplazado hasta ' + fechaCorta(s.fecha + 'T12:00') + (motivo ? ' · ' + motivo : ''));
-  } catch (e) { s.busy = false; avisar(faltaEtapa71(e) ? 'Falta ejecutar sql/etapa71 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); render(); }
+  } catch (e) { s.busy = false; avisar(faltaEtapa71(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); render(); }
 };
 A.segRetomar = async (id) => {
   const c = agCliente(id); if (!c) return;
@@ -11913,7 +11913,7 @@ A.segNotaGuardar = async () => {
       try { await visitasDB.guardarCliente(Object.assign({ id: s.id }, cambios)); Object.assign(c, cambios); } catch (_) {}
     }
     V.sheet = null; render();
-  } catch (e) { s.busy = false; avisar(faltaEtapa71(e) ? 'Falta ejecutar sql/etapa71 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); render(); }
+  } catch (e) { s.busy = false; avisar(faltaEtapa71(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); render(); }
 };
 A.segNotaBorrar = async (id, clienteId) => {
   try { await visitasDB.borrarBitacora(id); V.bitacora[clienteId] = (V.bitacora[clienteId] || []).filter((b) => b.id !== id); render(); }
@@ -12874,7 +12874,7 @@ function agAvisoHTML() {
     const falta = faltaAgendaSQL(ag.error);
     return `<div class="card" style="background:var(--rojo-cl);margin-bottom:14px">
       <div style="font:600 14px var(--sans);color:var(--rojo)">${falta ? 'Falta preparar la base de datos' : 'No se pudo cargar la agenda'}</div>
-      <div class="sub" style="font-size:13px;margin-top:6px;color:var(--rojo)">${falta ? 'Hay que ejecutar sql/etapa23_agenda_citas.sql en Supabase.' : esc(ag.error)}</div>
+      <div class="sub" style="font-size:13px;margin-top:6px;color:var(--rojo)">${falta ? 'Falta una actualización del servidor (avisa a Administración).' : esc(ag.error)}</div>
     </div>`;
   }
   return !ag.cargado ? '<div class="tiny" style="margin-bottom:12px">Cargando…</div>' : '';
@@ -13437,7 +13437,7 @@ async function agAsignarColaborador(clienteId, empId) {
     toast(nuevo ? 'Asignado a ' + (agNombreEmp(nuevo) || 'colaborador') + '.' : 'Sin colaborador.');
     anotar(clienteId, 'nota', nuevo ? 'Cliente asignado a ' + (agNombreEmp(nuevo) || 'colaborador') : 'Cliente sin colaborador');
   } catch (e) {
-    avisar(/colaborador_id/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa76 en Supabase.' : 'No se pudo guardar: ' + msgError(e));
+    avisar(/colaborador_id/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e));
   }
   V.colabBusy = null; render();
 }
@@ -15329,7 +15329,7 @@ async function tbReordenar(id, antesDe, arriba) {
   cambios.forEach((x) => { const cc = agCliente(x.id); if (cc) cc.tablero_orden = x.orden; });
   render();
   try { await Promise.all(cambios.map((x) => visitasDB.guardarCliente({ id: x.id, tablero_orden: x.orden }))); }
-  catch (e) { avisar(/tablero_orden|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa77 en Supabase.' : 'No se pudo guardar el orden: ' + msgError(e)); }
+  catch (e) { avisar(/tablero_orden|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar el orden: ' + msgError(e)); }
 }
 document.addEventListener('dragover', (e) => {
   const col = tbArrastre && e.target.closest && e.target.closest('.tb-col[data-col]');
