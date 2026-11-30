@@ -530,7 +530,7 @@ span[data-a="instalar"]{display:inline-block;padding:14px 8px}
 <script type="module">
 'use strict';
 
-import { supabase } from './supabase-client.js';
+import { supabase, SUPABASE_URL } from './supabase-client.js';
 import * as sysAuth from './supabase-auth.js';
 import * as sysDB from './supabase-db.js';
 import * as vSchemas from './visitas-schemas.js';
@@ -1256,6 +1256,17 @@ async function cargarAvatares() {
 
 // `estilo` trae el color y el tamaño que ya usaba cada sitio; `attrs` permite
 // colgarle un data-a para que se pueda pulsar.
+// Imágenes guardadas (firmas, avatar): solo se pintan si tienen la forma
+// esperada; si no, no se pintan.
+const IMG_DATA = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const imgFirma = (u) => (typeof u === 'string' && IMG_DATA.test(u) ? u : '');
+const imgAvatar = (u) => {
+  if (imgFirma(u)) return u;
+  try {
+    const x = new URL(u);
+    return x.protocol === 'https:' && x.host === new URL(SUPABASE_URL).host && x.pathname.startsWith('/storage/v1/') && !/['"()\\\s]/.test(u) ? u : '';
+  } catch (_) { return ''; }
+};
 function avatarHTML(userId, estilo, attrs, clases) {
   const u = userById(userId) || { nombre: '—' };
   const row = empRowById(empIdDeUser(userId));
@@ -1263,8 +1274,8 @@ function avatarHTML(userId, estilo, attrs, clases) {
   const cl = 'av' + (clases ? ' ' + clases : '');
   // Con sesión: enlace firmado, siempre al día. Sin sesión (pantalla de
   // entrada): la copia guardada en este móvil.
-  const foto = (row && urlAvatar[row.id]) || u.avatarFoto || null;
-  if (foto) return `<div class="${cl}"${a} style="${estilo};background-image:url('${foto}')"></div>`;
+  const foto = imgAvatar((row && urlAvatar[row.id]) || u.avatarFoto || null);
+  if (foto) return `<div class="${cl}"${a} style="${estilo};background-image:url('${esc(foto)}')"></div>`;
   const emoji = (row && row.avatar_emoji) || u.avatarEmoji || null;
   if (emoji) return `<div class="${cl} emoji"${a} style="${estilo}">${esc(emoji)}</div>`;
   return `<div class="${cl}"${a} style="${estilo}">${esc(ini(u.nombre))}</div>`;
@@ -7108,7 +7119,7 @@ function pintarPlanilla(userId, mesBase) {
   bloques.forEach((b) => Object.keys(b.pl.ausencias || {}).forEach((t) => { ausTotal[t] = (ausTotal[t] || 0) + b.pl.ausencias[t]; }));
   const anioPlanilla = (meses[meses.length - 1] || hoyISO()).slice(0, 4);
   const vacacionesAnio = diasAusencia(userId, 'vacaciones', anioPlanilla + '-01', anioPlanilla + '-12');
-  const firmaTrab = V.planFirma || '';
+  const firmaTrab = imgFirma(V.planFirma);
   // El sello de la empresa va siempre; si quien saca el papel es jefe o
   // administración, además firma con su nombre. Si el propio operario imprime
   // su planilla, el sello queda a nombre de la empresa (él no puede validarse).
@@ -7129,7 +7140,7 @@ function pintarPlanilla(userId, mesBase) {
     <div class="nota">Horas reales de presencia según los fichajes registrados (art. 34.9 ET). Los días sin fichaje no se contabilizan como 0 h a la espera de definir su estado (vacaciones, festivo, ausencia…).</div>
     <div class="fir">
       <div><div class="lb">El trabajador</div>
-        <div class="zn">${firmaTrab ? `<img src="${firmaTrab}" alt="" style="max-height:22mm;max-width:100%;object-fit:contain">` : ''}</div>
+        <div class="zn">${firmaTrab ? `<img src="${esc(firmaTrab)}" alt="" style="max-height:22mm;max-width:100%;object-fit:contain">` : ''}</div>
         <div class="nm">${esc(nombreLegal(userId))}</div></div>
       <div><div class="lb">Por la empresa</div>
         <div class="zn" style="flex-direction:column;gap:1mm">
@@ -7617,7 +7628,7 @@ function docParteHTML(d, previa) {
         <div class="wrap">${d.adjuntos.map((a) => a.img ? `<img src="${a.data}" style="width:64px;height:64px;object-fit:cover;border-radius:6px">` : `<div class="tiny" style="padding:8px 10px;background:#efede6;border-radius:6px">${esc(a.nombre)}</div>`).join('')}</div>` : ''}
       ${d.pedirFirma ? `<div class="hr"></div>
       <div class="lbl">Conforme el cliente</div>
-      ${previa && !d.firma && !d.clienteAusente ? '<div style="margin-top:8px;height:64px;border:1.5px dashed rgba(20,23,15,.3);border-radius:8px;display:flex;align-items:center;justify-content:center;font:600 13px var(--sans);color:var(--t2);letter-spacing:.04em">FIRMA PENDIENTE</div>' : d.clienteAusente ? '<div class="sub" style="font-size:13px;margin-top:4px">Cliente no presente en la finalización de los trabajos. Parte emitido sin firma del cliente.</div>' : (d.firma ? `<img src="${d.firma}" style="width:100%;max-height:90px;object-fit:contain;margin-top:4px">` : '')}
+      ${previa && !d.firma && !d.clienteAusente ? '<div style="margin-top:8px;height:64px;border:1.5px dashed rgba(20,23,15,.3);border-radius:8px;display:flex;align-items:center;justify-content:center;font:600 13px var(--sans);color:var(--t2);letter-spacing:.04em">FIRMA PENDIENTE</div>' : d.clienteAusente ? '<div class="sub" style="font-size:13px;margin-top:4px">Cliente no presente en la finalización de los trabajos. Parte emitido sin firma del cliente.</div>' : (imgFirma(d.firma) ? `<img src="${esc(imgFirma(d.firma))}" style="width:100%;max-height:90px;object-fit:contain;margin-top:4px">` : '')}
       <div class="tiny" style="margin-top:2px">${d.clienteAusente ? 'Sin firma' : esc(d.firmante || 'Firmado por el cliente')} · ${new Date().toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
     </div>`;
 }
@@ -15410,7 +15421,7 @@ function imprimirParteHTML(p) {
     ${p.obs ? `<div class="sec">Observaciones del cliente</div><div class="box">${esc(p.obs)}</div>` : ''}
     <div class="fir">
       <div><div class="lb">Conforme cliente</div>
-        <div class="zn">${p._previa && !p.firma ? '<span style="font-weight:700;font-size:8pt;color:#5c5c5c;letter-spacing:.5pt">FIRMA PENDIENTE</span>' : p.firma ? `<img src="${p.firma}" style="max-width:100%;max-height:22mm;object-fit:contain">` : '<span style="font-style:italic;font-size:8pt;color:#5c5c5c;text-align:center">Cliente no presente en la finalización de los trabajos. Parte emitido sin firma del cliente.</span>'}</div>
+        <div class="zn">${p._previa && !p.firma ? '<span style="font-weight:700;font-size:8pt;color:#5c5c5c;letter-spacing:.5pt">FIRMA PENDIENTE</span>' : imgFirma(p.firma) ? `<img src="${esc(imgFirma(p.firma))}" style="max-width:100%;max-height:22mm;object-fit:contain">` : '<span style="font-style:italic;font-size:8pt;color:#5c5c5c;text-align:center">Cliente no presente en la finalización de los trabajos. Parte emitido sin firma del cliente.</span>'}</div>
         <div class="nm">${p.firma ? esc(p.firmante || '') : p._previa ? 'Pendiente de firma' : 'Sin firma'}</div></div>
       <div><div class="lb">Encargado · ${esc(S.empresa || 'BENSOL')}</div>
         <div class="zn" style="flex-direction:column;gap:1mm">

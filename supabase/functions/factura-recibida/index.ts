@@ -57,6 +57,13 @@ const MODELO = 'claude-opus-5-5';
 
 const limpiar = (s: string) => s.replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim();
 const UUID = /^[0-9a-f-]{36}$/i;
+// La ruta del PDF tiene que ser exactamente la que genera «extraer»:
+// MARCA/AAAA/MM/<id de la fila>.pdf
+const rutaPdfValida = (f: { id: string; marca: string; pdf_ruta: string | null }) => {
+  if (!f.pdf_ruta || !MARCAS[f.marca] || !UUID.test(f.id)) return false;
+  const marca = f.marca.replace(/[^A-Z0-9_]/g, '');
+  return marca === f.marca && new RegExp(`^${marca}/\\d{4}/(0[1-9]|1[0-2])/${f.id.toLowerCase()}\\.pdf$`).test(f.pdf_ruta);
+};
 
 /* ---------------------------------------------------------------- IA ------ */
 
@@ -310,6 +317,11 @@ Deno.serve(async (req) => {
     return json({ ok: true, factura: data });
   }
 
+  // Antes de tocar Storage, la ruta guardada tiene que ser la esperada.
+  if ((accion === 'descartar' || accion === 'confirmar') && f.pdf_ruta && !rutaPdfValida(f)) {
+    return json({ error: 'Ruta del PDF no válida.' }, 400);
+  }
+
   if (accion === 'descartar') {
     // Solo una subida sin revisar (p. ej. repetida): borra la fila y el PDF.
     if (f.estado !== 'pendiente_revision') return json({ error: 'Solo se descartan facturas pendientes de revisar.' }, 403);
@@ -358,6 +370,7 @@ Deno.serve(async (req) => {
   } else if (!actual.drive_id || (actual.obra_id && !actual.drive_obra_id)) {
     try {
       const token = await tokenDeGoogle(CID, CSEC, REF);
+      if (!rutaPdfValida(actual)) throw new Error('ruta del PDF no válida');
       const { data: archivo, error: errDesc } = await admin.storage.from(BUCKET).download(actual.pdf_ruta);
       if (errDesc || !archivo) throw new Error('no se encuentra el PDF guardado');
       const bytes = new Uint8Array(await archivo.arrayBuffer());
