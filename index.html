@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>BENSOL · Control de obra</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
-<meta name="theme-color" content="#2a2a2a">
+<meta name="theme-color" content="#1a1a1a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -16,12 +16,12 @@
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 :root{
-  --tinta:#14170f; --papel:#f5f4ef; --blanco:#fff;
+  --tinta:#1a1a1a; --acento:#fabf10; --papel:#f5f4ef; --blanco:#fff;
   --verde:#206028; --verde-c:#3d8f4a; --verde-o:#164a1d;
-  --ambar:#c98a24; --ambar-o:#7d5410;
+  --ambar:#fabf10; --ambar-o:#7d5410;
   --rojo:#a8402a; --rojo-cl:#f7eae6;
   --l1:rgba(20,23,15,.07); --l2:rgba(20,23,15,.14);
-  --t2:rgba(20,23,15,.56); --t3:rgba(20,23,15,.42);
+  --t2:rgba(20,23,15,.66); --t3:rgba(20,23,15,.62);
   --sh:0 2px 8px rgba(20,23,15,.06);
   --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
   --sans:'Barlow',system-ui,-apple-system,sans-serif;
@@ -42,7 +42,7 @@ a:hover{color:var(--tinta)}
 .pb-nav{padding-bottom:calc(96px + var(--safe-b))}
 
 .mono{font-family:var(--mono)}
-.lbl{font:400 10px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:rgba(20,23,15,.45)}
+.lbl{font:400 11px/1.1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--t2)}
 /* Ficha de visita (visitas-form.js): un campo = etiqueta + control + ayuda, con aire entre ellos */
 .campo{margin-top:20px}
 .campo:first-of-type{margin-top:14px}
@@ -74,20 +74,21 @@ a:hover{color:var(--tinta)}
 .btn{display:block;width:100%;text-align:center;font:700 17px/1 var(--cond);letter-spacing:.06em;text-transform:uppercase;padding:18px;border-radius:99px;cursor:pointer;background:var(--tinta);color:#fff}
 .btn:active{transform:scale(.985)}
 .btn[disabled]{background:rgba(20,23,15,.11);color:rgba(20,23,15,.4)}
-.btn-verde{background:var(--verde)}
+.btn-verde{background:var(--tinta)} /* CTA en negro de marca; el verde queda para estados */
 .btn-enviar{font-size:21px;padding:22px 18px;background:linear-gradient(180deg,#2a7a34,var(--verde-o,#206028));box-shadow:0 6px 18px rgba(32,96,40,.35);border:2px solid #fff;display:flex;align-items:center;justify-content:center;gap:12px}
 .btn-enviar:active{transform:scale(.985)}
 .btn-enviar svg{width:26px;height:26px;flex:none}
 .btn-reenviar{display:inline-flex;align-items:center;gap:8px;margin-top:10px;padding:11px 16px;border-radius:99px;background:var(--verde);color:#fff;font:700 14px var(--sans);cursor:pointer}
 .btn-reenviar svg{width:18px;height:18px}
 .btn-rojo{background:var(--rojo)}
-.btn-gris{background:rgba(20,23,15,.06);color:var(--tinta);font-weight:600;font-family:var(--sans);font-size:14px;letter-spacing:0;text-transform:none}
+.btn-gris{background:rgba(20,23,15,.06);color:var(--tinta);font-size:15px;padding:15px 14px}
 /* Cuatro botones en una tarjeta: en una fila no caben («COMPARTIR» se salía
    del óvalo). En rejilla de dos columnas respiran, y en pantallas anchas
    vuelven a ir en fila. */
 .botonera{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 .botonera .pill{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.pill{font:600 11px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;padding:10px 12px;border-radius:99px;cursor:pointer;background:rgba(20,23,15,.06);color:var(--tinta);border:none;white-space:nowrap}
+.pill{font:700 13px/1 var(--cond);letter-spacing:.05em;text-transform:uppercase;padding:10px 14px;min-height:44px;border-radius:99px;cursor:pointer;background:rgba(20,23,15,.06);color:var(--tinta);border:none;white-space:nowrap}
+.pill-borde{background:#fff;box-shadow:inset 0 0 0 1.5px var(--tinta)}
 .pill-verde{background:var(--verde);color:#fff}
 .pill-rojo{background:var(--rojo-cl);color:var(--rojo)}
 .chip{font:500 13px/1 var(--sans);padding:10px 13px;border-radius:99px;cursor:pointer;background:#fff;color:var(--t2);border:1px solid var(--l2)}
@@ -155,15 +156,18 @@ a:hover{color:var(--tinta)}
   opacity:.32;
   pointer-events:none;
 }
-@media (max-width:520px){
-  .scroll::before,.hoja::before{height:76px;margin-bottom:10px}
-}
+/* Mejoras visuales (dic-2026): la marca de agua solo en Hoy y a 40 px. */
+.scroll::before{display:none}
+.hoja::before{height:40px;margin-bottom:12px;opacity:.28}
 
 .nav{flex:none;display:flex;align-items:flex-start;padding:10px 6px calc(6px + var(--safe-b));background:rgba(252,251,249,.97);border-top:1px solid rgba(20,23,15,.08);backdrop-filter:blur(12px)}
-.nav div{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;padding:3px 0;color:rgba(20,23,15,.32)}
+.nav div{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;padding:3px 0;min-height:44px;color:rgba(20,23,15,.58)}
 .nav div.on{color:var(--tinta)}
-.nav i{width:20px;height:20px;background:currentColor;display:block}
-.nav span{font:500 10px/1 var(--sans)}
+.nav svg{width:24px;height:24px;display:block}
+.nav div.on svg{stroke-width:2.2}
+.nav div.on span{font-weight:700;box-shadow:inset 0 -2px 0 var(--acento)}
+.nav span{font:500 11px/1.2 var(--sans);padding-bottom:1px}
+.nav-ico{display:inline-flex;width:22px;height:22px;flex:none}.nav-ico svg{width:22px;height:22px}
 .pasos{display:flex;gap:5px;margin-top:14px}
 .pasos i{flex:1;height:3px;border-radius:99px;background:rgba(255,255,255,.18)}
 .pasos i.on{background:var(--verde-c)}
@@ -251,13 +255,13 @@ a:hover{color:var(--tinta)}
   background:linear-gradient(180deg,rgba(16,16,16,.55) 0%,rgba(16,16,16,.35) 34%,rgba(16,16,16,.55) 64%,rgba(16,16,16,.85) 100%);
 }
 .login-marca{position:relative;z-index:1}
-.login-lema{font:500 11px/1.35 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:#f2b92f;margin-top:10px;text-shadow:0 1px 8px rgba(0,0,0,.75)}
+.login-lema{font:500 11px/1.35 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:#fabf10;margin-top:10px;text-shadow:0 1px 8px rgba(0,0,0,.75)}
 .login-claim{
   position:absolute;top:calc(52px + var(--safe-t));right:22px;text-align:right;
   font:500 11px/1.65 var(--mono);letter-spacing:.18em;text-transform:uppercase;
   color:rgba(255,255,255,.82);text-shadow:0 1px 8px rgba(0,0,0,.7);
 }
-.login-claim i{display:block;width:44px;height:2px;background:#f2b92f;margin:10px 0 0 auto}
+.login-claim i{display:block;width:44px;height:2px;background:#fabf10;margin:10px 0 0 auto}
 /* Tarjetas de cristal: se ve la foto detrás, pero el nombre se lee. */
 .login-tarjeta{
   padding:14px;border-radius:18px;cursor:pointer;
@@ -268,7 +272,7 @@ a:hover{color:var(--tinta)}
 .login-pie{display:flex;align-items:flex-end;margin-top:26px;gap:12px}
 .login-pie-txt{display:flex;align-items:center;gap:9px;font:500 9.5px/1.5 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.5)}
 .login-pie-txt.der{text-align:right}
-.login-pie-txt i{color:#f2b92f;flex:none}
+.login-pie-txt i{color:#fabf10;flex:none}
 /* La tuerca va en el flujo, al final de la lista y pegada a la derecha. Con
    position:absolute se anclaba al borde de la pantalla y, en cuanto la lista
    no cabía y había que desplazar, se quedaba flotando encima de un nombre. */
@@ -489,7 +493,33 @@ body.con-captcha #captcha{display:block}
 @keyframes eoSubir{0%{transform:translateY(0);opacity:.7}100%{transform:translateY(-14px);opacity:0}}
 @media (prefers-reduced-motion: reduce){.eo,.eo-carga,.eo-ventana,.eo-halo,.eo-rayo,.eo-sol,.eo-luna,.eo-estrella,.eo-puesto{transition:none}.eo-rayo,.eo-estrella,.eo-rueda,.eo-humo{animation:none}}
 /* Botones de lo heredado (Teamleader, legalizaciones, lista de la compra…): sus funciones no están desplegadas. Se ven solo con el interruptor HEREDADO. */
-body:not(.heredado) :is([data-a="enviarVisita"],[data-a="tlTraerCliente"],[data-a="tlSincronizar"],[data-a="presuCliBuscarCRM"],[data-a="legBuscarCRM"],[data-a="presuATeamleader"],[data-a="presuGuardadoATL"],[data-a="crmBuscarYa"],[data-a="crmTraer"],[data-a="leadsBuscar"],[data-a="listaCompraVer"],[data-a="listaCompraObra"],[data-a="listaCompraRegenerar"],[data-a="listaCompraCorreosGuardar"],[data-a="legEnviar"],[data-a="presuCatAbrir"],[data-a="cliCRMReintentar"]){display:none!important}
+body:not(.heredado) :is([data-a="enviarVisita"],[data-a="tlTraerCliente"],[data-a="tlSincronizar"],[data-a="presuCliBuscarCRM"],[data-a="legBuscarCRM"],[data-a="presuATeamleader"],[data-a="presuGuardadoATL"],[data-a="crmBuscarYa"],[data-a="crmTraer"],[data-a="leadsBuscar"],[data-a="listaCompraVer"],[data-a="listaCompraObra"],[data-a="listaCompraRegenerar"],[data-a="listaCompraCorreosGuardar"],[data-a="legEnviar"],[data-a="presuCatAbrir"],[data-a="cliCRMReintentar"],[data-a="legNueva"]){display:none!important}
+/* ---- Mejoras visuales (dic-2026) ---------------------------------------- */
+/* Datos del panel de Administración */
+.card.dato{cursor:pointer;text-align:center}
+.card.dato .num{font-size:24px;margin-top:6px;line-height:1}
+/* Segmentado: altura táctil */
+.ag-seg span{display:flex;align-items:center;justify-content:center;min-height:42px;padding:0 4px}
+/* Objetivos táctiles de 44 px */
+.chip{display:inline-flex;align-items:center;min-height:44px}
+[data-a="abrirHorasGrupo"],div[data-a="addMat"]:not(.chip){display:inline-flex;align-items:center;min-height:44px;font-size:14px!important;font-weight:600!important}
+[data-a="togglePersona"]{min-height:44px}
+[data-a="tabHoras"]{padding-top:15px}
+[data-a="abrirAparte"]{min-width:44px;min-height:44px;justify-content:center;margin:-12px 0 -12px -6px!important}
+.av[data-a="menuUsuario"]{width:44px!important;height:44px!important;font-size:16px!important}
+span[data-a="instalar"]{display:inline-block;padding:14px 8px}
+.login-tuerca{width:44px;height:44px}
+/* Acento de marca: el amarillo lleva texto negro encima */
+.acento{background:var(--acento);color:#1a1a1a}
+/* Escritorio: el contenido no se estira más de 760 px */
+@media (min-width:900px){
+  .hdr>*,.hdr-dark>*,.semaforo>*,.hoja>*,.scroll>*{max-width:760px;margin-left:auto;margin-right:auto}
+  .hdr>.inp{display:block}
+  .nav{justify-content:center}
+  .nav div{max-width:130px}
+  .sheet{justify-content:center}
+  .sheet>div{max-width:560px}
+}
 </style>
 </head>
 <body>
@@ -5743,18 +5773,19 @@ function vHoyAdmin(u) {
         <div class="tiny" style="margin-top:4px">${fx ? 'Dentro · entrada ' + hhmm(fx.entrada) : (minutosDia(x.id, hoyISO()) ? 'Hoy ' + durMin(minutosDia(x.id, hoyISO())) + ' · fuera' : 'Sin fichar hoy')}</div></div>
         <button class="pill ${fx ? 'pill-rojo' : 'pill-verde'}" data-a="adminFichar" data-id="${x.id}">${fx ? 'Fichar salida' : 'Fichar entrada'}</button>
       </div>`; }).join('')}</div>
-    <div class="row g10" style="margin-top:16px">
-      <div class="card grow" data-a="ir" data-v="empleados" style="cursor:pointer;text-align:center"><div class="lbl">Empleados</div><div style="font:600 15px var(--sans);margin-top:6px">Abrir</div></div>
-      <div class="card grow" data-a="ir" data-v="horas" style="cursor:pointer;text-align:center"><div class="lbl">Horas / imputaciones</div><div style="font:600 15px var(--sans);margin-top:6px">Abrir</div></div>
-    </div>
-    <div class="row g10" style="margin-top:10px">
-      <div class="card grow" data-a="ir" data-v="obras" style="cursor:pointer;text-align:center"><div class="lbl">Obras</div><div style="font:600 15px var(--sans);margin-top:6px">Abrir</div></div>
-      <div class="card grow" data-a="ir" data-v="partes" style="cursor:pointer;text-align:center"><div class="lbl">Partes</div><div style="font:600 15px var(--sans);margin-top:6px">Abrir</div></div>
-    </div>
-    <div class="row g10" style="margin-top:10px">
-      <div class="card grow" data-a="ir" data-v="presupuestos" style="cursor:pointer;text-align:center"><div class="lbl">Presupuestos</div><div style="font:600 15px var(--sans);margin-top:6px">Abrir</div></div>
-      <div class="card grow" data-a="ir" data-v="agenda" style="cursor:pointer;text-align:center"><div class="lbl">Citas</div><div style="font:600 15px var(--sans);margin-top:6px">Abrir</div></div>
-    </div>
+    ${(() => {
+      // Datos de un vistazo (lo que ya está cargado); cada tarjeta lleva a su sección.
+      const t = (v, l, n) => `<div class="card grow dato" data-a="ir" data-v="${v}"><div class="lbl">${l}</div><div class="num"${typeof n === 'number' ? '' : ' style="font-size:16px"'}>${n}</div></div>`;
+      const hoy = hoyISO();
+      return `<div class="row g10" style="margin-top:16px">
+        ${t('obras', 'Obras en curso', S.obras.filter((o) => !obraCerrada(o)).length)}
+        ${t('partes', 'Partes de hoy', S.partes.filter((p) => p.fecha === hoy && p.estado !== 'anulado').length)}
+      </div>
+      <div class="row g10" style="margin-top:10px">
+        ${t('presupuestos', 'Presupuestos', 'Ver →')}
+        ${t('horas', 'Horas / imputaciones', 'Ver →')}
+      </div>`;
+    })()}
     ${facturaBotonHTML()}
   </div></div>`;
 }
@@ -5859,7 +5890,7 @@ function vObra() {
     ${o.tlId ? '<div class="tiny" style="color:var(--verde-c);margin-top:6px">✓ Cliente enlazado con el CRM</div>' : ''}
     ${o.dir ? `<div class="ag-acciones" style="justify-content:flex-start;gap:26px">${accionComoLlegar(o.dir)}</div>` : ''}
     ${puedeObras() ? `<div class="row g8" style="margin-top:16px">
-      ${puedeCrear() ? `<button class="pill pill-verde grow" data-a="nuevoParte" data-id="${o.id}" style="padding:14px">Nuevo parte</button>` : ''}
+      ${puedeCrear() ? `<button class="pill acento grow" data-a="nuevoParte" data-id="${o.id}" style="padding:14px">Nuevo parte</button>` : ''}
       <button class="pill grow" data-a="horasObraAbrir" data-id="${o.id}" style="padding:14px;background:rgba(255,255,255,.12);color:#fff" title="Horas en esta obra sin hacer parte: control propio">Apuntar horas</button>
       <button class="pill grow" data-a="editarObra" data-id="${o.id}" style="padding:14px;background:rgba(255,255,255,.12);color:#fff">Editar</button>
     </div>
@@ -5869,10 +5900,8 @@ function vObra() {
   </div>
   <div class="scroll pad pb-nav">
     ${puedeObras() ? comentariosObraHTML(o) : ''}
-    <div class="row" style="justify-content:space-between;align-items:baseline;margin-bottom:10px">
-      <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2)">Horas por empleado</div>
-      <div class="wrap">${OBRA_RANGOS.map(([r, l]) => `<div class="chip" style="padding:6px 11px;font-size:11px${r === rango ? ';background:var(--tinta);color:#fff;border-color:var(--tinta)' : ''}" data-a="obraRango" data-r="${r}">${l}</div>`).join('')}</div>
-    </div>
+    <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin-bottom:8px">Horas por empleado</div>
+    <div class="ag-seg" style="margin-bottom:10px">${OBRA_RANGOS.map(([r, l]) => `<span class="${r === rango ? 'on' : ''}" data-a="obraRango" data-r="${r}">${l}</span>`).join('')}</div>
     <div class="card" style="padding:6px 15px 13px">
       ${filas.map(({ x, m }) => `<div style="padding:11px 0;border-bottom:1px solid var(--l1)">
         <div class="row" style="align-items:baseline;justify-content:space-between;gap:14px">
@@ -10719,24 +10748,24 @@ function facturaSheetHTML(s) {
     ${sug ? `<button class="pill" data-a="facturaUsarSugerida" style="margin-top:8px;white-space:normal;text-align:left;width:100%">La IA sugiere: ${esc(nombreObra(sug))}</button>` : ''}
     ${err}
     <div class="row g8" style="margin-top:16px">
-      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Luego</button>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;width:auto;flex:none;padding:15px 22px">Luego</button>
       <button class="btn btn-verde" data-a="facturaConfirmar" ${s.busy ? 'disabled' : ''} style="font-size:14px">${s.busy ? 'Guardando…' : 'Confirmar y archivar'}</button>
     </div>
   </div></div>`;
 }
 function facturasListaHTML(s) {
-  const pest = Object.entries(facturasRec.ESTADOS).map(([k, t]) => `<button class="pill${s.estado === k ? ' pill-verde' : ''}" data-a="facturasLista" data-e="${k}">${t}</button>`).join('');
+  const pest = Object.entries(facturasRec.ESTADOS).map(([k, t]) => `<span class="${s.estado === k ? 'on' : ''}" data-a="facturasLista" data-e="${k}">${t}</span>`).join('');
   const filas = s.filas;
   return `<div class="sheet"><div>
     <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Facturas recibidas</div>
-    <div class="row g8" style="margin-top:12px;flex-wrap:wrap">${pest}</div>
+    <div class="ag-seg" style="margin-top:12px">${pest}</div>
     <div class="lista-obras" style="margin-top:12px">
       ${filas === null ? '<div class="sub" style="padding:14px 4px">Cargando…</div>'
         : !filas.length ? `<div class="sub" style="padding:14px 4px">${s.error ? esc(s.error) : 'No hay ninguna.'}</div>`
         : filas.map((f) => {
           const o = f.obra_id ? S.obras.find((x) => x.id === f.obra_id) : null;
           return `<div class="row g8" style="align-items:center"><button class="fila-obra grow" data-a="facturaAbrir" data-id="${f.id}">${esc(f.proveedor || 'Sin leer')}${f.total != null ? ' · ' + eur(f.total) : ''}<small>${esc([f.fecha ? fechaCorta(f.fecha) : '', f.numero, o ? nombreObra(o) : 'Sin obra'].filter(Boolean).join(' · '))}${f.drive_error ? ' · ⚠ Drive' : ''}</small></button>
-          ${veCostes() && f.estado === 'revisada' ? `<button class="pill pill-verde" data-a="facturaEstado" data-id="${f.id}" data-e="pagada">Pagada</button>` : ''}</div>`;
+          ${veCostes() && f.estado === 'revisada' ? `<button class="pill pill-borde" data-a="facturaEstado" data-id="${f.id}" data-e="pagada">Marcar pagada</button>` : ''}</div>`;
         }).join('')}
     </div>
     <div class="row g8" style="margin-top:14px">
@@ -14143,7 +14172,7 @@ function nav(v) {
     : esPresupuestos()
     ? [['agenda', 'Agenda', '5px'], ['clientes', 'Clientes', '3px'], ['presupuestos', 'Presup.', '2px'], ['obras', 'Obras', '5px'], ...(HEREDADO ? [['legalizaciones', 'Legaliz.', '6px']] : []), ['ajustes', 'Perfil', '99px']]
     : esAdmin()
-    ? [['hoy', 'Hoy', '99px'], ['empleados', 'Empleados', '4px'], ['obras', 'Obras', '5px'], ['partes', 'Partes', '3px'], ['horas', 'Horas', '2px'], ['agenda', 'Citas', '6px'], ['ajustes', 'Ajustes', '99px']]
+    ? [['hoy', 'Hoy', '99px'], ['obras', 'Obras', '5px'], ['partes', 'Partes', '3px'], ['horas', 'Horas', '2px'], ['mas', 'Más', '99px']]
     : puedeCrear()
     ? [['hoy', 'Hoy', '99px'], ['obras', 'Obras', '5px'], ['partes', 'Partes', '3px'], ['horas', 'Horas', '2px'], ['ajustes', 'Ajustes', '99px']]
     : [['hoy', 'Hoy', '99px'], ['obras', 'Obras', '5px'], ['horas', 'Horas', '2px'], ['ajustes', 'Perfil', '99px']];
@@ -14160,14 +14189,41 @@ function nav(v) {
     || (id === 'hoy' && esAdmin() && ['presupuestos', 'presuNuevo', 'presupuestoVer'].includes(v))
     || (id === 'agenda' && (v === 'citaVer' || (!esPresupuestos() && (v === 'clientes' || v === 'clienteVer'))))
     || (id === 'clientes' && ['clienteVer', 'visitas', 'visita'].includes(v));
-  return `<div class="nav">${items.map(([id, l, r]) => `<div class="${act(id) ? 'on' : ''}" data-a="ir" data-v="${id}"><i style="border-radius:${r}"></i><span>${l}</span></div>`).join('')}</div>`;
+  // «Más» (solo admin): Empleados, Citas y Ajustes, para no pasar de 5 pestañas.
+  const actMas = () => NAV_MAS.some(([id]) => act(id));
+  return `<div class="nav">${items.map(([id, l]) => `<div class="${(id === 'mas' ? actMas() : act(id)) ? 'on' : ''}" data-a="${id === 'mas' ? 'navMas' : 'ir'}" data-v="${id}">${navIcono(id)}<span>${l}</span></div>`).join('')}</div>`;
 }
+const NAV_MAS = [['empleados', 'Empleados'], ['agenda', 'Citas'], ['ajustes', 'Ajustes']];
+// Iconos de la barra inferior (trazo, 24×24).
+const NAV_ICONOS = {
+  hoy: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5h4v5"/>',
+  obras: '<path d="M4 17a8 8 0 0 1 16 0"/><path d="M2.5 17h19v2.5h-19z"/><path d="M10 9.3V6h4v3.3"/>',
+  partes: '<rect x="5" y="4" width="14" height="17" rx="1.5"/><path d="M9 4V2.8h6V4"/><path d="M8.5 10h7M8.5 13.5h7M8.5 17h4"/>',
+  horas: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  empleados: '<circle cx="9" cy="8.5" r="3.3"/><path d="M3 19.5a6 6 0 0 1 12 0"/><path d="M15.5 5.5a3.2 3.2 0 0 1 0 6.2M18 14.2a6 6 0 0 1 3 5.3"/>',
+  agenda: '<rect x="3.5" y="5" width="17" height="15.5" rx="1.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  clientes: '<circle cx="12" cy="8" r="3.6"/><path d="M5 20.5a7 7 0 0 1 14 0"/>',
+  presupuestos: '<path d="M6 2.5h8.5L19 7v14.5H6z"/><path d="M14 2.5V7h5"/><path d="M14.5 12.2a3 3 0 1 0 0 4.6M9.5 13.6h4M9.5 15.4h4"/>',
+  legalizaciones: '<path d="M6 2.5h8.5L19 7v14.5H6z"/><path d="M14 2.5V7h5"/><path d="m9.5 14 2 2 3.5-4"/>',
+  ajustes: '<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8"/>',
+  mas: '<circle cx="5.5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18.5" cy="12" r="1.6"/>',
+};
+const navIcono = (id) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICONOS[id] || NAV_ICONOS.mas}</svg>`;
+A.navMas = () => { V.sheet = { tipo: 'navMas' }; render(); };
+A.navIr = (v) => { V.sheet = null; A.ir(v); };
 
 /* --- sheets --- */
 function sheet() {
   const s = V.sheet;
   if (s.tipo === 'factura') return facturaSheetHTML(s);
   if (s.tipo === 'facturasLista') return facturasListaHTML(s);
+  if (s.tipo === 'navMas') {
+    return `<div class="sheet"><div>
+      <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Más</div>
+      <div class="col g8" style="margin-top:14px">${NAV_MAS.map(([id, l]) => `<button class="btn btn-gris" data-a="navIr" data-v="${id}" style="border-radius:14px;display:flex;align-items:center;gap:12px;text-align:left"><span class="nav-ico">${navIcono(id)}</span>${l}</button>`).join('')}</div>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:12px;border-radius:99px">Cerrar</button>
+    </div></div>`;
+  }
   if (s.tipo === 'menuUsuario') {
     const u = yo();
     return `<div class="sheet"><div>
@@ -15559,6 +15615,8 @@ document.addEventListener('click', (e) => {
   if (a === 'otroUsuario') return A.otroUsuario();
   if (a === 'otroUsuarioSeguir') return A.otroUsuarioSeguir();
   if (a === 'ir') return A.ir(d.v);
+  if (a === 'navMas') return A.navMas();
+  if (a === 'navIr') return A.navIr(d.v);
   if (a === 'presuNuevo') return A.presuNuevo();
   if (a === 'presuAbrir') return A.presuAbrir(d.id);
   if (a === 'presuEditar') return A.presuEditar();
