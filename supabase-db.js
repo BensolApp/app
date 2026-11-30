@@ -212,10 +212,15 @@ export async function avanceDeParte(parteId) {
 /* ---------------- presupuesto de la obra e imputación del parte (sql/etapa111) ----
  * Capítulos y partidas: copia congelada del presupuesto de la obra (la carga
  * Administración). parte_reparto: a qué capítulo/partida van las horas del parte. */
+// Columnas legibles sin precio (sql/etapa116: el precio/importe solo lo lee
+// quien ve costes, por las vistas obra_partidas_precios / obra_documentos_importes).
+const COLS_OBRA_PARTIDAS = 'id, obra_id, capitulo_id, codigo, resumen, unidad, medicion, origen, a_mano, orden, created_at';
+const COLS_PARTE_MATERIALES = 'id, parte_id, nombre, cantidad, compra, creado_en';
+const COLS_OBRA_DOCUMENTOS = 'id, obra_id, tipo, proveedor, fecha, nota, ruta, nombre, mime, bytes, es_imagen, subido_por, creado_en';
 export async function presupuestoObra(obraId) {
   const [caps, partidas] = await Promise.all([
     supabase.from('obra_capitulos').select('*').eq('obra_id', obraId).order('orden'),
-    supabase.from('obra_partidas').select('*').eq('obra_id', obraId).order('orden'),
+    supabase.from('obra_partidas').select(COLS_OBRA_PARTIDAS).eq('obra_id', obraId).order('orden'),
   ]);
   return { caps: unwrap(caps) || [], partidas: unwrap(partidas) || [] };
 }
@@ -231,7 +236,7 @@ export async function actualizarReparto(id, cambios) {
   return unwrap(await supabase.from('parte_reparto').update(cambios).eq('id', id).select().single());
 }
 export async function crearPartidaObra(fila) {
-  return unwrap(await supabase.from('obra_partidas').insert(fila).select().single());
+  return unwrap(await supabase.from('obra_partidas').insert(fila).select(COLS_OBRA_PARTIDAS).single());
 }
 /** Importa capítulos y partidas (upsert: por nombre de capítulo y por código). */
 export async function importarPresupuestoObra(obraId, caps, partidas) {
@@ -240,9 +245,12 @@ export async function importarPresupuestoObra(obraId, caps, partidas) {
   const idCap = Object.fromEntries(cs.map((c) => [c.nombre, c.id]));
   const rows = partidas.map((p, i) => ({
     obra_id: obraId, capitulo_id: idCap[p.capitulo], codigo: p.codigo, resumen: p.resumen,
-    unidad: p.unidad || null, medicion: p.medicion, precio: p.precio, origen: p.origen, orden: i,
+    unidad: p.unidad || null, medicion: p.medicion, origen: p.origen, orden: i,
   }));
   const ps = rows.length ? unwrap(await supabase.from('obra_partidas').upsert(rows, { onConflict: 'obra_id,codigo' }).select('id')) : [];
+  // El precio va aparte (solo Administración; sql/etapa116).
+  const precios = Object.fromEntries(partidas.filter((p) => p.codigo && p.precio != null && p.precio !== '').map((p) => [p.codigo, Number(p.precio)]));
+  if (Object.keys(precios).length) unwrap(await supabase.rpc('fijar_precios_obra', { p_obra: obraId, p_precios: precios }));
   return { caps: cs.length, partidas: (ps || []).length };
 }
 export async function generarFasesObra(obraId) {
@@ -468,7 +476,7 @@ export async function guardarHorasParte(parteId, filas) {
 
 export async function guardarMaterialesParte(parteId, filas) {
   const rows = filas.map((f) => ({ ...f, parte_id: parteId }));
-  return unwrap(await supabase.from('parte_materiales').insert(rows).select());
+  return unwrap(await supabase.from('parte_materiales').insert(rows).select(COLS_PARTE_MATERIALES));
 }
 
 // Lectura de líneas de horas/materiales. Sin parteId, todas las visibles (RLS).
@@ -477,7 +485,7 @@ export async function listarHorasPartes(parteId) {
 }
 
 export async function listarMaterialesPartes(parteId) {
-  return unwrap(await acotarPorParte(supabase.from('parte_materiales').select('*'), parteId));
+  return unwrap(await acotarPorParte(supabase.from('parte_materiales').select(COLS_PARTE_MATERIALES), parteId));
 }
 
 /* ---------------- adjuntos de partes (fotos) ---------------- */
@@ -577,8 +585,13 @@ export async function borrarParte(parteId) {
 const BUCKET_DOCS = 'obra-docs';
 
 export async function listarDocumentosObra(obraId) {
-  return unwrap(await supabase.from('obra_documentos').select('*').eq('obra_id', obraId)
+  const docs = unwrap(await supabase.from('obra_documentos').select(COLS_OBRA_DOCUMENTOS).eq('obra_id', obraId)
     .order('fecha', { ascending: false }).order('creado_en', { ascending: false })) || [];
+  // Importes: solo quien ve costes recibe filas de esta vista (sql/etapa116).
+  const imp = await supabase.from('obra_documentos_importes').select('id, importe').eq('obra_id', obraId);
+  const porId = Object.fromEntries((imp.data || []).map((x) => [x.id, x.importe]));
+  docs.forEach((d) => { if (d.id in porId) d.importe = porId[d.id]; });
+  return docs;
 }
 
 // Igual que subirAdjunto: si la fila falla, se borra el archivo para no dejar
@@ -606,11 +619,12 @@ export async function subirDocumentoObra(obraId, doc) {
     mime: blob.type,
     bytes: blob.size,
     es_imagen: !!doc.esImagen,
-  }).select().single();
+  }).select(COLS_OBRA_DOCUMENTOS).single();
   if (error) {
     await supabase.storage.from(BUCKET_DOCS).remove([ruta]);
     throw new Error(error.message);
   }
+  if (data) data.importe = doc.importe == null ? null : doc.importe; // no se relee: solo lo ve quien ve costes
   return data;
 }
 
