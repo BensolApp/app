@@ -11,6 +11,7 @@
 //                      «revisada» y sube el PDF a Drive: copia contable SIEMPRE
 //                      y, si tiene obra, otra en la carpeta de la obra.
 //                      Volver a llamarla reintenta Drive (no duplica lo subido).
+//   accion "descartar" borra una subida pendiente de revisar (fila y PDF).
 //   accion "estado"    marcar «pagada» / volver a «revisada» (solo ve_costes).
 //
 // MARCAS: pensada para reutilizarse en MaresApp. Cada marca lee sus propios
@@ -198,6 +199,18 @@ const aTexto = (v: unknown, max = 200) => (v === null || v === undefined || Stri
 
 /* -------------------------------------------------------------- main ----- */
 
+// Factura repetida: misma marca, mismo CIF (ya guardado normalizado) y mismo
+// número sin espacios ni mayúsculas. Avisa, no bloquea.
+// deno-lint-ignore no-explicit-any
+async function buscarDuplicada(admin: any, marca: string, cif: string | null, numero: string | null, excluirId: string) {
+  const norm = (x: unknown) => String(x ?? '').replace(/\s+/g, '').toUpperCase();
+  if (!cif || !norm(numero)) return null;
+  const { data } = await admin.from('facturas_recibidas')
+    .select('id, proveedor, numero, fecha, total, estado').eq('marca', marca).eq('cif', cif).neq('id', excluirId).limit(50);
+  const d = (data || []).find((x: { numero: unknown }) => norm(x.numero) === norm(numero));
+  return d ? { id: d.id, proveedor: d.proveedor, numero: d.numero, fecha: d.fecha, total: d.total, estado: d.estado } : null;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Método no permitido.' }, 405);
@@ -274,7 +287,8 @@ Deno.serve(async (req) => {
       await admin.storage.from(BUCKET).remove([ruta]);
       return json({ error: 'No se pudo registrar la factura: ' + errIns.message }, 500);
     }
-    return json({ ok: true, factura: guardada });
+    const duplicada = await buscarDuplicada(admin, marca, guardada.cif, guardada.numero, id);
+    return json({ ok: true, factura: guardada, duplicada });
   }
 
   /* ---- confirmar / estado: leen la factura ---------------------------- */
@@ -296,6 +310,15 @@ Deno.serve(async (req) => {
     return json({ ok: true, factura: data });
   }
 
+  if (accion === 'descartar') {
+    // Solo una subida sin revisar (p. ej. repetida): borra la fila y el PDF.
+    if (f.estado !== 'pendiente_revision') return json({ error: 'Solo se descartan facturas pendientes de revisar.' }, 403);
+    if (f.pdf_ruta) await admin.storage.from(BUCKET).remove([f.pdf_ruta]);
+    const { error } = await admin.from('facturas_recibidas').delete().eq('id', id);
+    if (error) return json({ error: 'No se pudo descartar: ' + error.message }, 500);
+    return json({ ok: true });
+  }
+
   if (accion !== 'confirmar') return json({ error: 'Acción desconocida.' }, 400);
   if (f.estado === 'pagada' && !veCostes) return json({ error: 'Ya está pagada: no se puede cambiar.' }, 403);
 
@@ -312,6 +335,10 @@ Deno.serve(async (req) => {
   if (!cambios.proveedor || !cambios.fecha || cambios.total === null) {
     return json({ error: 'Faltan proveedor, fecha o total.' }, 400);
   }
+  // Repetida (por si se corrigieron CIF o número a mano): no se guarda ni se
+  // copia a Drive hasta que la persona elige «Subir igualmente».
+  const duplicada = await buscarDuplicada(admin, f.marca, cambios.cif, cambios.numero, id);
+  if (duplicada && b.ignorar_duplicada !== true) return json({ ok: false, duplicada });
   // Si cambia la obra, la copia de la obra se vuelve a subir.
   const obraCambia = cambios.obra_id !== f.obra_id;
   const { data: actual, error: errUpd } = await admin.from('facturas_recibidas')
@@ -360,5 +387,5 @@ Deno.serve(async (req) => {
   }
   if (avisos.length) driveCambios.drive_error = avisos.join(' ');
   const { data: final } = await admin.from('facturas_recibidas').update(driveCambios).eq('id', id).select().single();
-  return json({ ok: true, factura: final || actual, avisos });
+  return json({ ok: true, factura: final || actual, avisos, duplicada });
 });

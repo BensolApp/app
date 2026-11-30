@@ -2,7 +2,7 @@
 //
 // Módulo sin dependencias de la app para poder reutilizarlo en MaresApp:
 //   armarPdf(archivos, PDFLib)  fotos y/o PDF → un solo PDF (una foto = una página)
-//   extraer / confirmar / marcarEstado / listar  hablan con la Edge Function
+//   extraer / confirmar / descartar / marcarEstado / listar  hablan con la Edge Function
 //   `factura-recibida` y con la tabla `facturas_recibidas`.
 // La marca (BENSOL / MARES) la pasa quien llama.
 
@@ -96,17 +96,23 @@ async function llamar(supabase, cuerpo) {
   return data;
 }
 
-/** Sube el PDF, lo lee la IA y queda «pendiente de revisión». Devuelve la fila. */
+/** Sube el PDF, lo lee la IA y queda «pendiente de revisión». Devuelve { factura, duplicada }. */
 export async function extraer(supabase, { marca = 'BENSOL', obraId = null, pdf }) {
   if (pdf.bytes.length > 10 * 1048576) throw new Error('el PDF pasa de 10 MB: haz menos fotos o más pequeñas');
   const r = await llamar(supabase, { accion: 'extraer', marca, obra_id: obraId, pdf_base64: aBase64(pdf.bytes), paginas: pdf.paginas });
-  return r.factura;
+  return { factura: r.factura, duplicada: r.duplicada || null };
 }
 
-/** Guarda lo revisado, pasa a «revisada» y copia a Drive. Devuelve { factura, avisos }. */
-export async function confirmar(supabase, id, campos) {
-  const r = await llamar(supabase, { accion: 'confirmar', id, campos });
-  return { factura: r.factura, avisos: r.avisos || [] };
+/** Guarda lo revisado, pasa a «revisada» y copia a Drive. Devuelve { factura, avisos, duplicada }.
+ *  Si parece repetida y no se pasa `ignorarDuplicada`, no guarda: { ok: false, duplicada }. */
+export async function confirmar(supabase, id, campos, ignorarDuplicada = false) {
+  const r = await llamar(supabase, { accion: 'confirmar', id, campos, ignorar_duplicada: !!ignorarDuplicada });
+  return { ok: r.ok !== false, factura: r.factura, avisos: r.avisos || [], duplicada: r.duplicada || null };
+}
+
+/** Borra una subida pendiente de revisar (fila y PDF). */
+export async function descartar(supabase, id) {
+  await llamar(supabase, { accion: 'descartar', id });
 }
 
 export async function marcarEstado(supabase, id, estado) {
