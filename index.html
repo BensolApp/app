@@ -10716,7 +10716,7 @@ function facturaSheetHTML(s) {
     ${campo('concepto', 'Concepto')}
     <div class="lbl" style="margin-top:10px">Obra</div>
     ${facturaObraSelect(c.obra_id)}
-    ${sug ? `<button class="pill" data-a="facturaUsarSugerida" style="margin-top:8px">La IA sugiere: ${esc(nombreObra(sug))}</button>` : ''}
+    ${sug ? `<button class="pill" data-a="facturaUsarSugerida" style="margin-top:8px;white-space:normal;text-align:left;width:100%">La IA sugiere: ${esc(nombreObra(sug))}</button>` : ''}
     ${err}
     <div class="row g8" style="margin-top:16px">
       <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Luego</button>
