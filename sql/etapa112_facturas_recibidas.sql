@@ -1,5 +1,5 @@
 -- =============================================================================
--- etapa110_facturas_recibidas
+-- etapa112_facturas_recibidas
 --
 -- QUÉ HACE (aditiva, no toca nada existente):
 --   1. Tabla `facturas_recibidas`: facturas de proveedor subidas desde la app
@@ -59,7 +59,7 @@ create table if not exists public.facturas_recibidas (
 );
 
 comment on table public.facturas_recibidas is
-  'Facturas de proveedor subidas desde la app (etapa110). Marca BENSOL o MARES.';
+  'Facturas de proveedor subidas desde la app (etapa112). Marca BENSOL o MARES.';
 
 create index if not exists facturas_recibidas_obra_idx   on public.facturas_recibidas (obra_id);
 create index if not exists facturas_recibidas_estado_idx on public.facturas_recibidas (marca, estado, creado_en desc);

@@ -209,6 +209,42 @@ export async function guardarAvanceParte(parteId, filas) {
 export async function avanceDeParte(parteId) {
   return unwrap(await supabase.from('parte_fases').select('*, fase:obra_fases(nombre, categoria)').eq('parte_id', parteId)) || [];
 }
+/* ---------------- presupuesto de la obra e imputación del parte (sql/etapa111) ----
+ * Capítulos y partidas: copia congelada del presupuesto de la obra (la carga
+ * Administración). parte_reparto: a qué capítulo/partida van las horas del parte. */
+export async function presupuestoObra(obraId) {
+  const [caps, partidas] = await Promise.all([
+    supabase.from('obra_capitulos').select('*').eq('obra_id', obraId).order('orden'),
+    supabase.from('obra_partidas').select('*').eq('obra_id', obraId).order('orden'),
+  ]);
+  return { caps: unwrap(caps) || [], partidas: unwrap(partidas) || [] };
+}
+/** El reparto de los partes de una obra (con fecha y estado del parte). */
+export async function repartoObra(obraId) {
+  return unwrap(await supabase.from('parte_reparto').select('*, parte:partes!inner(obra_id, fecha, estado, zona_ejecucion)').eq('parte.obra_id', obraId)) || [];
+}
+export async function guardarRepartoParte(parteId, filas) {
+  const rows = filas.map((f) => ({ ...f, parte_id: parteId }));
+  return unwrap(await supabase.from('parte_reparto').insert(rows).select());
+}
+export async function actualizarReparto(id, cambios) {
+  return unwrap(await supabase.from('parte_reparto').update(cambios).eq('id', id).select().single());
+}
+export async function crearPartidaObra(fila) {
+  return unwrap(await supabase.from('obra_partidas').insert(fila).select().single());
+}
+/** Importa capítulos y partidas (upsert: por nombre de capítulo y por código). */
+export async function importarPresupuestoObra(obraId, caps, partidas) {
+  const cs = unwrap(await supabase.from('obra_capitulos')
+    .upsert(caps.map((c, i) => ({ obra_id: obraId, nombre: c, orden: i })), { onConflict: 'obra_id,nombre' }).select()) || [];
+  const idCap = Object.fromEntries(cs.map((c) => [c.nombre, c.id]));
+  const rows = partidas.map((p, i) => ({
+    obra_id: obraId, capitulo_id: idCap[p.capitulo], codigo: p.codigo, resumen: p.resumen,
+    unidad: p.unidad || null, medicion: p.medicion, precio: p.precio, origen: p.origen, orden: i,
+  }));
+  const ps = rows.length ? unwrap(await supabase.from('obra_partidas').upsert(rows, { onConflict: 'obra_id,codigo' }).select('id')) : [];
+  return { caps: cs.length, partidas: (ps || []).length };
+}
 export async function generarFasesObra(obraId) {
   const { data, error } = await supabase.rpc('generar_fases_obra', { p_obra: obraId });
   if (error) throw new Error(error.message);
@@ -616,7 +652,7 @@ export async function enviarParteCorreo({ para, copia, asunto, texto, pdfBlob, n
         if (cuerpo && cuerpo.error) msg = cuerpo.error;
       }
     } catch (_) { /* cuerpo no JSON */ }
-    const e = new Error(noDesplegada ? 'La función enviar-parte no está desplegada todavía.' : msg);
+    const e = new Error(navigator.onLine === false ? 'Sin conexión: revisa la cobertura y vuelve a intentarlo.' : noDesplegada ? 'No se pudo conectar con el servicio de correo.' : msg);
     e.noDesplegada = noDesplegada;
     throw e;
   }
@@ -640,7 +676,7 @@ export async function subirParteADrive(parteId, pdfBlob) {
     let msg = error.message || 'error';
     const nombre = error.name || '';
     if (nombre === 'SesionCaducada') { /* el mensaje ya es claro */ } else if (nombre === 'FunctionsFetchError' || nombre === 'FunctionsRelayError' || /failed to (send|fetch)/i.test(msg)) {
-      msg = 'la función parte-drive no está subida todavía';
+      msg = navigator.onLine === false ? 'sin conexión: revisa la cobertura y vuelve a intentarlo' : 'no se pudo conectar con el servidor: revisa la conexión y vuelve a intentarlo';
     } else {
       try {
         const ctx = error.context;
@@ -767,7 +803,7 @@ export async function subirPlanillaADrive(documentoId) {
     let msg = error.message || 'error';
     const nombre = error.name || '';
     if (nombre === 'SesionCaducada') { /* el mensaje ya es claro */ } else if (nombre === 'FunctionsFetchError' || nombre === 'FunctionsRelayError' || /failed to (send|fetch)/i.test(msg)) {
-      msg = 'la función planilla-drive no está subida todavía';
+      msg = navigator.onLine === false ? 'sin conexión: revisa la cobertura y vuelve a intentarlo' : 'no se pudo conectar con el servidor: revisa la conexión y vuelve a intentarlo';
     } else {
       // La función explica el motivo en su respuesta: se prefiere ese texto.
       try {

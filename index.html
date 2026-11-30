@@ -489,6 +489,8 @@ body.con-captcha #captcha{display:block}
 @keyframes eoTitilar{from{opacity:.4}to{opacity:1}}
 @keyframes eoSubir{0%{transform:translateY(0);opacity:.7}100%{transform:translateY(-14px);opacity:0}}
 @media (prefers-reduced-motion: reduce){.eo,.eo-carga,.eo-ventana,.eo-halo,.eo-rayo,.eo-sol,.eo-luna,.eo-estrella,.eo-puesto{transition:none}.eo-rayo,.eo-estrella,.eo-rueda,.eo-humo{animation:none}}
+/* Botones de lo heredado (Teamleader, legalizaciones, lista de la compra…): sus funciones no están desplegadas. Se ven solo con el interruptor HEREDADO. */
+body:not(.heredado) :is([data-a="enviarVisita"],[data-a="tlTraerCliente"],[data-a="tlSincronizar"],[data-a="presuCliBuscarCRM"],[data-a="legBuscarCRM"],[data-a="presuATeamleader"],[data-a="presuGuardadoATL"],[data-a="crmBuscarYa"],[data-a="crmTraer"],[data-a="leadsBuscar"],[data-a="listaCompraVer"],[data-a="listaCompraObra"],[data-a="listaCompraRegenerar"],[data-a="listaCompraCorreosGuardar"],[data-a="legEnviar"],[data-a="presuCatAbrir"],[data-a="cliCRMReintentar"]){display:none!important}
 </style>
 </head>
 <body>
@@ -516,6 +518,12 @@ window.Bensol = { supabase, auth: sysAuth, db: sysDB };
 const KEY = 'ch_v1';
 const APP_VERSION = '1.0'; // versión visible de la app (única fuente)
 const $ = (s) => document.querySelector(s);
+// Interruptor de lo heredado: Teamleader, legalizaciones, motor solar y los
+// botones de funciones que no están desplegadas (traducir, lista de la compra…).
+// Apagado no se ve ni se llama; el código se conserva. Para verlo en un móvil:
+// localStorage 'bensol.heredado' = '1' y recargar.
+const HEREDADO = (() => { try { return localStorage.getItem('bensol.heredado') === '1'; } catch (e) { return false; } })();
+if (HEREDADO) document.body.classList.add('heredado');
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -1016,6 +1024,8 @@ function mapParteDeDB(row, horasFilas, matsFilas, adjFilas) {
     })),
     importe: '',  // `partes` no tiene columna importe
     obs: row.observaciones || '',
+    zona: row.zona_ejecucion || '',
+    obsTrabajo: row.observaciones_trabajo || '',
     firmante: row.firmante || '',
     firma: row.firma || null,
     email: row.email_cliente || '',
@@ -1596,7 +1606,7 @@ A.abrirErrores = async () => {
   } catch (e) {
     const m = msgError(e);
     V.errores.error = /does not exist|schema cache|PGRST20[05]/i.test(m)
-      ? 'Falta ejecutar sql/etapa35_errores.sql en Supabase.' : m;
+      ? 'Falta una actualización del servidor (avisa a Administración).' : m;
   }
   V.errores.cargando = false; render();
 };
@@ -2126,7 +2136,7 @@ A.quitarAusencia = async (userId, fecha) => {
 const mensajeAusencia = (err) => {
   const m = (err && err.message) || '';
   return /ausencias|festivos|schema cache|does not exist/i.test(m)
-    ? 'Falta ejecutar sql/etapa17_vacaciones.sql en Supabase.'
+    ? 'Falta una actualización del servidor (avisa a Administración).'
     : (m || 'No se pudo guardar.');
 };
 
@@ -2159,14 +2169,19 @@ A.altaGuardar = async () => {
     s.busy = false;
     const msg = e && e.message ? e.message : 'error';
     s.err = (msg === 'FALTA_ETAPA9' || /un_abierto_por_empleado/.test(msg))
-      ? 'Falta ejecutar sql/etapa9_importar_historico.sql en Supabase. Sin esa migración el servidor no acepta fichajes con horas de días pasados.'
+      ? 'Falta una actualización del servidor (avisa a Administración): sin ella el servidor no acepta fichajes con horas de días pasados.'
       : msg;
     render();
   }
 };
+// El fichaje es el registro legal de jornada: el primer toque solo pide
+// confirmación en la misma fila; el segundo («Sí, borrar») lo borra.
 A.borrarFichaje = async (id) => {
   if (!esAdmin()) return;
+  const sh = V.sheet && V.sheet.tipo === 'diaFichajes' ? V.sheet : null;
+  if (sh && sh.borrar !== id) { sh.borrar = id; render(); return; }
   if (!navigator.onLine) { avisar('Sin conexión — no se ha borrado'); return; }
+  if (sh) sh.borrar = null;
   try {
     await Bensol.db.borrarFichaje(id);
     await refrescarDatos();
@@ -2525,7 +2540,7 @@ A.ponerEmoji = async (e) => {
 const mensajeAvatar = (err) => {
   const m = (err && err.message) || '';
   return /guardar_mi_avatar|schema cache|Bucket not found|does not exist/i.test(m)
-    ? 'Falta ejecutar sql/etapa16_avatar.sql en Supabase.'
+    ? 'Falta una actualización del servidor (avisa a Administración).'
     : (m || 'No se pudo guardar.');
 };
 
@@ -2560,7 +2575,7 @@ A.subirAvatar = () => {
       render();
     }
   };
-  inp.click();
+  abrirSelectorArchivo(inp);
 };
 
 async function empIdParaFichar(nombre) {
@@ -2900,6 +2915,307 @@ A.parteAvance = (faseId, pct) => {
 };
 // Las filas de avance que se guardan con el parte: solo lo que cambió.
 const avanceFilasDe = (d) => Object.keys(d.avance || {}).map((id) => { const f = faseById(id); return f && Number(d.avance[id]) !== Number(f.pct) ? { fase_id: id, pct_antes: Number(f.pct) || 0, pct_despues: Number(d.avance[id]) } : null; }).filter(Boolean);
+/* ---------- imputación del parte a capítulo → partida (sql/etapa111) ----------
+ * Cada obra puede tener su presupuesto cargado (copia congelada: capítulos y
+ * partidas, contradictorios incluidos). En el parte se elige el capítulo (sale
+ * propuesto el último usado en la obra) y, si se quiere, la partida. «+ Repartir»
+ * divide las horas entre hasta 3 partidas. Sin presupuesto, no sale nada.
+ * Lo escrito «a mano» queda como «Sin clasificar» y lo reclasifica Administración.
+ * ------------------------------------------------------------------------------- */
+V.ppto = {};
+const REP_MAX = 3;
+function pptoDe(oid) {
+  const c = V.ppto[oid];
+  if (c) return c.cargando ? null : c;
+  V.ppto[oid] = { cargando: true };
+  Promise.all([Bensol.db.presupuestoObra(oid), Bensol.db.repartoObra(oid)])
+    .then(([pp, reparto]) => { V.ppto[oid] = { caps: pp.caps, partidas: pp.partidas, reparto }; })
+    .catch((e) => { V.ppto[oid] = { caps: [], partidas: [], reparto: [], error: msgError(e) }; })
+    .then(() => { if ((V.draft && V.draft.obraId === oid) || V.obraId === oid) render(); });
+  return null;
+}
+const recargarPpto = (oid) => { delete V.ppto[oid]; pptoDe(oid); };
+const capById = (pp, id) => (pp.caps || []).find((c) => c.id === id) || null;
+const partidaById = (pp, id) => (pp.partidas || []).find((p) => p.id === id) || null;
+const etiquetaPartida = (p) => (p.codigo ? p.codigo + ' · ' : '') + String(p.resumen || '').slice(0, 70);
+const repVivo = (pp) => (pp.reparto || []).filter((r) => r.parte && r.parte.estado !== 'anulado');
+// Las partidas de un capítulo, las más usadas en esta obra arriba.
+function partidasDeCap(pp, capId) {
+  const uso = {};
+  repVivo(pp).forEach((r) => { if (r.partida_id) uso[r.partida_id] = (uso[r.partida_id] || 0) + 1; });
+  return (pp.partidas || []).filter((p) => p.capitulo_id === capId)
+    .sort((a, b) => (uso[b.id] || 0) - (uso[a.id] || 0) || a.orden - b.orden);
+}
+// El capítulo propuesto: el último usado en esta obra.
+function capUltimo(pp) {
+  const r = repVivo(pp).filter((x) => x.capitulo_id && capById(pp, x.capitulo_id))
+    .sort((a, b) => String(b.parte.fecha).localeCompare(String(a.parte.fecha)) || String(b.created_at).localeCompare(String(a.created_at)))[0];
+  return r ? r.capitulo_id : '';
+}
+const totalDraft = (d) => d.incluidos.reduce((t, id) => t + (d.horas[id] || 0), 0);
+const repNecesitaTexto = (r) => r.cap === '__mano' || r.par === '__mano';
+function repOpcionesPartida(pp, r, i) {
+  const q = sinTildes((V.draft && V.draft.repBuscar && V.draft.repBuscar[i]) || '');
+  const lista = partidasDeCap(pp, r.cap).filter((p) => !q || sinTildes(p.codigo + ' ' + p.resumen).includes(q) || p.id === r.par);
+  return `<option value="">— Sin partida (solo el capítulo) —</option>`
+    + lista.map((p) => `<option value="${p.id}" ${r.par === p.id ? 'selected' : ''}>${esc(etiquetaPartida(p))}</option>`).join('')
+    + `<option value="__mano" ${r.par === '__mano' ? 'selected' : ''}>Otra / a mano</option>`;
+}
+function repartoParteHTML(d) {
+  const pp = pptoDe(d.obraId);
+  if (!pp || pp.error || !pp.caps.length) return '';
+  if (!d.rep) d.rep = [{ cap: capUltimo(pp), par: '', mano: '', horas: '' }];
+  const total = totalDraft(d), varias = d.rep.length > 1;
+  const suma = d.rep.reduce((t, r) => t + (Number(r.horas) || 0), 0);
+  return `<div class="row" style="justify-content:space-between;margin:22px 0 8px;align-items:baseline">
+      <div class="lbl">Partida del presupuesto</div>
+      ${d.rep.length < REP_MAX ? '<div data-a="repAnadir" style="font:500 12px var(--sans);color:var(--verde-o);cursor:pointer">+ Repartir</div>' : ''}
+    </div>
+    <div class="col g8">${d.rep.map((r, i) => {
+      const parts = r.cap && r.cap !== '__mano' ? partidasDeCap(pp, r.cap) : [];
+      return `<div class="card" style="padding:11px 13px">
+        <div class="row g8" style="align-items:center">
+          <select class="inp grow" data-f="repCap" data-i="${i}" style="padding:10px 12px;font-size:14px">
+            ${r.cap ? '' : '<option value="" selected>— Elige capítulo —</option>'}
+            ${pp.caps.map((c) => `<option value="${c.id}" ${r.cap === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}
+            <option value="__mano" ${r.cap === '__mano' ? 'selected' : ''}>Otra / a mano</option>
+          </select>
+          ${varias ? `<button class="av" data-a="repQuitar" data-i="${i}" style="width:26px;height:26px;background:#eeece5;font-size:14px;color:var(--t2)">×</button>` : ''}
+        </div>
+        ${r.cap && r.cap !== '__mano' ? `${parts.length > 8 ? `<input class="inp" data-f="repBuscar" data-i="${i}" value="${esc((d.repBuscar || {})[i] || '')}" placeholder="Buscar partida (${parts.length})…" style="margin-top:8px;padding:10px 12px;font-size:14px">` : ''}
+          <select class="inp" id="rep-par-${i}" data-f="repPar" data-i="${i}" style="margin-top:8px;padding:10px 12px;font-size:14px">${repOpcionesPartida(pp, r, i)}</select>` : ''}
+        ${repNecesitaTexto(r) ? `<input class="inp" data-f="repMano" data-i="${i}" value="${esc(r.mano)}" maxlength="120" placeholder="Qué se hizo (queda «Sin clasificar»)" style="margin-top:8px;padding:10px 12px;font-size:14px">` : ''}
+        ${varias ? `<div class="row g8" style="margin-top:8px;align-items:center"><div class="tiny grow">Horas de esta partida</div>
+          <input class="inp" data-f="repHoras" data-i="${i}" type="number" inputmode="decimal" min="0" step="0.25" value="${esc(r.horas)}" style="width:96px;padding:9px 10px;text-align:right"></div>` : ''}
+      </div>`; }).join('')}</div>
+    ${varias ? `<div class="tiny" id="rep-suma" style="margin-top:6px;${Math.abs(suma - total) > 0.01 ? 'color:var(--rojo)' : ''}">Repartidas ${fmtH(suma)} h de ${fmtH(total)} h del parte.</div>`
+      : `<div class="tiny" style="margin-top:6px">${d.rep[0].cap && d.rep[0].cap === capUltimo(pp) ? 'Propuesto: el último capítulo usado en esta obra.' : 'Elige el capítulo.'} La partida es opcional.</div>`}`;
+}
+// Zona: sugerencias de las ya usadas en esta obra, las más repetidas primero.
+function zonasDeObra(oid) {
+  const n = {};
+  (S.partes || []).forEach((p) => { if (p.obraId === oid && p.zona) n[p.zona] = (n[p.zona] || 0) + 1; });
+  return Object.keys(n).sort((a, b) => n[b] - n[a]).slice(0, 20);
+}
+function zonaParteHTML(d) {
+  const zs = zonasDeObra(d.obraId);
+  return `<div class="lbl" style="margin:22px 0 8px">Zona de ejecución <span class="tiny">(opcional)</span></div>
+    <input class="inp" data-f="zona" list="zonas-obra" maxlength="80" value="${esc(d.zona || '')}" placeholder="Planta baja, Cubierta, Fachada norte…">
+    <datalist id="zonas-obra">${zs.map((z) => `<option value="${esc(z)}"></option>`).join('')}</datalist>`;
+}
+function errorRepartoParte(d) {
+  const pp = V.ppto[d.obraId];
+  if (!d.rep || !pp || !pp.caps || !pp.caps.length) return '';
+  if (d.rep.some((r) => repNecesitaTexto(r) && !String(r.mano || '').trim())) return 'Escribe en qué se ha trabajado («Otra / a mano») o elige una partida.';
+  if (d.rep.length < 2) return '';
+  if (d.rep.some((r) => !r.cap)) return 'Elige el capítulo de cada reparto, o quita el que sobre.';
+  if (d.rep.some((r) => !(Number(r.horas) > 0))) return 'Pon las horas de cada partida del reparto.';
+  const suma = d.rep.reduce((t, r) => t + Number(r.horas), 0), total = totalDraft(d);
+  if (Math.abs(suma - total) > 0.01) return 'Las horas repartidas (' + fmtH(suma) + ' h) no cuadran con el total del parte (' + fmtH(total) + ' h).';
+  return '';
+}
+const repartoFilasDe = (d) => {
+  const pp = V.ppto[d.obraId];
+  if (!d.rep || !pp || !pp.caps || !pp.caps.length) return [];
+  const total = totalDraft(d), varias = d.rep.length > 1;
+  return d.rep.filter((r) => r.cap).map((r) => ({
+    capitulo_id: r.cap === '__mano' ? null : r.cap,
+    partida_id: r.par && r.par !== '__mano' ? r.par : null,
+    texto_mano: repNecesitaTexto(r) ? String(r.mano).trim().slice(0, 120) : null,
+    horas: varias ? Number(r.horas) : total,
+  }));
+};
+A.repAnadir = () => {
+  const d = V.draft; if (!d || !d.rep || d.rep.length >= REP_MAX) return;
+  sincronizarRuedas();
+  // Al pasar a repartir, la primera fila se queda con todas las horas.
+  if (d.rep.length === 1 && !(Number(d.rep[0].horas) > 0)) d.rep[0].horas = totalDraft(d);
+  d.rep.push({ cap: d.rep[d.rep.length - 1].cap, par: '', mano: '', horas: '' });
+  render();
+};
+A.repQuitar = (i) => {
+  const d = V.draft; if (!d || !d.rep || d.rep.length < 2) return;
+  sincronizarRuedas();
+  d.rep.splice(Number(i), 1); d.repBuscar = {};
+  if (d.rep.length === 1) d.rep[0].horas = '';
+  render();
+};
+function repCampo(f, i, v) {
+  const d = V.draft; if (!d || !d.rep || !d.rep[i]) return;
+  const r = d.rep[i];
+  if (f === 'repCap') { r.cap = v; r.par = ''; d.repBuscar = Object.assign(d.repBuscar || {}, { [i]: '' }); sincronizarRuedas(); return render(); }
+  if (f === 'repPar') { r.par = v; sincronizarRuedas(); return render(); }
+  if (f === 'repMano') { r.mano = v; return; }
+  if (f === 'repHoras') {
+    r.horas = v;
+    const el = document.getElementById('rep-suma');
+    if (el) { const suma = d.rep.reduce((t, x) => t + (Number(x.horas) || 0), 0), total = totalDraft(d); el.textContent = 'Repartidas ' + fmtH(suma) + ' h de ' + fmtH(total) + ' h del parte.'; el.style.color = Math.abs(suma - total) > 0.01 ? 'var(--rojo)' : ''; }
+    return;
+  }
+  if (f === 'repBuscar') {
+    d.repBuscar = Object.assign(d.repBuscar || {}, { [i]: v });
+    const sel = document.getElementById('rep-par-' + i), pp = V.ppto[d.obraId];
+    if (sel && pp) sel.innerHTML = repOpcionesPartida(pp, r, i);
+  }
+}
+
+/* --- en la ficha de la obra: carga del presupuesto e informe de horas --- */
+function pptoObraHTML(o) {
+  const pp = pptoDe(o.id);
+  const cab = `<div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin:22px 0 10px">Presupuesto · horas por partida</div>`;
+  if (!pp) return cab + '<div class="card"><div class="sub">Cargando…</div></div>';
+  if (pp.error) return esAdmin() ? cab + '<div class="card"><div class="sub">No disponible: falta una actualización del servidor (avisa a Administración).</div></div>' : '';
+  const btn = esAdmin() ? `<button class="pill grow" data-a="pptoImportar" data-id="${o.id}" style="padding:12px;text-align:center;margin-top:10px">${pp.caps.length ? 'Volver a importar / añadir partidas' : 'Importar presupuesto (Excel / CSV)'}</button>` : '';
+  if (!pp.caps.length) return esAdmin() ? cab + '<div class="card"><div class="sub">Sin presupuesto cargado. Mientras no haya, el parte no pide partida.</div></div>' + btn : '';
+  const rep = repVivo(pp);
+  const hCap = {}, hPar = {}, hSinPar = {};
+  rep.forEach((r) => {
+    const h = Number(r.horas) || 0;
+    if (r.capitulo_id) hCap[r.capitulo_id] = (hCap[r.capitulo_id] || 0) + h;
+    if (r.partida_id) hPar[r.partida_id] = (hPar[r.partida_id] || 0) + h;
+    else if (r.capitulo_id && !r.texto_mano) hSinPar[r.capitulo_id] = (hSinPar[r.capitulo_id] || 0) + h;
+  });
+  const sinClas = rep.filter((r) => !r.partida_id && r.texto_mano);
+  const total = rep.reduce((t, r) => t + (Number(r.horas) || 0), 0);
+  const abierto = V.pptoAbierto || {};
+  return cab + `<div class="card" style="padding:4px 15px 12px">
+    ${pp.caps.map((c) => {
+      const ps = (pp.partidas || []).filter((p) => p.capitulo_id === c.id && hPar[p.id]).sort((a, b) => hPar[b.id] - hPar[a.id]);
+      const ab = abierto[c.id];
+      return `<div style="padding:10px 0;border-bottom:1px solid var(--l1)">
+        <div class="row" data-a="pptoCapVer" data-id="${c.id}" style="justify-content:space-between;gap:12px;cursor:pointer">
+          <div class="grow" style="font:500 14px/1.25 var(--sans)">${esc(c.nombre)}</div>
+          <div class="num" style="font-size:15px;flex:none">${hCap[c.id] ? fmtH(hCap[c.id]) + ' h' : '—'}</div>
+        </div>
+        ${ab ? `<div style="padding:6px 0 0 10px">${ps.map((p) => `<div class="row tiny" style="justify-content:space-between;gap:10px;padding:3px 0"><span class="grow">${esc(etiquetaPartida(p))}</span><span class="num">${fmtH(hPar[p.id])} h</span></div>`).join('')}
+          ${hSinPar[c.id] ? `<div class="row tiny" style="justify-content:space-between;padding:3px 0"><span class="grow">Sin partida (solo capítulo)</span><span class="num">${fmtH(hSinPar[c.id])} h</span></div>` : ''}
+          ${!ps.length && !hSinPar[c.id] ? '<div class="tiny">Sin horas.</div>' : ''}</div>` : ''}
+      </div>`; }).join('')}
+    ${sinClas.length ? `<div style="padding:10px 0;border-bottom:1px solid var(--l1)">
+      <div class="row" style="justify-content:space-between"><div class="grow" style="font:500 14px var(--sans);color:var(--ambar-o)">Sin clasificar</div><div class="num" style="font-size:15px">${fmtH(sinClas.reduce((t, r) => t + Number(r.horas), 0))} h</div></div>
+      ${sinClas.map((r) => `<div class="row tiny" style="justify-content:space-between;gap:10px;padding:4px 0 0 10px;align-items:center"><span class="grow">${esc(r.texto_mano)} · ${fechaCorta(r.parte.fecha + 'T12:00')}${r.capitulo_id && capById(pp, r.capitulo_id) ? ' · ' + esc(capById(pp, r.capitulo_id).nombre) : ''}</span><span class="num">${fmtH(r.horas)} h</span>${esAdmin() ? `<span data-a="repReclasificar" data-id="${r.id}" data-o="${o.id}" style="color:var(--verde-o);cursor:pointer">Reclasificar</span>` : ''}</div>`).join('')}
+    </div>` : ''}
+    <div class="row" style="justify-content:space-between;padding-top:10px"><div class="sub">Total imputado en partes</div><div class="num" style="font-size:17px">${fmtH(total)} h</div></div>
+  </div>${btn}`;
+}
+A.pptoCapVer = (id) => { V.pptoAbierto = V.pptoAbierto || {}; V.pptoAbierto[id] = !V.pptoAbierto[id]; render(); };
+
+// CSV con comillas (los resúmenes llevan comas y punto y coma).
+function filasCSV(texto, sep) {
+  const filas = []; let fila = [], campo = '', q = false;
+  for (let i = 0; i < texto.length; i++) {
+    const ch = texto[i];
+    if (q) { if (ch === '"') { if (texto[i + 1] === '"') { campo += '"'; i++; } else q = false; } else campo += ch; continue; }
+    if (ch === '"') q = true;
+    else if (ch === sep) { fila.push(campo); campo = ''; }
+    else if (ch === '\n') { fila.push(campo); filas.push(fila); fila = []; campo = ''; }
+    else campo += ch;
+  }
+  fila.push(campo); filas.push(fila);
+  return filas.map((f) => f.map((c) => c.trim())).filter((f) => f.some(Boolean));
+}
+const numPpto = (v) => { const s = String(v || '').replace(/\s|€/g, ''); if (!s) return null; const n = Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s); return isFinite(n) ? n : null; };
+// Columnas: capítulo, código, resumen, unidad, medición, precio (+ origen, opcional).
+function analizarPresupuesto(texto) {
+  const limpio = String(texto || '').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  const l0 = limpio.split('\n')[0] || '';
+  const sep = ['\t', ';', ','].map((s) => [s, l0.split(s).length]).sort((a, b) => b[1] - a[1])[0][0];
+  let filas = filasCSV(limpio, sep);
+  if (!filas.length) return { error: 'No hay datos.' };
+  const NOMBRES = { capitulo: /^cap/, codigo: /^cod/, resumen: /^(resumen|descrip|concepto)/, unidad: /^(unidad|ud|ut)$/, medicion: /^(medic|cant)/, precio: /^(precio|pres)/, origen: /^origen/ };
+  const cab = filas[0].map(sinTildes);
+  const col = {};
+  Object.keys(NOMBRES).forEach((k) => { col[k] = cab.findIndex((c) => NOMBRES[k].test(c)); });
+  if (col.resumen >= 0) filas = filas.slice(1);
+  else ['capitulo', 'codigo', 'resumen', 'unidad', 'medicion', 'precio', 'origen'].forEach((k, i) => { col[k] = i; });
+  const v = (f, k) => (col[k] >= 0 ? f[col[k]] || '' : '');
+  const caps = [], porCodigo = new Map(), avisos = [];
+  let cap = '', sinCod = 0;
+  filas.forEach((f, n) => {
+    if (v(f, 'capitulo')) cap = v(f, 'capitulo').replace(/\s+/g, ' ').slice(0, 120);
+    const resumen = v(f, 'resumen').replace(/\s+/g, ' ').slice(0, 250);
+    if (!resumen) return;
+    if (!cap) { avisos.push('Fila ' + (n + 2) + ': sin capítulo, no entra.'); return; }
+    if (!caps.includes(cap)) caps.push(cap);
+    const codigo = v(f, 'codigo').slice(0, 40) || 'SC-' + String(++sinCod).padStart(3, '0');
+    const o = sinTildes(v(f, 'origen'));
+    const origen = /contra|adic|^pc/.test(o) || /^(pc|ad)[-\s]?\d/i.test(codigo) ? 'contradictorio' : 'presupuesto';
+    porCodigo.set(codigo, { capitulo: cap, codigo, resumen, unidad: v(f, 'unidad').slice(0, 20), medicion: numPpto(v(f, 'medicion')), precio: numPpto(v(f, 'precio')), origen });
+  });
+  const partidas = [...porCodigo.values()];
+  if (!partidas.length) return { error: 'No encuentro partidas. Columnas: capítulo, código, resumen, unidad, medición, precio.' };
+  return { caps, partidas, avisos, contradictorios: partidas.filter((p) => p.origen === 'contradictorio').length };
+}
+A.pptoImportar = (oid) => { if (!esAdmin()) return; V.sheet = { tipo: 'pptoImportar', obraId: oid, res: null, archivo: '', busy: false }; render(); };
+A.pptoArchivo = () => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.csv,.tsv,.txt,text/csv,text/plain';
+  inp.onchange = async () => {
+    try { if (!V.sheet || V.sheet.tipo !== 'pptoImportar') return; V.sheet.res = analizarPresupuesto(await inp.files[0].text()); V.sheet.archivo = inp.files[0].name; render(); }
+    catch (e) { avisar('No se pudo leer ese archivo.'); }
+  };
+  abrirSelectorArchivo(inp);
+};
+A.pptoImportarSi = async () => {
+  const s = V.sheet; if (!s || !s.res || s.res.error || s.busy || !esAdmin()) return;
+  s.busy = true; render();
+  try {
+    const r = await Bensol.db.importarPresupuestoObra(s.obraId, s.res.caps, s.res.partidas);
+    V.sheet = null; recargarPpto(s.obraId);
+    toast('Importados ' + r.caps + ' capítulos y ' + r.partidas + ' partidas.');
+  } catch (e) { s.busy = false; avisar('No se pudo importar: ' + msgError(e)); render(); }
+};
+function sheetPptoImportar(s) {
+  const r = s.res;
+  return `<div class="sheet"><div>
+    <div style="font:600 23px/1.15 var(--cond)">Importar presupuesto de la obra</div>
+    <div class="sub" style="margin-top:6px">Columnas: capítulo, código, resumen, unidad, medición, precio (y «origen», opcional). Los códigos PC / AD entran como contradictorios. Lo que ya exista con el mismo código se actualiza; no se borra nada.</div>
+    <button class="btn btn-gris" data-a="pptoArchivo" style="margin-top:14px;border-radius:14px">Elegir archivo CSV</button>
+    <div class="lbl" style="margin:14px 0 6px">O pega aquí las celdas copiadas del Excel</div>
+    <textarea class="inp" data-f="pptoPegar" rows="4" placeholder="Copia las columnas en el Excel (con la fila de títulos) y pega">${esc(s.pegado || "")}</textarea>
+    ${r ? (r.error ? `<div class="card" style="margin-top:12px;color:var(--rojo)">${esc(r.error)}</div>`
+      : `<div class="card" style="margin-top:12px">${s.archivo ? esc(s.archivo) + ': ' : ''}<b>${r.caps.length}</b> capítulos, <b>${r.partidas.length}</b> partidas${r.contradictorios ? ' (' + r.contradictorios + ' contradictorios)' : ''}.
+        ${r.avisos.length ? `<div class="tiny" style="margin-top:6px;color:var(--ambar-o)">${r.avisos.slice(0, 5).map(esc).join('<br>')}${r.avisos.length > 5 ? '<br>…' : ''}</div>` : ''}</div>`) : ''}
+    <div class="row g8" style="margin-top:16px">
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+      <button class="btn btn-verde" data-a="pptoImportarSi" ${r && !r.error && !s.busy ? '' : 'disabled'}>${s.busy ? 'Importando…' : 'Importar'}</button>
+    </div>
+  </div></div>`;
+}
+// Reclasificar lo «Sin clasificar» (Administración).
+A.repReclasificar = (id, oid) => {
+  const pp = V.ppto[oid]; const r = pp && (pp.reparto || []).find((x) => x.id === id); if (!r || !esAdmin()) return;
+  V.sheet = { tipo: 'repReclasificar', id, obraId: oid, cap: r.capitulo_id || '', par: '', busy: false }; render();
+};
+A.repReclasificarSi = async (crear) => {
+  const s = V.sheet; if (!s || s.busy || !esAdmin()) return;
+  const pp = V.ppto[s.obraId]; const r = (pp.reparto || []).find((x) => x.id === s.id); if (!r) return;
+  if (!s.cap) { avisar('Elige el capítulo.'); return; }
+  s.busy = true; render();
+  try {
+    let par = s.par || null;
+    if (crear) par = (await Bensol.db.crearPartidaObra({ obra_id: s.obraId, capitulo_id: s.cap, codigo: null, resumen: r.texto_mano, origen: 'a_mano', a_mano: true, orden: 9999 })).id;
+    if (!par) { s.busy = false; avisar('Elige la partida o crea una con este texto.'); render(); return; }
+    await Bensol.db.actualizarReparto(s.id, { capitulo_id: s.cap, partida_id: par });
+    V.sheet = null; recargarPpto(s.obraId); toast('Reclasificado.');
+  } catch (e) { s.busy = false; avisar('No se pudo reclasificar: ' + msgError(e)); render(); }
+};
+function sheetRepReclasificar(s) {
+  const pp = V.ppto[s.obraId] || { caps: [], partidas: [], reparto: [] };
+  const r = (pp.reparto || []).find((x) => x.id === s.id) || {};
+  return `<div class="sheet"><div>
+    <div style="font:600 23px/1.15 var(--cond)">Reclasificar</div>
+    <div class="sub" style="margin-top:6px">«${esc(r.texto_mano || '')}» · ${fmtH(r.horas)} h</div>
+    <div class="lbl" style="margin:14px 0 6px">Capítulo</div>
+    <select class="inp" data-f="rcCap"><option value="">— Elige —</option>${pp.caps.map((c) => `<option value="${c.id}" ${s.cap === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
+    ${s.cap ? `<div class="lbl" style="margin:14px 0 6px">Partida</div>
+    <select class="inp" data-f="rcPar"><option value="">— Elige —</option>${partidasDeCap(pp, s.cap).map((p) => `<option value="${p.id}" ${s.par === p.id ? 'selected' : ''}>${esc(etiquetaPartida(p))}</option>`).join('')}</select>
+    <button class="btn btn-gris" data-a="repReclasificarCrear" style="margin-top:10px;border-radius:14px" ${s.busy ? 'disabled' : ''}>Crear partida «a mano» con este texto</button>` : ''}
+    <div class="row g8" style="margin-top:16px">
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+      <button class="btn btn-verde" data-a="repReclasificarSi" ${s.busy ? 'disabled' : ''}>Guardar</button>
+    </div>
+  </div></div>`;
+}
 // Una fase a mano, desde la ficha.
 A.faseVer = (id) => { const f = faseById(id); if (!f) return; V.sheet = { tipo: 'faseVer', id, nota: f.nota || '', busy: false }; render(); };
 A.fasePct = async (id, pct) => {
@@ -2911,7 +3227,7 @@ A.faseOpcion = async (id, op) => {
   const f = faseById(id); if (!f || !puedeAvance(f.obra_id)) return;
   const set = new Set(f.opciones || []); set.has(op) ? set.delete(op) : set.add(op);
   try { const nf = await Bensol.db.actualizarFase(id, { opciones: [...set] }); Object.assign(f, nf); render(); }
-  catch (e) { avisar(/opciones/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa70 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); }
+  catch (e) { avisar(/opciones/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); }
 };
 A.faseNoAplica = async (id) => {
   const f = faseById(id); if (!f || !esComercial()) return;
@@ -2943,7 +3259,7 @@ A.faseCrear = async () => {
     let orden = 700;
     for (const nombre of nombres) { const nf = await Bensol.db.crearFase({ obra_id: s.obraId, categoria: null, grupo, nombre, orden: orden++ }); S.fases.push(nf); }
     V.sheet = null; toast('Fase «' + grupo + '» añadida con ' + nombres.length + (nombres.length === 1 ? ' subfase.' : ' subfases.')); render();
-  } catch (e) { s.busy = false; avisar(faltaEtapa73(e) ? 'Falta ejecutar sql/etapa73 en Supabase.' : faltaEtapa63(e) ? 'Falta ejecutar sql/etapa63 en Supabase.' : 'No se pudo añadir: ' + msgError(e)); render(); }
+  } catch (e) { s.busy = false; avisar(faltaEtapa73(e) ? 'Falta una actualización del servidor (avisa a Administración).' : faltaEtapa63(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo añadir: ' + msgError(e)); render(); }
 };
 A.subfaseNueva = (obraId, clave) => { V.sheet = { tipo: 'subfaseNueva', obraId, nombre: '', clave: clave || (gruposParaSubfase(obraId)[1] || ['ini'])[0], busy: false }; render(); };
 A.subfaseCrear = async () => {
@@ -2957,11 +3273,11 @@ A.subfaseCrear = async () => {
   const hermanas = fasesDe(s.obraId).filter((f) => esGrupo ? f.grupo === fila.grupo : esCat ? f.categoria === clave : (!f.categoria && !f.grupo && (clave === 'fin' ? f.orden >= 500 : f.orden < 500)));
   fila.orden = hermanas.length ? Math.max(...hermanas.map((f) => f.orden)) + 1 : (esGrupo ? 700 : esCat ? 400 : clave === 'fin' ? 540 : 40);
   try { const nf = await Bensol.db.crearFase(fila); S.fases.push(nf); V.sheet = null; toast('Subfase añadida.'); render(); }
-  catch (e) { s.busy = false; avisar(faltaEtapa73(e) ? 'Falta ejecutar sql/etapa73 en Supabase.' : faltaEtapa63(e) ? 'Falta ejecutar sql/etapa63 en Supabase.' : 'No se pudo añadir: ' + msgError(e)); render(); }
+  catch (e) { s.busy = false; avisar(faltaEtapa73(e) ? 'Falta una actualización del servidor (avisa a Administración).' : faltaEtapa63(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo añadir: ' + msgError(e)); render(); }
 };
 A.faseGenerar = async (obraId) => {
   try { await Bensol.db.generarFasesObra(obraId); await sincronizarFases(); render(); }
-  catch (e) { avisar(faltaEtapa63(e) ? 'Falta ejecutar sql/etapa63 en Supabase.' : 'No se pudo: ' + msgError(e)); }
+  catch (e) { avisar(faltaEtapa63(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo: ' + msgError(e)); }
 };
 // Las plantillas (Administración): qué fases lleva cada categoría.
 A.abrirPlantillas = async () => {
@@ -2998,7 +3314,7 @@ function vFasesPlantillas() {
     <div class="sub" style="margin-top:6px">Las fases que lleva cada obra nueva según lo que tenga (reforma integral, obra nueva, rehabilitación de fachada, instalaciones, mantenimiento). Las de «Preparación» y «Cierre» las llevan todas. Quitar una no la borra de las obras que ya la tienen.</div>
   </div>
   <div class="scroll pad pb-nav">
-    ${V.plantillasError ? `<div class="card"><div class="sub">${faltaEtapa63(V.plantillasError) ? 'Falta ejecutar sql/etapa63 en Supabase.' : esc(V.plantillasError)}</div></div>` : !ts ? '<div class="card"><div class="sub">Cargando…</div></div>'
+    ${V.plantillasError ? `<div class="card"><div class="sub">${faltaEtapa63(V.plantillasError) ? 'Falta una actualización del servidor (avisa a Administración).' : esc(V.plantillasError)}</div></div>` : !ts ? '<div class="card"><div class="sub">Cargando…</div></div>'
       : grupo('Preparación (todas las obras)', ts.filter((t) => !t.categoria && !t.al_final), '')
         + ['RI', 'ON', 'RF', 'IN', 'MT', 'FV', 'AE', 'AC', 'EL', 'BAT', 'CC'].map((k) => grupo(CAT_NOMBRE[k], ts.filter((t) => t.categoria === k), k)).join('')
         + grupo('Cierre (todas las obras)', ts.filter((t) => !t.categoria && t.al_final), '')}
@@ -3113,7 +3429,7 @@ A.planGuardar = async () => {
     await Bensol.db.crearPlanificacion(filas);
     V.sheet = null; toast(filas.length === 1 ? 'Asignado.' : filas.length + ' personas asignadas.');
     await A.cargarPlan();
-  } catch (e) { s.busy = false; avisar(faltaEtapa60(e) ? 'Falta ejecutar sql/etapa60 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); render(); }
+  } catch (e) { s.busy = false; avisar(faltaEtapa60(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); render(); }
 };
 // Repetir lo del último día de trabajo: para una persona o para todos.
 A.planRepetir = async (empId) => {
@@ -3122,7 +3438,7 @@ A.planRepetir = async (empId) => {
   if (!base.length) { avisar('No hay nada que repetir del ' + planFechaTxt(ayer) + '.'); return; }
   const filas = base.map((f) => ({ obra_id: f.obra_id, empleado_id: f.empleado_id, fecha: dia, hora_prevista: f.hora_prevista, nota: f.nota }));
   try { await Bensol.db.crearPlanificacion(filas); toast('Repetido lo del ' + planFechaTxt(ayer) + '.'); await A.cargarPlan(); }
-  catch (e) { avisar(faltaEtapa60(e) ? 'Falta ejecutar sql/etapa60 en Supabase.' : 'No se pudo: ' + msgError(e)); }
+  catch (e) { avisar(faltaEtapa60(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo: ' + msgError(e)); }
 };
 // Las obras de un cliente: por el enlace (cliente_id) o, si no lo hay, por el nombre.
 const obrasDeCliente = (c) => S.obras.filter((o) => (o.clienteId && o.clienteId === c.id) || (o.cliente && c.nombre && sinTildes(o.cliente) === sinTildes(c.nombre))).sort(porNumeroDesc);
@@ -3152,7 +3468,7 @@ A.ag_sinCitaGuardar = async () => {
     V.sheet = null; toast(motivo === SIN_VISITA ? 'Pasa a visitado · por presupuestar.' + (cerradas ? ' Sus ' + cerradas + ' cita(s) pendiente(s) quedan como visitadas.' : '') : 'Resuelto sin cita.'); render();
     anotar(s.id, 'sistema', 'Sin cita: ' + motivo + (cerradas ? ' · ' + cerradas + ' cita(s) dada(s) por visitada(s)' : ''));
     if (cerradas) A.cargarAgenda();
-  } catch (e) { s.busy = false; avisar(/sin_cita_motivo|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa69 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); render(); }
+  } catch (e) { s.busy = false; avisar(/sin_cita_motivo|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); render(); }
 };
 A.ag_sinCitaQuitar = async (id) => {
   try { const cambios = { sin_cita_motivo: null, sin_cita_at: null, sin_cita_por: null }; await visitasDB.guardarCliente(Object.assign({ id }, cambios)); const c = agCliente(id); if (c) Object.assign(c, cambios); toast('Vuelve a estar pendiente.'); render(); }
@@ -3243,7 +3559,7 @@ function vPlanificacion() {
     </div>
   </div>
   <div class="scroll pad pb-nav">
-    ${p.error ? `<div class="card" style="margin-bottom:12px"><div class="sub">${faltaEtapa60(p.error) ? 'Falta ejecutar sql/etapa60 en Supabase.' : 'No se pudo cargar: ' + esc(p.error)}</div></div>` : ''}
+    ${p.error ? `<div class="card" style="margin-bottom:12px"><div class="sub">${faltaEtapa60(p.error) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo cargar: ' + esc(p.error)}</div></div>` : ''}
     ${planFueraHTML()}
     <div class="card" style="margin-bottom:12px;padding:12px 15px;${sin.length ? 'box-shadow:0 0 0 1.5px var(--ambar),var(--sh)' : ''}">
       <div class="row g8" style="align-items:center"><span class="dot" style="width:8px;height:8px;background:${sin.length ? 'var(--ambar)' : 'var(--verde)'}"></span>
@@ -3299,7 +3615,7 @@ function sinPlanHoyHTML() {
   if (puedeCrear()) return '';
   // Si la planificación no se pudo cargar, que se vea por qué (etapa 60 sin
   // ejecutar, permiso, red): antes la tarjeta simplemente no salía.
-  if (!V.planCargado) return V.planError ? `<div class="card" style="margin-bottom:10px"><div class="sub" style="color:var(--rojo)">No se pudo cargar tu planificación: ${esc(faltaEtapa60(V.planError) ? 'falta ejecutar sql/etapa60 en Supabase.' : V.planError)}</div></div>` : '';
+  if (!V.planCargado) return V.planError ? `<div class="card" style="margin-bottom:10px"><div class="sub" style="color:var(--rojo)">No se pudo cargar tu planificación: ${esc(faltaEtapa60(V.planError) ? 'falta una actualización del servidor (avisa a Administración).' : V.planError)}</div></div>` : '';
   const hoy = hoyISO();
   if ((V.planMio || []).some((f) => f.fecha === hoy)) return '';
   return `<div class="card" style="margin-bottom:10px">
@@ -3339,7 +3655,7 @@ function economiaHTML(o) {
   const cab = `<div class="row" style="justify-content:space-between;align-items:baseline;margin:22px 0 10px">
       <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2)">Economía</div>
       <span class="tiny">Solo Administración y presupuestos</span></div>`;
-  if (err) return cab + `<div class="card"><div class="sub">${faltaEtapa59(err) ? 'Falta ejecutar sql/etapa59 en Supabase.' : 'No se pudo cargar: ' + esc(err)}</div></div>`;
+  if (err) return cab + `<div class="card"><div class="sub">${faltaEtapa59(err) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo cargar: ' + esc(err)}</div></div>`;
   if (!d) return cab + '<div class="card"><div class="sub">Cargando…</div></div>';
   const e = d.eco || {};
   const sem = semaforoEco(e);
@@ -3394,7 +3710,7 @@ A.enlazarPresuElegir = async (presuId) => {
   const s = V.sheet; if (!s || s.tipo !== 'enlazarPresu' || s.busy) return;
   s.busy = true; render();
   try { await Bensol.db.enlazarPresupuesto(presuId, s.obraId); V.sheet = null; toast('Presupuesto enlazado.'); await A.cargarEconomia(s.obraId); }
-  catch (e) { s.busy = false; avisar(faltaEtapa59(e) ? 'Falta ejecutar sql/etapa59 en Supabase.' : 'No se pudo enlazar: ' + msgError(e)); render(); }
+  catch (e) { s.busy = false; avisar(faltaEtapa59(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo enlazar: ' + msgError(e)); render(); }
 };
 A.desenlazarPresu = async (presuId, obraId) => {
   try { await Bensol.db.enlazarPresupuesto(presuId, null); toast('Quitado.'); await A.cargarEconomia(obraId); }
@@ -3449,7 +3765,7 @@ A.costeEmpGuardar = async () => {
     await Bensol.db.guardarCosteEmpleado(rol ? { externo: rol, coste_hora: coste, desde: s.desde } : { empleado_id: s.empId, coste_hora: coste, desde: s.desde });
     if (rol) V.costesCatsNuevas = [...new Set([...(V.costesCatsNuevas || []), rol])];
     V.sheet = null; toast('Tarifa guardada.'); await A.abrirCostes();
-  } catch (e) { s.busy = false; avisar(faltaEtapa59(e) ? 'Falta ejecutar sql/etapa59 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); render(); }
+  } catch (e) { s.busy = false; avisar(faltaEtapa59(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); render(); }
 };
 function costesListaHTML() {
   const q = String(V.costesBuscar || '').trim().toLowerCase();
@@ -3485,7 +3801,7 @@ function vCostesPersonal() {
     <input class="inp" data-f="costesBuscar" value="${esc(V.costesBuscar || '')}" placeholder="Buscar persona" autocomplete="off" style="margin-top:12px">
   </div>
   <div class="scroll pad pb-nav">
-    ${err ? `<div class="card" style="margin-bottom:12px"><div class="sub">${faltaEtapa59(err) ? 'Falta ejecutar sql/etapa59 en Supabase.' : 'No se pudo cargar: ' + esc(err)}</div></div>` : ''}
+    ${err ? `<div class="card" style="margin-bottom:12px"><div class="sub">${faltaEtapa59(err) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo cargar: ' + esc(err)}</div></div>` : ''}
     <div id="costes-lista">${costesListaHTML()}</div>
   </div>`;
 }
@@ -3584,6 +3900,38 @@ function horasDeObraEnFecha(oid, fecha) {
   Object.keys(horas).forEach((k) => { horas[k] = cuarto(horas[k]); });
   return horas;
 }
+// Tope de horas de una persona en un día, sumando todos sus partes. Lo fija
+// Administración en Ajustes (columna empresa.tope_horas_dia, etapa 110); sin
+// esa columna, 12 h.
+const topeHorasDia = () => { const n = Number((S.leg || {}).tope_horas_dia); return n > 0 ? n : 12; };
+// Sin horas (p. ej. el operario que no ha fichado) no se bloquea: solo se avisa.
+const sinHorasParte = (d) => !d.incluidos.some((id) => (d.horas[id] || 0) > 0);
+function errorHorasParte(d) {
+  const con = d.incluidos.filter((id) => (d.horas[id] || 0) > 0);
+  if (!con.length) return '';
+  const tope = topeHorasDia();
+  const delDia = (S.partes || []).filter((p) => p.fecha === d.fecha && p.estado !== 'anulado');
+  const pasados = con.filter((id) => d.horas[id] + delDia.reduce((t, p) => t + (Number((p.horas || {})[id]) || 0), 0) > tope);
+  if (pasados.length) return 'Más de ' + fmtH(tope) + ' h en el día: ' + pasados.map((id) => esExterno(id) ? etiquetaExterno(id) : userById(id).nombre).join(', ') + '. Revisa las horas (cuentan también sus otros partes de ese día).';
+  return '';
+}
+// Partes ya guardados de una obra en un día (para avisar de un parte repetido).
+const partesMismoDia = (oid, fecha) => (S.partes || []).filter((p) => p.obraId === oid && p.fecha === fecha && p.estado !== 'anulado');
+// Sin imputaciones ese día, el encargado parte de la cuadrilla y las horas del
+// último parte de esa obra (lo normal es que repita la misma gente). Las revisa
+// antes de seguir; se le dice de qué día salen.
+function precargarDeUltimoParte(d) {
+  if (!puedeCrear() || Object.keys(d.horas).length) return;
+  const ult = (S.partes || []).filter((p) => p.obraId === d.obraId && p.estado !== 'anulado' && p.fecha && p.fecha < d.fecha)
+    .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0];
+  if (!ult) return;
+  const horas = {};
+  Object.keys(ult.horas || {}).forEach((id) => { if ((ult.horas[id] || 0) > 0 && (esExterno(id) || S.users.some((u) => u.id === id))) horas[id] = ult.horas[id]; });
+  if (!Object.keys(horas).length) return;
+  d.horas = horas; d.incluidos = Object.keys(horas);
+  d.extras = d.incluidos.filter(esExterno);
+  d.precargaDe = ult.fecha;
+}
 A.nuevoParte = (obraId, planId, seguro) => {
   // Sin obra por defecto: un parte que sale con una obra puesta "porque sí" se
   // firma sin mirar y acaba con las horas en el cliente equivocado.
@@ -3598,6 +3946,7 @@ A.nuevoParte = (obraId, planId, seguro) => {
     render(); return;
   }
   V.sheet = null;
+  cargarEmpresaLeg(); // el tope de horas por día puede haber cambiado
   const fecha = hoyISO(); // por defecto, siempre el día en curso
   const horas = horasDeObraEnFecha(oid, fecha);
   // El operario no tiene imputaciones a mano: sus horas salen de su fichaje de
@@ -3610,6 +3959,7 @@ A.nuevoParte = (obraId, planId, seguro) => {
     mats: [], nivel: 'Sin incidencias', inc: '', adjuntos: [],
     importe: '', obs: '', firmante: '', firma: null, email: o.email || '',
   };
+  precargarDeUltimoParte(V.draft);
   V.view = 'p1'; render();
 };
 // Cambiar la fecha del parte (p. ej. hacer hoy un parte de la semana pasada).
@@ -3622,9 +3972,20 @@ A.parteFecha = (v) => {
   const horas = horasDeObraEnFecha(V.draft.obraId, v);
   V.draft.horas = horas;
   V.draft.incluidos = Object.keys(horas);
+  V.draft.precargaDe = null;
+  precargarDeUltimoParte(V.draft);
   render();
 };
 A.pcampo = (k, val) => { V.draft[k] = val; };
+// «Cancelar» borraba el parte a medias sin preguntar. Si hay algo escrito, se
+// confirma antes; si está en blanco, se sale sin más.
+A.parteCancelar = () => {
+  const d = V.draft;
+  const algo = d && (String(d.desc || '').trim() || (d.mats || []).length || (d.adjuntos || []).length || d.firma || String(d.inc || '').trim() || String(d.obs || '').trim());
+  if (!algo) return A.ir('hoy');
+  V.sheet = { tipo: 'parteCancelar' }; render();
+};
+A.parteCancelarSi = () => { V.sheet = null; A.ir('hoy'); };
 A.togglePersona = (id) => {
   const inc = V.draft.incluidos; const i = inc.indexOf(id);
   if (i < 0) {
@@ -3702,6 +4063,30 @@ A.extAdd = (cat) => {
   d.extNombre = ''; d.extCat = ''; d.verExtra = true;
   render();
 };
+// Mano extra ya apuntada en otros partes (con nombre), la más reciente
+// primero: se añade de un toque con su misma categoría, en vez de reescribirla
+// cada vez con otra grafía.
+function externosUsados(d) {
+  const ya = externosDelParte(d);
+  const vistos = new Set(); const out = [];
+  [...(S.partes || [])].sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || ''))).forEach((p) => {
+    Object.keys(p.horas || {}).forEach((id) => {
+      if (!esExterno(id) || ya.includes(id) || vistos.has(id)) return;
+      const { nombre } = partesExterno(id);
+      if (!nombre || /^\d+$/.test(nombre)) return;
+      vistos.add(id); out.push(id);
+    });
+  });
+  return out.slice(0, 8);
+}
+A.extUsado = (id) => {
+  const d = V.draft; if (!d || !esExterno(id)) return;
+  const k = String(id).slice(4); const i = k.indexOf('|');
+  const c = i < 0 ? k : k.slice(0, i);
+  d.extNombre = i < 0 ? '' : k.slice(i + 1);
+  if (EXT_CATS[c]) return A.extAdd(c);
+  d.extCat = c; return A.extAdd('otra');
+};
 A.extQuitar = (id) => {
   const d = V.draft; if (!d) return;
   sincronizarRuedas();
@@ -3715,12 +4100,25 @@ A.quitarMat = (id) => { V.draft.mats = V.draft.mats.filter((m) => m.id !== id); 
 A.toggleCompra = (id) => { const m = V.draft.mats.find((x) => x.id === id); m.compra = !m.compra; render(); };
 A.nivel = (n) => { V.draft.nivel = n; render(); };
 A.quitarAdj = (id) => { V.draft.adjuntos = V.draft.adjuntos.filter((a) => a.id !== id); render(); };
-A.pedirArchivo = (soloFoto) => {
+// Los <input type="file"> tienen que estar en la página: en el iPhone, uno
+// suelto a veces no abre el selector o no avisa del archivo elegido.
+function abrirSelectorArchivo(inp) {
+  document.querySelectorAll('input[data-selector]').forEach((x) => x.remove());
+  inp.dataset.selector = '1';
+  inp.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;width:1px;height:1px';
+  document.body.appendChild(inp);
+  const alElegir = inp.onchange;
+  inp.onchange = (e) => { setTimeout(() => inp.remove(), 0); return alElegir && alElegir.call(inp, e); };
+  inp.click();
+}
+// soloFoto: abre la cámara. galeria: varias fotos del carrete de una vez.
+A.pedirArchivo = (soloFoto, galeria) => {
   const inp = document.createElement('input');
   inp.type = 'file'; inp.multiple = true;
   if (soloFoto) { inp.accept = 'image/*'; inp.capture = 'environment'; }
+  else if (galeria) inp.accept = 'image/*';
   inp.onchange = () => { [...inp.files].forEach(añadirArchivo); };
-  inp.click();
+  abrirSelectorArchivo(inp);
 };
 async function añadirArchivo(file) {
   try {
@@ -3757,11 +4155,21 @@ async function comprimir(file, max = 1100, calidad = 0.72) {
 }
 A.aPaso = (p) => {
   sincronizarRuedas();
-  if (p === 'p2' && !V.draft.desc.trim()) { avisar('Describe los trabajos realizados.'); return; }
-  if (p === 'p3' && !V.draft.firma && !V.draft.clienteAusente) { avisar('Falta la firma del cliente, o marca «Cliente no presente».'); return; }
+  const desdeP1 = V.view === 'p1' && (p === 'p2' || p === 'p3');
+  if (desdeP1 && !V.draft.desc.trim()) { avisar('Describe los trabajos realizados.'); return; }
+  if (desdeP1) { const eh = errorHorasParte(V.draft) || errorRepartoParte(V.draft); if (eh) { avisar(eh); return; } if (sinHorasParte(V.draft)) toast('Aviso: el parte no lleva horas. Se puede guardar igual.'); }
+  if (p === 'p3' && V.draft.pedirFirma && !V.draft.firma && !V.draft.clienteAusente) { avisar('Falta la firma del cliente, o marca «Cliente no presente».'); return; }
   V.view = p; render();
 };
 A.borrarFirma = () => { V.draft.firma = null; render(); };
+// La firma del cliente es opcional (29-11-2026): solo con la casilla marcada
+// aparece el paso de firma. Al desmarcarla se descarta lo firmado.
+A.togglePedirFirma = () => {
+  const d = V.draft; if (!d) return;
+  d.pedirFirma = !d.pedirFirma;
+  if (!d.pedirFirma) { d.firma = null; d.firmante = ''; d.clienteAusente = false; }
+  render();
+};
 // Sin firma: no se guarda ni trazo ni nombre de firmante. Un parte guardado sin
 // firma significa "cliente no presente": antes era imposible guardarlo sin
 // firmar, así que no hace falta otra columna en la base de datos.
@@ -3778,6 +4186,7 @@ A.guardarEnviar = async (enviar) => {
   const d = V.draft; if (!d) return;
   // Dos toques seguidos creaban dos partes iguales.
   if (V.parteBusy) return;
+  const eh = errorHorasParte(d) || errorRepartoParte(d); if (eh) { avisar(eh); return; }
   if (!navigator.onLine) { avisar('Sin conexión — el parte no se ha guardado'); return; }
   V.parteBusy = true; render();
   const empId = empIdDeUser(V.user.id);
@@ -3790,10 +4199,10 @@ A.guardarEnviar = async (enviar) => {
     nivel_incidencia: d.nivel,
     incidencia: d.nivel !== 'Sin incidencias' ? (d.inc || null) : null,
     observaciones: d.obs || null,
-    firmante: d.clienteAusente ? null : (d.firmante || null),
-    firma: d.clienteAusente ? null : (d.firma || null),
+    firmante: !d.pedirFirma || d.clienteAusente ? null : (d.firmante || null),
+    firma: !d.pedirFirma || d.clienteAusente ? null : (d.firma || null),
     email_cliente: d.email || null,
-    estado: 'firmado',
+    estado: d.pedirFirma ? 'firmado' : 'guardado',
     actualizado_en: ahora,
     // La ayuda externa (etapa 54): {peon: 8, oficial: 4}, solo los que tienen horas.
     horas_externas: Object.fromEntries(d.incluidos
@@ -3824,6 +4233,21 @@ A.guardarEnviar = async (enviar) => {
       try { await Bensol.db.guardarAvanceParte(nuevo.id, avance); await sincronizarFases(); }
       catch (eA) { avisar('El parte se guardó, pero el avance de las fases no: ' + msgError(eA)); }
     }
+    // Zona, observaciones y reparto por partidas (etapa 111): aparte, para que
+    // si fallan no se pierda el parte.
+    const extra = {};
+    if (String(d.zona || '').trim()) extra.zona_ejecucion = String(d.zona).trim().slice(0, 80);
+    if (String(d.obsTrabajo || '').trim()) extra.observaciones_trabajo = String(d.obsTrabajo).trim();
+    if (Object.keys(extra).length) {
+      try { await Bensol.db.actualizarParte(nuevo.id, extra); }
+      catch (eZ) { avisar('El parte se guardó, pero la zona y las observaciones no: ' + msgError(eZ)); }
+    }
+    const reparto = repartoFilasDe(d);
+    if (reparto.length) {
+      try { await Bensol.db.guardarRepartoParte(nuevo.id, reparto); }
+      catch (eR) { avisar('El parte se guardó, pero la partida del presupuesto no: ' + msgError(eR)); }
+      delete V.ppto[d.obraId];
+    }
     // Las fotos van a Supabase Storage. Si alguna falla no se tira el parte
     // entero a la basura: se guarda igual y se dice cuántas no subieron, que
     // es mejor que perder el trabajo escrito por una foto.
@@ -3839,7 +4263,7 @@ A.guardarEnviar = async (enviar) => {
       // parte ya guardado todavía no se pueden añadir fotos.
       const sinAlmacen = /bucket not found|does not exist|PGRST205|schema cache/i.test(motivo);
       avisar(sinAlmacen
-        ? 'El parte se guardó, pero las fotos no tienen dónde guardarse: falta ejecutar sql/etapa12_adjuntos.sql en Supabase.'
+        ? 'El parte se guardó, pero las fotos no tienen dónde guardarse: falta una actualización del servidor (avisa a Administración).'
         : 'El parte se guardó, pero no subió ' + fallos.length + (fallos.length === 1 ? ' foto' : ' fotos') + (motivo ? ': ' + motivo : '.'));
     }
     const p = S.partes.find((x) => x.id === nuevo.id);
@@ -3868,7 +4292,7 @@ A.guardarEnviar = async (enviar) => {
     } catch (e) {
       if (e && e.noDesplegada) {
         V.okEnvio = null; render();
-        avisar('El envío directo no está activo. Te abro compartir para mandarlo tú.');
+        avisar((navigator.onLine ? 'No se pudo usar el envío directo.' : 'Sin conexión.') + ' Te abro compartir para mandarlo tú.');
         return A.compartirParte(p.id);
       }
       V.okEnvio = { ok: false, err: (e && e.message) || 'No se pudo enviar.' };
@@ -3907,7 +4331,7 @@ function enviarEmail(p) {
   // app de correo del móvil y NO puede llevar archivos. Decir "se adjunta el
   // PDF" hacía que el cliente recibiera un correo prometiendo algo que no iba.
   // Cuando la app genere el PDF y lo envíe desde el servidor, irá de verdad.
-  lineas.push('', p.firma ? 'Firmado por ' + (p.firmante || 'el cliente') + ' el ' + fechaLarga(p.fecha) + '.' : 'Cliente no presente: parte emitido sin firma del cliente.', '', 'Si necesita el PDF, respóndanos a este correo y se lo hacemos llegar.');
+  lineas.push('', p.firma ? 'Firmado por ' + (p.firmante || 'el cliente') + ' el ' + fechaLarga(p.fecha) + '.' : p.estado === 'firmado' ? 'Cliente no presente: parte emitido sin firma del cliente.' : 'Parte emitido sin firma del cliente.', '', 'Si necesita el PDF, respóndanos a este correo y se lo hacemos llegar.');
   const dest = [p.email, S.emailCopia].filter(Boolean).join(',');
   const url = 'mailto:' + encodeURIComponent(dest) + '?subject=' + encodeURIComponent('Parte de trabajo ' + p.ref + ' — ' + nombreObra(o)) + '&body=' + encodeURIComponent(lineas.join('\n'));
   location.href = url;
@@ -4157,7 +4581,7 @@ A.confirmarEnvioParte = async () => {
     s.busy = false;
     if (e && e.noDesplegada) {
       V.sheet = null; render();
-      avisar('El envío directo aún no está activo. Te abro compartir para mandarlo tú.');
+      avisar((navigator.onLine ? 'No se pudo usar el envío directo.' : 'Sin conexión.') + ' Te abro compartir para mandarlo tú.');
       return A.compartirParte(p.id);
     }
     s.err = (e && e.message) || 'No se pudo enviar.';
@@ -4515,7 +4939,7 @@ A.abrirImportar = () => {
       V.view = 'importar'; render();
     } catch (e) { avisar('No se pudo leer ese archivo.'); }
   };
-  inp.click();
+  abrirSelectorArchivo(inp);
 };
 A.volverDeImportar = () => { V.imp = null; V.view = 'ajustes'; render(); };
 A.impVerMal = () => { if (V.imp) { V.imp.verMal = !V.imp.verMal; render(); } };
@@ -4539,7 +4963,7 @@ A.importarConfirmar = async () => {
     im.busy = false;
     const msg = e && e.message ? e.message : 'error';
     if (msg === 'FALTA_ETAPA9') {
-      im.error = 'Falta ejecutar sql/etapa9_importar_historico.sql en Supabase: sin esa migración el servidor pisaría todas las horas con la fecha de hoy. No se ha guardado nada.';
+      im.error = 'Falta una actualización del servidor (avisa a Administración): sin ella el servidor pisaría todas las horas con la fecha de hoy. No se ha guardado nada.';
     } else if (/fichajes_empleado_entrada_uk|duplicate key/i.test(msg)) {
       im.error = 'Hay filas que ya estaban cargadas. Vuelve a exportar el CSV solo con lo que falte, o recarga la app para que se vea lo que ya hay.';
     } else {
@@ -4577,7 +5001,7 @@ A.abrirBasesPrecios = async () => {
   try {
     V.bp.grupos = await Bensol.db.listarGruposPartidas();
     V.bp.bases = await Bensol.db.listarBasesPrecios();
-  } catch (e) { V.bp.error = /relation|does not exist|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa106 en Supabase.' : msgError(e); }
+  } catch (e) { V.bp.error = /relation|does not exist|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : msgError(e); }
   render();
 };
 
@@ -4603,7 +5027,7 @@ A.partidasArbolCargar = async (baseId) => {
   if (!baseId || bp.arboles[baseId] !== undefined || bp.arbolCarga[baseId]) return;
   bp.arbolCarga[baseId] = true;
   try { bp.arboles[baseId] = { filas: await Bensol.db.partidasArbol(baseId) }; }
-  catch (e) { bp.arboles[baseId] = { error: /function|does not exist|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa109 en Supabase.' : msgError(e) }; }
+  catch (e) { bp.arboles[baseId] = { error: /function|does not exist|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : msgError(e) }; }
   bp.arbolCarga[baseId] = false; render();
 };
 /** Calcula qué se muestra en cada paso a partir del estado y del árbol (función pura). */
@@ -4675,7 +5099,7 @@ A.partidasPresuAbrir = async () => {
     V.bp.error = null;
     if (!V.bp.grupos) V.bp.grupos = await Bensol.db.listarGruposPartidas();
     if (!V.bp.bases) V.bp.bases = await Bensol.db.listarBasesPrecios();
-  } catch (e) { V.bp.error = /relation|does not exist|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa106 en Supabase.' : msgError(e); }
+  } catch (e) { V.bp.error = /relation|does not exist|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : msgError(e); }
   render();
 };
 A.partidaIncluir = (id, orden) => {
@@ -4750,12 +5174,15 @@ A.presuAjustePrecio = (k, v) => {
   p.guardado = null; p.enTL = false; p.errTL = null;
 };
 function partidasPintar(est) { const box = document.getElementById(est.id + '-res'); if (box) box.innerHTML = partidasResultadosHTML(est); }
+// Como Number(), pero entiende el formato español: «1.234,5» es 1234,5 (antes
+// pasaba a 0 sin avisar). Vacío = 0; texto que no es número = NaN.
+const numES = (v) => { const n = numeroVisita(v); return n != null ? n : (String(v == null ? '' : v).trim() === '' ? 0 : NaN); };
 /* Cálculo vivo de la partida abierta en modo presupuesto: precio unitario (con las exclusiones de material) e importe. */
 function partidaCalcDe(est) {
   const d = est.det || {};
   if (!d.c || !d.l) return null;
   const calc = pcalc.recalcularPrecioPartida(d.l, est.excl || [], d.c.precio);
-  const cant = Number(String(est.cant == null ? '' : est.cant).replace(',', '.'));
+  const cant = numES(est.cant);
   return { calc, cant: Number.isFinite(cant) ? cant : 0, importe: Math.round(calc.precio * (Number.isFinite(cant) ? cant : 0) * 100) / 100 };
 }
 function partidaCalcHTML(est) {
@@ -4797,7 +5224,7 @@ function partidasDetalleHTML(est) {
   </div>`;
 }
 function partidasResultadosHTML(est) {
-  if (est.error) return `<div class="sub" style="padding:8px 0">${/function|does not exist|schema cache/i.test(est.error) ? 'Falta ejecutar sql/etapa106 en Supabase.' : 'No se pudo buscar: ' + esc(est.error)}</div>`;
+  if (est.error) return `<div class="sub" style="padding:8px 0">${/function|does not exist|schema cache/i.test(est.error) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo buscar: ' + esc(est.error)}</div>`;
   if (est.res == null) { const k = partidasCtx(est); return est.cargando ? '<div class="sub" style="padding:8px 0">Buscando…</div>' : `<div class="sub" style="padding:8px 0">Elige una familia o escribe para buscar en ${esc(k.sub ? k.sub.nombre : k.cap ? k.cap.nombre : 'el capítulo')}.</div>`; }
   if (!est.res.length) return est.cargando ? '<div class="sub" style="padding:8px 0">Buscando…</div>' : '<div class="sub" style="padding:8px 0">Sin resultados.</div>';
   return (est.cargando ? '<div class="tiny" style="padding:4px 0">Buscando…</div>' : '') + est.res.map((r, i) => {
@@ -5008,12 +5435,12 @@ function render() {
   else if (v === 'importar' && esAdmin()) html = vImportar();
   else if (v === 'ajustes') html = vAjustes();
   else if (v === 'presupuestos' && verMotor()) html = vPresupuestos();
-  else if (v === 'legalizaciones' && esComercial()) html = vLegalizaciones();
+  else if (v === 'legalizaciones' && HEREDADO && esComercial()) html = vLegalizaciones();
   else if (v === 'costesPersonal' && veCostes()) html = vCostesPersonal();
   else if (v === 'fasesPlantillas' && esAdmin()) html = vFasesPlantillas();
   else if (v === 'basesPrecios' && puedeBuscarPartidas()) html = vBasesPrecios();
   else if (v === 'planificacion' && planifica()) html = vPlanificacion();
-  else if (v === 'legalizacion' && esComercial()) html = vLegalizacion();
+  else if (v === 'legalizacion' && HEREDADO && esComercial()) html = vLegalizacion();
   else if (v === 'presuNuevo' && verMotor()) html = vPresuNuevo();
   else if (v === 'presupuestoVer' && verMotor()) html = vPresupuestoVer();
   else if (v === 'p1') html = vP1();
@@ -5030,7 +5457,7 @@ function render() {
   else if (v === 'citaNueva' && puedeCitar()) html = vCitaNueva();
   else if (v === 'citaVer' && verAgenda()) html = vCitaVer();
   if (V.user && ['hoy', 'obras', 'obra', 'partes', 'horas', 'imputar', 'empleados', 'ajustes', 'presupuestos', 'presupuestoVer', 'visitas', 'visita', 'agenda', 'clientes', 'clienteVer', 'revisarImp', 'errores', 'legalizaciones', 'legalizacion', 'costesPersonal', 'planificacion', 'fasesPlantillas', 'basesPrecios'].includes(v)) html += nav(v);
-  if (!navigator.onLine && V.user) html = '<div class="offline">Sin conexión — todo se guarda en el móvil</div>' + html;
+  if (!navigator.onLine && V.user) html = '<div class="offline">Sin conexión — no se puede guardar ni enviar hasta que vuelva la red</div>' + html;
   // Red de seguridad: si un sheet revienta al pintarse (p. ej. depende de
   // datos que cambiaron justo antes, como el usuario tras salir), que se
   // cierre solo en vez de dejar toda la pantalla congelada sin avisar.
@@ -5085,6 +5512,8 @@ function restaurarBorradorParte() {
   if (!b || !b.draft || !V.user || b.user !== V.user.id) return false;
   if (Date.now() - (b.t || 0) > 36 * 3600e3 || !obraById(b.draft.obraId)) { limpiarBorradorParte(); return false; }
   V.draft = b.draft; V.view = /^p[123]$/.test(b.view) ? b.view : 'p1';
+  // Borradores de antes de la firma opcional: si ya iban a firma, la siguen pidiendo.
+  if (V.draft.pedirFirma == null && (V.draft.firma || V.draft.clienteAusente || b.view === 'p2')) V.draft.pedirFirma = true;
   toast('Se recupera el parte que tenías a medias' + (b.sinFotos ? '. Las fotos no cabían: vuelve a adjuntarlas' : '') + '.');
   return true;
 }
@@ -5459,6 +5888,7 @@ function vObra() {
       <button class="pill grow" data-a="exportarHorasObraCSV" style="padding:12px;text-align:center">Exportar CSV</button>
     </div>` : ''}
     ${proyectoHTML(o)}
+    ${puedeCrear() || veCostes() ? pptoObraHTML(o) : ''}
     ${veCostes() ? economiaHTML(o) : ''}
     ${puedeObras() ? listaCompraObraHTML(o) : ''}
     ${puedeCrear() || veCostes() ? docsObraHTML(o) : ''}
@@ -5493,7 +5923,7 @@ A.obraComentariosGuardar = async (id) => {
     toast('Comentarios guardados.');
   } catch (e) {
     const msg = (e && e.message) || 'error';
-    avisar(/comentarios|schema cache/i.test(msg) ? 'Falta ejecutar sql/etapa82 en Supabase.' : 'No se pudo guardar: ' + msg);
+    avisar(/comentarios|schema cache/i.test(msg) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msg);
   }
   V.obraComentarioBusy = null; render();
 };
@@ -5530,7 +5960,7 @@ A.horasObraGuardar = async () => {
   } catch (e) {
     s.busy = false; render();
     const msg = (e && e.message) || 'error';
-    avisar(/row-level security|policy|permission/i.test(msg) ? 'Sin permiso para apuntar horas con esta cuenta. Si eres de presupuestos, falta ejecutar sql/etapa82 en Supabase (y solo puedes apuntarte las tuyas).' : 'No se pudo apuntar: ' + msg);
+    avisar(/row-level security|policy|permission/i.test(msg) ? 'Sin permiso para apuntar horas con esta cuenta. Si eres de presupuestos, falta una actualización del servidor (avisa a Administración) (y solo puedes apuntarte las tuyas).' : 'No se pudo apuntar: ' + msg);
   }
 };
 
@@ -5573,7 +6003,7 @@ A.nuevoDocObra = () => {
       render();
     } catch (e) { avisar('No se pudo leer ese archivo.'); }
   };
-  inp.click();
+  abrirSelectorArchivo(inp);
 };
 
 A.docTipo = (t) => { if (V.sheet && V.sheet.tipo === 'docObra') { V.sheet.tipoDoc = t; render(); } };
@@ -5601,8 +6031,8 @@ A.guardarDocObra = async () => {
   } catch (e) {
     s.busy = false;
     const msg = (e && e.message) || 'error';
-    s.err = faltaTablaDocs(msg) ? 'Falta preparar Supabase: ejecuta sql/etapa21_obra_documentos.sql.'
-      : /row-level security|policy|permission|403/i.test(msg) ? 'Sin permiso para guardar albaranes con esta cuenta. Si eres de presupuestos, falta ejecutar sql/etapa82 en Supabase.'
+    s.err = faltaTablaDocs(msg) ? 'Falta una actualización del servidor (avisa a Administración).'
+      : /row-level security|policy|permission|403/i.test(msg) ? 'Sin permiso para guardar albaranes con esta cuenta. Si eres de presupuestos, falta una actualización del servidor (avisa a Administración).'
       : 'No se pudo guardar: ' + msg;
     render();
   }
@@ -5657,7 +6087,7 @@ function docsObraHTML(o) {
     </div>
     ${falta ? `<div class="card" style="background:var(--rojo-cl);margin-bottom:10px">
       <div style="font:600 14px var(--sans);color:var(--rojo)">Falta preparar Supabase</div>
-      <div class="sub" style="font-size:13px;margin-top:6px;color:var(--rojo)">Ejecuta sql/etapa21_obra_documentos.sql en el SQL Editor.</div>
+      <div class="sub" style="font-size:13px;margin-top:6px;color:var(--rojo)">Falta una actualización del servidor (avisa a Administración).</div>
     </div>` : ''}
     ${err && !falta ? `<div class="tiny" style="margin-bottom:10px;color:var(--rojo)">No se pudieron cargar: ${esc(err)}</div>` : ''}
     ${!docs && !err ? '<div class="tiny" style="margin-bottom:10px">Cargando…</div>' : ''}
@@ -5723,16 +6153,18 @@ function vAlta() {
 /* --- partes --- */
 function cardParte(p) {
   const o = obraById(p.obraId) || { titulo: '—', cliente: '' };
-  const bg0 = { enviado: ['rgba(20,23,15,.07)', 'var(--t2)', 'Enviado'], firmado: ['#e3efe5', 'var(--verde-o)', 'Firmado'], anulado: ['var(--rojo-cl)', 'var(--rojo)', 'Anulado'] }[p.estado];
+  const bg0 = { enviado: ['rgba(20,23,15,.07)', 'var(--t2)', 'Enviado'], firmado: ['#e3efe5', 'var(--verde-o)', 'Firmado'], guardado: ['rgba(20,23,15,.07)', 'var(--t2)', 'Guardado'], anulado: ['var(--rojo-cl)', 'var(--rojo)', 'Anulado'] }[p.estado]
+    || ['rgba(20,23,15,.07)', 'var(--t2)', esc(String(p.estado || '—'))];   // un estado nuevo no rompe la lista
   const bg = bg0 && p.estado === 'firmado' && !p.firma ? [bg0[0], bg0[1], 'Sin firma'] : bg0;
   const inc = p.nivel !== 'Sin incidencias';
   return `<div class="card" style="margin-bottom:10px;${p.estado === 'anulado' ? 'opacity:.62' : ''}">
     <div class="row" style="align-items:baseline;justify-content:space-between;gap:10px">
-      <div class="tiny" style="letter-spacing:.08em">${esc(p.ref)} · ${fechaCorta(p.creado)}</div>
+      <div class="tiny" style="letter-spacing:.08em">${esc(p.ref)} · ${fechaCorta(p.fecha ? p.fecha + 'T12:00' : p.creado)}</div>
       <span class="badge" style="background:${bg[0]};color:${bg[1]}">${bg[2]}</span>
     </div>
     <div class="h2" style="margin-top:9px">${esc(nombreObra(o))}</div>
     <div class="sub" style="margin-top:4px">${esc(p.desc.slice(0, 90))}${p.desc.length > 90 ? '…' : ''}</div>
+    ${p.zona || p.obsTrabajo ? `<div class="tiny" style="margin-top:6px">${p.zona ? 'Zona: ' + esc(p.zona) : ''}${p.zona && p.obsTrabajo ? ' · ' : ''}${p.obsTrabajo ? 'Obs.: ' + esc(p.obsTrabajo.slice(0, 80)) + (p.obsTrabajo.length > 80 ? '…' : '') : ''}</div>` : ''}
     ${inc ? `<div class="row" style="gap:7px;margin-top:9px"><span class="dot" style="width:7px;height:7px;background:var(--rojo)"></span><span style="font:500 12px/1.35 var(--sans);color:var(--rojo)">${esc(p.nivel)}${p.inc ? ' · ' + esc(p.inc.slice(0, 46)) : ''}</span></div>` : ''}
     <div class="row" style="align-items:baseline;gap:12px;margin-top:12px;padding-top:11px;border-top:1px solid var(--l1)">
       <div class="tiny">${Object.keys(p.horas).length} op · ${fmtH(totalHoras(p))} h${p.adjuntos.length ? ' · ' + p.adjuntos.length + ' adj' : ''}</div>
@@ -6740,6 +7172,14 @@ function vAjustes() {
       <input class="inp" data-f="empresa" value="${esc(S.empresa)}" placeholder="Nombre de la empresa">
       <input class="inp" data-f="cif" value="${esc(S.cif)}" style="margin-top:8px" placeholder="CIF (sale en el PDF)">
       <input class="inp" data-f="emailCopia" value="${esc(S.emailCopia)}" style="margin-top:8px" type="email" inputmode="email" autocapitalize="off" placeholder="Email de copia (gestoría)">
+    </div>
+    <div class="card" style="margin-bottom:12px">
+      <div style="font:600 15px var(--sans)">Tope de horas por persona y día</div>
+      <div class="sub" style="font-size:12px;margin-top:4px">Un parte no se guarda si alguien pasa de estas horas en el día, sumando sus otros partes. Por defecto, 12 h.</div>
+      <div class="row g8" style="margin-top:10px;align-items:center">
+        <input class="inp grow" data-f="topeHoras" type="number" inputmode="decimal" min="1" max="24" step="0.5" value="${esc(V.topeHorasTxt != null ? V.topeHorasTxt : topeHorasDia())}" style="padding:11px 12px">
+        <div class="btn" data-a="guardarTopeHoras" style="width:auto;padding:11px 16px">Guardar</div>
+      </div>
     </div>` : ''}
 
     ${opts.length ? `<div class="card" style="padding:0;overflow:hidden;margin-bottom:12px">
@@ -6764,12 +7204,12 @@ function vAjustes() {
       <div class="sub" style="font-size:12px;margin-top:4px">Lo que cuesta la hora de cada persona. Con ello cada obra enseña su coste real y su margen.</div></div>
       <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
     </div>` : ''}
-    ${esComercial() ? `<div class="card row" data-a="abrirLegalizaciones" style="margin-top:14px;cursor:pointer">
+    ${HEREDADO && esComercial() ? `<div class="card row" data-a="abrirLegalizaciones" style="margin-top:14px;cursor:pointer">
       <div class="grow"><div style="font:600 15px var(--sans)">Legalizaciones fotovoltaicas</div>
       <div class="sub" style="font-size:12px;margin-top:4px">Modelo 034 y certificado de verificación por obra. A Drive y al correo de quien legaliza.</div></div>
       <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
     </div>` : ''}
-    ${esAdmin() ? `<div class="card" style="margin-top:14px">
+    ${HEREDADO && esAdmin() ? `<div class="card" style="margin-top:14px">
       <div class="lbl">Legalizaciones · datos fijos</div>
       <div class="sub" style="font-size:12px;margin-top:4px">Salen en cada certificado. El correo es a donde llegan los PDF.</div>
       ${[['email_legalizaciones', 'Correo de legalizaciones', 'email'], ['instalador_razon_social', 'Razón social de la empresa instaladora', 'text'], ['instalador_numero', 'Nº de instalador autorizado', 'text'], ['instalador_nombre', 'Nombre del instalador', 'text'], ['instalador_nif', 'DNI / NIF del instalador', 'text'], ['instalador_direccion', 'Dirección', 'text'], ['instalador_cp_localidad', 'CP y localidad', 'text'], ['instalador_telefono', 'Teléfono', 'text'], ['aparato_verificador', 'Aparato verificador (marca, modelo y nº de serie)', 'text']]
@@ -6915,11 +7355,11 @@ function vP1() {
   const frec = ['Tubo multicapa 26', 'Aislamiento 19 mm', 'Luminaria LED 36 W', 'Cable 6 mm²', 'Bridas y soportes'].filter((n) => !d.mats.some((m) => m.nombre === n)).slice(0, 4);
   return `<div class="hdr-dark" style="padding-bottom:16px">
     <div class="row g12">
-      <div data-a="ir" data-v="hoy" class="volver">Cancelar</div>
+      <div data-a="parteCancelar" class="volver">Cancelar</div>
       <div class="grow" style="text-align:center;font:600 15px var(--sans)">Parte de trabajo</div>
-      <div class="tiny" style="color:rgba(255,255,255,.45)">1/3</div>
+      <div class="tiny" style="color:rgba(255,255,255,.45)">1/${d.pedirFirma ? 3 : 2}</div>
     </div>
-    <div class="pasos"><i class="on"></i><i></i><i></i></div>
+    <div class="pasos"><i class="on"></i>${d.pedirFirma ? '<i></i>' : ''}<i></i></div>
     <div style="font:600 21px/1.15 var(--cond);margin-top:16px">${esc(nombreObra(o))}</div>
     <div class="tiny" style="color:rgba(255,255,255,.5);margin-top:5px">${esc(o.dir || '')} · ${fechaLarga(d.fecha)}</div>
   </div>
@@ -6929,8 +7369,11 @@ function vP1() {
       <input class="inp" data-f="parteFecha" type="date" value="${d.fecha}" max="${hoyISO()}" style="flex:1;padding:11px 12px">
     </div>
     <div class="tiny" style="margin-bottom:18px">${d.fecha === hoyISO() ? 'Hoy. Cámbiala si el parte es de otro día.' : 'Parte de un día anterior. Las horas salen de las imputaciones de ese día.'}</div>
+    ${(() => { const rep = partesMismoDia(d.obraId, d.fecha); return rep.length ? `<div class="card" style="margin:-8px 0 18px;padding:11px 13px;background:#f6eddb;color:var(--ambar-o);font:500 13px/1.35 var(--sans)">Ya hay ${rep.length === 1 ? 'un parte' : rep.length + ' partes'} de esta obra para este día (${rep.map((p) => esc(p.ref)).join(', ')}). Sigue solo si es otro distinto.</div>` : ''; })()}
     <div class="lbl" style="margin-bottom:8px">Trabajos realizados</div>
     <textarea class="inp" data-f="desc" rows="4" placeholder="Qué se ha hecho hoy en la obra...">${esc(d.desc)}</textarea>
+    ${repartoParteHTML(d)}
+    ${zonaParteHTML(d)}
     ${avanceParteHTML(d)}
 
     <div class="row" style="justify-content:space-between;margin:22px 0 8px;align-items:baseline">
@@ -6940,6 +7383,7 @@ function vP1() {
         <div class="tiny">pasos de 15 min</div>
       </div>
     </div>
+    ${d.precargaDe ? `<div class="tiny" style="margin:-2px 0 8px;color:var(--ambar-o)">Cuadrilla y horas copiadas del último parte de esta obra (${fechaCorta(d.precargaDe + 'T12:00')}). Revísalas.</div>` : ''}
     <div class="card" style="padding:0;overflow:hidden">
       ${(puedeCrear() ? equipo() : equipo().filter((uu) => uu.id === V.user.id)).map((uu, i) => { const id = uu.id; const on = d.incluidos.includes(id); return `<div style="padding:12px 13px;${i ? 'border-top:1px solid var(--l1)' : ''}">
         <div class="row" data-a="togglePersona" data-id="${id}" style="gap:10px;cursor:pointer;padding:4px 0">
@@ -6968,6 +7412,7 @@ function vP1() {
         </div>
         ${on ? relojHTML('parte', id, (d.horas[id] || 0) * 60, RELOJ_MAX_DEFECTO, true, 15) : ''}
       </div>`; }).join('') + `<div style="padding:12px 13px;border-top:1px solid var(--l1)">
+        ${(() => { const us = externosUsados(d); return us.length ? `<div class="tiny" style="margin-bottom:6px">Ya usados en otros partes</div><div class="row g8" style="margin-bottom:10px;flex-wrap:wrap">${us.map((id) => `<div class="badge" data-a="extUsado" data-id="${esc(id)}" style="cursor:pointer;padding:8px 12px">+ ${esc(etiquetaExterno(id))}</div>`).join('')}</div>` : ''; })()}
         <input class="inp" data-f="extNombre" value="${esc(d.extNombre || '')}" placeholder="Nombre (opcional)" autocapitalize="words" style="padding:10px 12px;font-size:14px">
         <div class="row g8" style="margin-top:8px;flex-wrap:wrap">
           <div class="badge" data-a="extAdd" data-id="peon" style="cursor:pointer;padding:8px 12px">+ Peón</div>
@@ -7004,6 +7449,9 @@ function vP1() {
     <div class="wrap">${niveles.map((n) => `<div class="chip ${d.nivel === n ? (n === 'Sin incidencias' ? 'ok' : 'alerta') : ''}" data-a="nivel" data-n="${esc(n)}">${n}</div>`).join('')}</div>
     ${d.nivel !== 'Sin incidencias' ? `<textarea class="inp" data-f="inc" rows="3" style="margin-top:10px" placeholder="Qué ha pasado, a quién afecta y qué hace falta para resolverlo...">${esc(d.inc)}</textarea>` : ''}
 
+    <div class="lbl" style="margin:22px 0 8px">Observaciones <span class="tiny">(opcional)</span></div>
+    <textarea class="inp" data-f="obsTrabajo" rows="3" placeholder="Notas para la oficina: lo que queda pendiente, avisos… (no salen en el PDF del cliente)">${esc(d.obsTrabajo || '')}</textarea>
+
     <div class="row" style="justify-content:space-between;margin:22px 0 8px">
       <div class="lbl">Adjuntos</div><div class="tiny">tickets, albaranes, fotos</div>
     </div>
@@ -7016,12 +7464,18 @@ function vP1() {
     </div>
     <div class="row g8" style="margin-top:9px">
       <div class="dash" data-a="pedirArchivo">Adjuntar archivo</div>
+      <div class="dash" data-a="pedirArchivo" data-galeria="1">Fotos de la galería</div>
       <div class="dash" data-a="pedirArchivo" data-foto="1">Hacer foto</div>
     </div>
 
+    <div class="card row" data-a="togglePedirFirma" style="margin-top:22px;cursor:pointer">
+      <div class="grow"><div style="font:500 15px var(--sans)">Pedir firma al cliente</div>
+      <div class="sub" style="font-size:12px;margin-top:4px">Solo si hace falta que el cliente lo firme en el móvil. Sin marcar, el parte se guarda sin firma.</div></div>
+      <div class="sw" style="background:${d.pedirFirma ? 'var(--verde)' : 'rgba(20,23,15,.16)'};justify-content:${d.pedirFirma ? 'flex-end' : 'flex-start'}"><i></i></div>
+    </div>
   </div>
   <div style="flex:none;padding:14px 20px calc(14px + var(--safe-b));background:rgba(247,246,243,.96);border-top:1px solid var(--l1)">
-    <button class="btn" data-a="aPaso" data-p="p2">Continuar a la firma</button>
+    <button class="btn" data-a="aPaso" data-p="${d.pedirFirma ? 'p2' : 'p3'}">${d.pedirFirma ? 'Continuar a la firma' : 'Revisar y guardar'}</button>
   </div>`;
 }
 
@@ -7133,10 +7587,10 @@ function docParteHTML(d, previa) {
         <div style="font:400 13px/1.45 var(--sans);color:rgba(20,23,15,.78);margin-top:6px">${esc(d.inc || '—')}</div></div>` : ''}
       ${d.adjuntos.length ? `<div class="lbl" style="margin:14px 0 7px">Adjuntos · ${d.adjuntos.length}</div>
         <div class="wrap">${d.adjuntos.map((a) => a.img ? `<img src="${a.data}" style="width:64px;height:64px;object-fit:cover;border-radius:6px">` : `<div class="tiny" style="padding:8px 10px;background:#efede6;border-radius:6px">${esc(a.nombre)}</div>`).join('')}</div>` : ''}
-      <div class="hr"></div>
+      ${d.pedirFirma ? `<div class="hr"></div>
       <div class="lbl">Conforme el cliente</div>
       ${previa && !d.firma && !d.clienteAusente ? '<div style="margin-top:8px;height:64px;border:1.5px dashed rgba(20,23,15,.3);border-radius:8px;display:flex;align-items:center;justify-content:center;font:600 13px var(--sans);color:var(--t2);letter-spacing:.04em">FIRMA PENDIENTE</div>' : d.clienteAusente ? '<div class="sub" style="font-size:13px;margin-top:4px">Cliente no presente en la finalización de los trabajos. Parte emitido sin firma del cliente.</div>' : (d.firma ? `<img src="${d.firma}" style="width:100%;max-height:90px;object-fit:contain;margin-top:4px">` : '')}
-      <div class="tiny" style="margin-top:2px">${d.clienteAusente ? 'Sin firma' : esc(d.firmante || 'Firmado por el cliente')} · ${new Date().toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
+      <div class="tiny" style="margin-top:2px">${d.clienteAusente ? 'Sin firma' : esc(d.firmante || 'Firmado por el cliente')} · ${new Date().toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
     </div>`;
 }
 /* --- paso 3: vista previa --- */
@@ -7144,21 +7598,21 @@ function vP3() {
   const d = V.draft;
   return `<div class="hdr-dark" style="padding-bottom:16px">
     <div class="row g12">
-      <div data-a="aPaso" data-p="p2" class="volver">‹ Atrás</div>
+      <div data-a="aPaso" data-p="${d.pedirFirma ? 'p2' : 'p1'}" class="volver">‹ Atrás</div>
       <div class="grow" style="text-align:center;font:600 15px var(--sans)">Enviar informe</div>
-      <div class="tiny" style="color:rgba(255,255,255,.45)">3/3</div>
+      <div class="tiny" style="color:rgba(255,255,255,.45)">${d.pedirFirma ? '3/3' : '2/2'}</div>
     </div>
-    <div class="pasos"><i class="on"></i><i class="on"></i><i class="on"></i></div>
+    <div class="pasos"><i class="on"></i>${d.pedirFirma ? '<i class="on"></i>' : ''}<i class="on"></i></div>
   </div>
   <div class="scroll pad" style="padding-bottom:120px">
     ${docParteHTML(d, false)}
     <div class="lbl" style="margin:20px 0 8px">Enviar PDF a</div>
     <input class="inp" data-f="email" value="${esc(d.email)}" type="email" inputmode="email" autocapitalize="off" placeholder="cliente@correo.es">
-    <div class="sub" style="font-size:12px;margin-top:10px">Al pulsar «Firmar y enviar informe», el PDF firmado llega a este correo desde noreply@bensolic.es. Viene puesto el correo de la obra; si está vacío, escríbelo.</div>
+    <div class="sub" style="font-size:12px;margin-top:10px">${d.pedirFirma ? 'Al pulsar «Firmar y enviar informe», el PDF firmado llega' : 'Al pulsar «Guardar y enviar informe», el PDF llega'} a este correo desde noreply@bensolic.es. Viene puesto el correo de la obra; si está vacío, escríbelo.</div>
     <button class="btn btn-gris" data-a="guardarEnviar" data-enviar="" style="margin-top:14px;border-radius:99px" ${V.parteBusy ? 'disabled' : ''}>Guardar sin enviar</button>
   </div>
   <div style="flex:none;padding:14px 20px calc(14px + var(--safe-b));background:rgba(247,246,243,.96);border-top:1px solid var(--l1)">
-    <button class="btn btn-verde" data-a="guardarEnviar" data-enviar="1" ${V.parteBusy ? 'disabled' : ''}>${V.parteBusy ? 'Guardando…' : 'Firmar y enviar informe'}</button>
+    <button class="btn btn-verde" data-a="guardarEnviar" data-enviar="1" ${V.parteBusy ? 'disabled' : ''}>${V.parteBusy ? 'Guardando…' : d.pedirFirma ? 'Firmar y enviar informe' : 'Guardar y enviar informe'}</button>
   </div>`;
 }
 function vOk() {
@@ -7167,7 +7621,7 @@ function vOk() {
     <img src="logo-blanco.png?v=5" alt="" style="width:150px;max-width:52%;margin-bottom:26px">
     <div class="av" style="width:78px;height:78px;background:#fff;color:var(--verde-o);font-size:34px">✓</div>
     <div style="font:600 30px/1.1 var(--cond);color:#fff;margin-top:22px">Parte guardado</div>
-    <div style="font:400 15px/1.5 var(--sans);color:rgba(255,255,255,.85);margin-top:10px;max-width:260px">${esc(p.ref)} ${p.firma ? 'firmado por el cliente.' : 'guardado sin firma: cliente no presente.'}${
+    <div style="font:400 15px/1.5 var(--sans);color:rgba(255,255,255,.85);margin-top:10px;max-width:260px">${esc(p.ref)} ${p.firma ? 'firmado por el cliente.' : p.estado === 'firmado' ? 'guardado sin firma: cliente no presente.' : 'guardado.'}${
       V.okEnvio && V.okEnvio.enviando ? '<br>Enviando a ' + esc(V.okEnvio.a) + '…'
       : V.okEnvio && V.okEnvio.ok ? '<br><b>Enviado a ' + esc(V.okEnvio.a) + '.</b>'
       : V.okEnvio && V.okEnvio.ok === false ? '<br><b>No se pudo enviar:</b> ' + esc(V.okEnvio.err) + '<br>Pulsa «Enviar el parte» para reintentar.'
@@ -7549,7 +8003,7 @@ A.visitaFoto = (c, key) => {
       guardarBorradorVisita(); render();
     } catch (e) { avisar('No se pudo leer la foto.'); }
   };
-  inp.click();
+  abrirSelectorArchivo(inp);
 };
 
 // Guardar (borrador o cerrada)
@@ -8049,7 +8503,7 @@ function vVisitas() {
     const faltaSQL = /does not exist|PGRST205|schema cache|relation/i.test(V.visitasError);
     aviso = `<div class="card" style="background:var(--rojo-cl);margin-bottom:14px">
       <div style="font:600 14px var(--sans);color:var(--rojo)">${faltaSQL ? 'Falta preparar la base de datos' : 'No se pudieron cargar las visitas'}</div>
-      <div class="sub" style="font-size:13px;margin-top:6px;color:var(--rojo)">${faltaSQL ? 'Hay que ejecutar sql/etapa20_toma_datos.sql en Supabase.' : esc(V.visitasError)}</div>
+      <div class="sub" style="font-size:13px;margin-top:6px;color:var(--rojo)">${faltaSQL ? 'Falta una actualización del servidor (avisa a Administración).' : esc(V.visitasError)}</div>
     </div>`;
   }
 
@@ -8385,7 +8839,7 @@ function presuResultadosHTML() {
 /** La tarjeta del presupuesto dentro de la ficha de la visita. */
 function presupuestoHTML(v, fichas) {
   if (!esPresupuestos() && !esAdmin()) return '';
-  const cats = (fichas || []).map((f) => f.categoria).filter((c) => CATS_CON_MOTOR.includes(c));
+  const cats = (fichas || []).map((f) => f.categoria).filter((c) => CATS_CON_MOTOR.includes(c) && (HEREDADO || c !== 'solar'));
   if (!cats.length) return '';
   const p = V.presu;
   const d = p.datos;
@@ -9328,7 +9782,7 @@ A.presuQuitarExtra = (i) => {
 };
 A.presuCantidadExtra = (i, v) => {
   const l = V.presu.extra[Number(i)]; if (!l) return;
-  l.cantidad = Math.max(0, Number(String(v).replace(',', '.')) || 0);
+  l.cantidad = Math.max(0, numES(v) || 0);
 };
 
 /* =============================================================================
@@ -9526,11 +9980,11 @@ A.cliDocNuevo = (id, tipo) => {
       anotar(id, 'nota', cliDocTipoNombre(tipo || 'factura') + ' subida: ' + base);
       await A.cargarDocsCliente(id);
     } catch (e) {
-      avisar(/bucket not found|does not exist|schema cache|PGRST205/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa90 en Supabase.' : /row-level security|policy/i.test(msgError(e)) ? 'Sin permiso para subir documentos con esta cuenta.' : 'No se pudo subir: ' + msgError(e));
+      avisar(/bucket not found|does not exist|schema cache|PGRST205/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : /row-level security|policy/i.test(msgError(e)) ? 'Sin permiso para subir documentos con esta cuenta.' : 'No se pudo subir: ' + msgError(e));
     }
     V.cliDocBusy = null; render();
   };
-  inp.click();
+  abrirSelectorArchivo(inp);
 };
 A.cliDocBorrar = async (id) => {
   const todos = Object.values(V.cliDocs).flat(); const d = todos.find((x) => x.id === id); if (!d) return;
@@ -9784,9 +10238,9 @@ A.presuCliDe = async (id) => {
       const nuevo = await visitasDB.duplicarPresupuesto(d.id, { cliente_id: c.id, titulo: t.slice(0, 200) });
       anotar(c.id, 'presupuesto', 'Presupuesto de ' + nombreCat(d.categoria) + ' creado (copia de otro)' + (d.total_venta != null ? ' · ' + eur(d.total_venta) : ''));
       V.sheet = null; V.presuLista.cargado = false;
-      toast('Presupuesto nuevo para ' + c.nombre + '. Subiéndolo a Teamleader…');
+      toast('Presupuesto nuevo para ' + c.nombre + (HEREDADO ? '. Subiéndolo a Teamleader…' : '.'));
       await abrirPresuSinOrigen(nuevo.id);
-      if (V.presuVer && V.presuVer.datos && V.presuVer.datos.id === nuevo.id) A.presuATeamleader();
+      if (HEREDADO && V.presuVer && V.presuVer.datos && V.presuVer.datos.id === nuevo.id) A.presuATeamleader();
     } catch (e) { s.busy = false; avisar('No se pudo copiar: ' + msgError(e)); render(); }
     return;
   }
@@ -9978,13 +10432,21 @@ async function cargarEmpresaLeg() {
   } catch (_) { /* sin etapa 55: se avisa al enviar */ }
 }
 
+A.guardarTopeHoras = async () => {
+  if (!esAdmin()) return;
+  const n = Number(String(V.topeHorasTxt != null ? V.topeHorasTxt : topeHorasDia()).replace(',', '.'));
+  if (!(n >= 1 && n <= 24)) { avisar('El tope tiene que estar entre 1 y 24 horas.'); return; }
+  if (!navigator.onLine) { avisar('Sin conexión — no se ha guardado.'); return; }
+  try { S.leg = await visitasDB.guardarEmpresa({ tope_horas_dia: n }); V.topeHorasTxt = null; save(); toast('Guardado'); render(); }
+  catch (e) { avisar(/tope_horas_dia|does not exist|schema cache/i.test(msgError(e)) ? 'Esta opción aún no está activada en el servidor: de momento se aplica el tope de 12 h.' : 'No se pudo guardar: ' + msgError(e)); }
+};
 A.legGuardarEmpresa = async () => {
   if (!esAdmin()) return;
   if (!navigator.onLine) { avisar('Sin conexión.'); return; }
   const campos = ['email_legalizaciones', 'instalador_razon_social', 'instalador_numero', 'instalador_nombre', 'instalador_nif', 'instalador_direccion', 'instalador_cp_localidad', 'instalador_telefono', 'aparato_verificador'];
   const cambios = {}; campos.forEach((k) => { cambios[k] = String((S.leg || {})[k] || '').trim(); });
   try { S.leg = await visitasDB.guardarEmpresa(cambios); save(); toast('Guardado'); render(); }
-  catch (e) { avisar(/does not exist|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa50 y etapa55 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); }
+  catch (e) { avisar(/does not exist|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); }
 };
 
 A.cargarLegalizaciones = async () => {
@@ -10551,7 +11013,7 @@ function vPresuNuevo() {
       <div class="wrap">${vSchemas.CATEGORIAS.filter((c) => !c.oculto).map((c) => `<div class="chip ${f.cat === c.key ? 'sel' : ''}" data-a="presuSueltoChip" data-k="cat" data-v="${c.key}">${esc(nombreCatPresu(c.key))}</div>`).join('')}</div>
 
       <div class="lbl" style="margin:16px 0 8px">Cómo se hace</div>
-      <div class="wrap">${CATS_CON_MOTOR.includes(f.cat) ? `<div class="chip ${!f.libre ? 'sel' : ''}" data-a="presuSueltoChip" data-k="libre" data-v="">Con el motor</div>` : ''}<div class="chip ${f.libre ? 'sel' : ''}" data-a="presuSueltoChip" data-k="libre" data-v="1">Libre, de cero</div></div>
+      <div class="wrap">${CATS_CON_MOTOR.includes(f.cat) && (HEREDADO || f.cat !== 'solar') ? `<div class="chip ${!f.libre ? 'sel' : ''}" data-a="presuSueltoChip" data-k="libre" data-v="">Con el motor</div>` : ''}<div class="chip ${f.libre ? 'sel' : ''}" data-a="presuSueltoChip" data-k="libre" data-v="1">Libre, de cero</div></div>
       ${f.libre ? `<div class="tiny" style="margin-top:8px">${CATS_CON_MOTOR.includes(f.cat) ? 'Sin datos que rellenar: el presupuesto empieza vacío y lo montas tú línea a línea, del catálogo o creando conceptos nuevos.' : 'Todavía no hay reglas para ' + esc(nombreCatPresu(f.cat)) + ': se monta línea a línea, del catálogo o creando conceptos nuevos.'}</div>
       <div class="lbl" style="margin:16px 0 8px">Título del presupuesto (opcional)</div>
       <input class="inp" data-f="presuCampo" data-k="titulo" value="${esc(String(f.titulo || ''))}" placeholder="${esc(nombreCatPresu(f.cat))} · ${esc(f.cliente || 'cliente')}">`
@@ -10745,8 +11207,15 @@ function camposSolarHTML(f) {
  * Los totales no se suman en el móvil: se le piden al servidor, que es donde
  * está la aritmética de céntimos.
  * ------------------------------------------------------------------------- */
+// Firmado o enviado al cliente, el presupuesto ya no se toca: lo que vio o
+// firmó el cliente tiene que seguir siendo lo mismo.
+const presuBloqueado = (d) => !!(d && (d.firmado_at || d.enviado_cliente_at || d.respuesta_cliente === 'aceptado'));
+const presuModificarBtn = (d) => presuBloqueado(d)
+  ? `<button class="btn btn-gris" data-a="presuEditar" style="border-radius:99px;opacity:.5">🔒 Modificar</button>`
+  : `<button class="btn btn-gris" data-a="presuEditar" style="border-radius:99px">Modificar</button>`;
 A.presuEditar = () => {
   const v = V.presuVer; if (!v || !v.datos) return;
+  if (presuBloqueado(v.datos)) { avisar(v.datos.firmado_at ? 'Este presupuesto ya está firmado por el cliente: no se puede modificar. Para cambiarlo, haz uno nuevo.' : 'Este presupuesto ya se ha enviado al cliente: no se puede modificar. Para cambiarlo, haz uno nuevo.'); return; }
   V.presuEdit = {
     dto: Number(v.datos.dto_global_pct || 0),
     cambios: {},          // id de línea -> { cantidad, precio_tarifa, descripcion }
@@ -10765,7 +11234,7 @@ A.presuLineaCampo = (id, campo, valor) => {
   const e = V.presuEdit; if (!e) return;
   const c = (e.cambios[id] = e.cambios[id] || {});
   const d = V.presuVer && V.presuVer.datos; const l = d && (d.lineas || []).find((x) => x.id === id);
-  const num = (v) => Number(String(v == null ? '' : v).replace(',', '.'));
+  const num = numES;
   const pon = (k, v) => { const inp = document.querySelector(`[data-f="presuLinea"][data-id="${id}"][data-k="${k}"]`); if (inp && document.activeElement !== inp) inp.value = v; };
   // El PVP es fijo (27-10-2026): escribir un margen cambia el COSTE que lo
   // da, coste = precio × (1 − margen); escribir coste o precio enseña el margen.
@@ -10843,7 +11312,7 @@ A.presuGuardarCambios = async () => {
   const v = V.presuVer, e = V.presuEdit;
   if (!v || !e || e.guardando) return;
   if (!navigator.onLine) { avisar('Sin conexión: los cambios no se han guardado.'); return; }
-  const num = (x) => Number(String(x == null ? '' : x).replace(',', '.'));
+  const num = numES;
   e.guardando = true; render();
   try {
     // 1 · las que se quitan
@@ -10897,7 +11366,7 @@ A.presuGuardarCambios = async () => {
     V.presuLista.cargado = false; A.cargarPresupuestos();
     await A.presuAbrir(v.datos.id);
     // 5 · si la oferta ya está en Teamleader, se actualiza allí con estas líneas (27-10-2026)
-    if (v.datos.tl_quotation_id) {
+    if (HEREDADO && v.datos.tl_quotation_id) {
       toast('Guardado. Actualizando la oferta en Teamleader…');
       try { await visitasDB.actualizarPresupuestoEnTeamleader(v.datos.id); toast('Presupuesto actualizado, también en Teamleader.'); await A.presuAbrir(v.datos.id); }
       catch (err) { avisar('Guardado en la app, pero no en Teamleader: ' + msgError(err)); }
@@ -10917,7 +11386,7 @@ A.presuGuardarCambios = async () => {
  */
 function previaEditHTML(d) {
   const e = V.presuEdit; if (!e) return '';
-  const num = (v) => Number(String(v == null ? '' : v).replace(',', '.')) || 0;
+  const num = (v) => numES(v) || 0;
   let bruto = 0, coste = 0, sinCoste = 0;
   (d.lineas || []).forEach((l) => {
     if (e.quitadas.includes(l.id)) return;
@@ -11150,7 +11619,8 @@ async function traduccionesPresu(d, idioma) {
     if (t.descripcion && kd && !cache[kd]) cache[kd] = t.descripcion;
   });
   const faltan = textosDelPresu(d).filter((x) => !cache[x]);
-  if (faltan.length) {
+  // Sin la función `traducir` (no desplegada) lo que falte se queda en español.
+  if (faltan.length && HEREDADO) {
     if (!navigator.onLine) throw new Error('sin conexión no se puede traducir');
     const r = await visitasDB.traducir(idioma, faltan);
     Object.assign(cache, (r && r.textos) || {});
@@ -11370,14 +11840,14 @@ function vPresupuestoVer() {
         ? (lineas.length
           ? `<div class="tiny" style="margin-top:12px">Hecho en Teamleader: las líneas son las de la oferta de allí. Lo que se cambie allí llega solo; lo que se cambie aquí con «Modificar» se actualiza allí.</div>
       ${presuIdiomaChipsHTML()}
-      <div class="row g8" style="margin-top:10px"><button class="btn btn-gris" data-a="presuPdf" style="border-radius:99px">PDF</button><button class="btn btn-gris" data-a="presuPdfDescargar" style="border-radius:99px" ${V.presuVer.bajandoPdf ? 'disabled' : ''}>Descargar PDF</button><button class="btn btn-gris" data-a="presuEditar" style="border-radius:99px">Modificar</button>${listaCompraBtn(d)}${abrirAparteBtn()}</div>`
+      <div class="row g8" style="margin-top:10px"><button class="btn btn-gris" data-a="presuPdf" style="border-radius:99px">PDF</button><button class="btn btn-gris" data-a="presuPdfDescargar" style="border-radius:99px" ${V.presuVer.bajandoPdf ? 'disabled' : ''}>Descargar PDF</button>${presuModificarBtn(d)}${listaCompraBtn(d)}${abrirAparteBtn()}</div>`
           : '<div class="tiny" style="margin-top:12px">Hecho en Teamleader: las líneas aún no se han traído. Pulsa ↻ Actualizar desde Teamleader en Presupuestos.</div>')
         : `<div class="tiny" style="margin-top:12px">Calculado con las reglas ${esc(d.motor_version || '')}. Queda congelado con la tarifa de ese día.${d.tl_quotation_id ? ' Lo que se cambie en Teamleader llega solo cada cinco minutos; lo que se cambie aquí con «Modificar» se actualiza allí.' : ''}</div>
       ${presuIdiomaChipsHTML()}
       <div class="row g8" style="margin-top:10px">
         <button class="btn btn-gris" data-a="presuPdf" style="border-radius:99px">PDF</button>
         <button class="btn btn-gris" data-a="presuPdfDescargar" style="border-radius:99px" ${V.presuVer.bajandoPdf ? 'disabled' : ''}>Descargar PDF</button>
-        <button class="btn btn-gris" data-a="presuEditar" style="border-radius:99px">Modificar</button>
+        ${presuModificarBtn(d)}
         ${listaCompraBtn(d)}
         ${abrirAparteBtn()}
       </div>`}
@@ -11505,7 +11975,7 @@ A.presuProrrogar = async () => {
     Object.assign(d, await visitasDB.seguimientoPresupuesto(d.id, { prorroga_dias: (Number(d.prorroga_dias) || 0) + 15, aviso_vencimiento_at: null }));
     toast('Prorrogado 15 días: vence el ' + fechaCorta(vencePresu(d) + 'T12:00') + '.');
     anotar(d.cliente_id || (d.cliente && d.cliente.id), 'presupuesto', 'Prórroga de 15 días del presupuesto' + (d.tl_numero ? ' nº ' + d.tl_numero : '') + ': vence el ' + fechaCorta(vencePresu(d) + 'T12:00'));
-  } catch (e) { avisar(/prorroga_dias|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa88 en Supabase.' : 'No se pudo: ' + msgError(e)); }
+  } catch (e) { avisar(/prorroga_dias|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo: ' + msgError(e)); }
   V.presuSegBusy = false; render();
 };
 let presuTlNumT;
@@ -11513,7 +11983,7 @@ A.presuTlNumero = async (v) => {
   const d = V.presuVer && V.presuVer.datos; if (!d) return;
   const num = String(v || '').trim() || null; if (num === (d.tl_numero || null)) return;
   try { Object.assign(d, await visitasDB.seguimientoPresupuesto(d.id, { tl_numero: num })); toast(num ? 'Nº de Teamleader apuntado.' : 'Nº de Teamleader quitado.'); }
-  catch (e) { avisar(/tl_numero|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa88 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); }
+  catch (e) { avisar(/tl_numero|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); }
 };
 function seguimientoHTML(d) {
   const sg = seguimientoPresu(d);
@@ -11565,21 +12035,21 @@ A.presuRevisado = async () => {
   const d = V.presuVer && V.presuVer.datos; if (!d || V.presuSegBusy) return;
   V.presuSegBusy = true; render();
   try { Object.assign(d, await visitasDB.seguimientoPresupuesto(d.id, { revisado_at: new Date().toISOString(), revisado_por: miEmpId() || null, estado: d.estado === 'revisar' || d.estado === 'generado' ? 'aprobado' : d.estado })); toast('Apuntado: revisado.'); if (V.agenda.cargado) A.cargarAgenda(); anotar(d.cliente && d.cliente.id, 'presupuesto', 'Presupuesto de ' + nombreCat(d.categoria) + ' revisado'); }
-  catch (e) { avisar(/revisado_at/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa65 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); }
+  catch (e) { avisar(/revisado_at/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); }
   V.presuSegBusy = false; render();
 };
 A.presuEnviadoCliente = async () => {
   const d = V.presuVer && V.presuVer.datos; if (!d || V.presuSegBusy) return;
   V.presuSegBusy = true; render();
   try { Object.assign(d, await visitasDB.seguimientoPresupuesto(d.id, { estado: 'enviado', enviado_cliente_at: new Date().toISOString(), enviado_cliente_por: miEmpId() || null, revisado_at: d.revisado_at || new Date().toISOString(), revisado_por: d.revisado_por || miEmpId() || null })); toast('Apuntado: enviado al cliente.'); if (V.agenda.cargado) A.cargarAgenda(); anotar(d.cliente && d.cliente.id, 'presupuesto', 'Presupuesto de ' + nombreCat(d.categoria) + ' enviado al cliente · ' + eur(d.total_venta)); }
-  catch (e) { avisar(/enviado_cliente/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa64 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); }
+  catch (e) { avisar(/enviado_cliente/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); }
   V.presuSegBusy = false; render();
 };
 A.presuRespuesta = async (r) => {
   const d = V.presuVer && V.presuVer.datos; if (!d || V.presuSegBusy) return;
   V.presuSegBusy = true; render();
   try { Object.assign(d, await visitasDB.seguimientoPresupuesto(d.id, { respuesta_cliente: r, respondido_at: r === 'pendiente' ? null : new Date().toISOString() })); if (V.agenda.cargado) A.cargarAgenda();
-    if (r === 'aceptado' && d.tl_quotation_id) visitasDB.aceptarEnTeamleader(d.id).then(() => toast('La oferta queda aceptada también en Teamleader.')).catch((e) => avisar('Aceptado en la app, pero no en Teamleader: ' + msgError(e)));
+    if (HEREDADO && r === 'aceptado' && d.tl_quotation_id) visitasDB.aceptarEnTeamleader(d.id).then(() => toast('La oferta queda aceptada también en Teamleader.')).catch((e) => avisar('Aceptado en la app, pero no en Teamleader: ' + msgError(e)));
     // Aceptado → la obra se crea sola (27-10-2026) y el cliente sale de Otros/Rechazados si estaba colocado a mano.
     if (r === 'aceptado' && !d.obra_id) { try { await crearObraDePresupuesto(d); } catch (e) { avisar('Aceptado, pero no se pudo crear la obra: ' + msgError(e)); } }
     if (r === 'aceptado' && d.cliente_id) { const c = agCliente(d.cliente_id); if (c && c.tablero_col && c.tablero_col !== 'finalizado') { try { await visitasDB.guardarCliente({ id: c.id, tablero_col: null, tablero_motivo: null }); c.tablero_col = null; c.tablero_motivo = null; } catch (_) { /* da igual */ } } } if (r !== 'pendiente') anotar(d.cliente && d.cliente.id, 'presupuesto', 'El cliente ' + ({ aceptado: 'aceptó', rechazado: 'rechazó', caducado: 'dejó caducar' })[r] + ' el presupuesto de ' + nombreCat(d.categoria)); }
@@ -11681,7 +12151,7 @@ const AG_DURACIONES = [30, 45, 60, 90, 120];
 const AG_ESTADOS = { pendiente: 'Pendiente', visitada: 'Visitada', no_estaba: 'No estaba', anulada: 'Anulada' };
 const puedeCitar = () => esPresupuestos() || esAdmin(); // BENSOL: Administración también cita
 const faltaAgendaSQL = (m) => /does not exist|schema cache|PGRST20[05]|could not find/i.test(String(m || ''));
-const agErrorTxt = (e) => (faltaAgendaSQL(msgError(e)) ? 'Falta preparar Supabase: ejecuta sql/etapa23_agenda_citas.sql.' : msgError(e));
+const agErrorTxt = (e) => (faltaAgendaSQL(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : msgError(e));
 
 const agHoy = () => hoyISO();
 const agDiaDe = (iso) => (iso ? fechaLocal(iso) : null);
@@ -11728,7 +12198,7 @@ A.agContactado = async (id, estado) => {
     toast(estado === 'contactado' ? 'Apuntado: contactado por ti.' : estado === 'no_contesta' ? 'Apuntado: no cogió el teléfono.' : 'Quitado.');
     render();
     if (estado !== 'quitar') anotar(id, 'llamada', estado === 'contactado' ? 'Contactado por teléfono' : 'Llamada sin respuesta (no cogió)');
-  } catch (e) { avisar(/contacto_|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa56 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); }
+  } catch (e) { avisar(/contacto_|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); }
 };
 
 /* ---------- seguimiento por cliente: bitácora, próxima acción, aplazar (sql/etapa71) ----------
@@ -11808,7 +12278,7 @@ A.tbColocarGuardar = async () => {
     anotar(s.id, 'sistema', (s.k === 'otros' ? 'Pasado a Otros' : s.k === 'finalizado' ? 'Dado por finalizado' : s.k === 'no_responde' ? 'No responde a llamadas ni correos' : 'Rechazado sin presupuesto') + (motivo ? ' · ' + motivo : ''));
   } catch (e) {
     s.busy = false; render();
-    avisar(/tablero_col|schema cache|check constraint/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa81 y etapa83 en Supabase.' : 'No se pudo: ' + msgError(e));
+    avisar(/tablero_col|schema cache|check constraint/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo: ' + msgError(e));
   }
 };
 A.tbMoverAbrir = (id) => { const c = agCliente(id); if (!c || !puedeCitar()) return; V.sheet = { tipo: 'tbMover', id, actual: agEstadoCliente(c).k }; render(); };
@@ -11901,14 +12371,14 @@ A.tbMover = async (id, k) => {
     if (!p) { avisar('Para marcarlo ' + k + ' primero hace falta un presupuesto.'); render(); return; }
     try {
       Object.assign(p, await visitasDB.seguimientoPresupuesto(p.id, { respuesta_cliente: k, respondido_at: new Date().toISOString() }));
-      if (k === 'aceptado' && p.tl_quotation_id) visitasDB.aceptarEnTeamleader(p.id).catch((e) => avisar('Aceptado en la app, pero no en Teamleader: ' + msgError(e)));
+      if (HEREDADO && k === 'aceptado' && p.tl_quotation_id) visitasDB.aceptarEnTeamleader(p.id).catch((e) => avisar('Aceptado en la app, pero no en Teamleader: ' + msgError(e)));
       if (k === 'aceptado' && !p.obra_id) { try { await crearObraDePresupuesto(Object.assign({ cliente: { id: c.id, nombre: c.nombre } }, p)); } catch (e) { avisar('Aceptado, pero no se pudo crear la obra: ' + msgError(e)); } }
       anotar(id, 'presupuesto', 'Presupuesto ' + k + ' (movido en el tablero)');
       toast('Presupuesto ' + k + '.'); render();
     } catch (e) { avisar('No se pudo: ' + msgError(e)); render(); }
     return;
   }
-  if (k === 'presupuestado') return A.tlTraerCliente(id);   // hecho en Teamleader: se trae de allí con sus líneas
+  if (k === 'presupuestado' && HEREDADO) return A.tlTraerCliente(id);   // hecho en Teamleader: se trae de allí con sus líneas
   avisar('A esa fase se llega con su acción: enviar el presupuesto al cliente desde su ficha.'); render();
 };
 A.segAccionAbrir = (id) => { const c = agCliente(id); if (!c) return; V.sheet = { tipo: 'segAccion', id, texto: c.proxima_accion || '', fecha: c.proxima_accion_at || siguienteLaborable(hoyISO()), quien: c.proxima_accion_por || miEmpId() || null, busy: false }; render(); };
@@ -11922,7 +12392,7 @@ A.segAccionGuardar = async () => {
     const c = agCliente(s.id); if (c) Object.assign(c, cambios);
     V.sheet = null; render();
     anotar(s.id, 'accion', 'Próxima acción: ' + texto + (s.fecha ? ' · ' + fechaCorta(s.fecha + 'T12:00') : '') + (s.quien ? ' · ' + agNombreEmp(s.quien) : ''));
-  } catch (e) { s.busy = false; avisar(faltaEtapa71(e) ? 'Falta ejecutar sql/etapa71 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); render(); }
+  } catch (e) { s.busy = false; avisar(faltaEtapa71(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); render(); }
 };
 A.segAccionHecha = async (id) => {
   const c = agCliente(id); if (!c) return;
@@ -11947,7 +12417,7 @@ A.segAplazarGuardar = async () => {
     const c = agCliente(s.id); if (c) Object.assign(c, cambios);
     V.sheet = null; toast('Aplazado hasta ' + fechaCorta(s.fecha + 'T12:00') + '. Volverá a la agenda una semana antes.'); render();
     anotar(s.id, 'aplazado', 'Aplazado hasta ' + fechaCorta(s.fecha + 'T12:00') + (motivo ? ' · ' + motivo : ''));
-  } catch (e) { s.busy = false; avisar(faltaEtapa71(e) ? 'Falta ejecutar sql/etapa71 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); render(); }
+  } catch (e) { s.busy = false; avisar(faltaEtapa71(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); render(); }
 };
 A.segRetomar = async (id) => {
   const c = agCliente(id); if (!c) return;
@@ -11970,7 +12440,7 @@ A.segNotaGuardar = async () => {
       try { await visitasDB.guardarCliente(Object.assign({ id: s.id }, cambios)); Object.assign(c, cambios); } catch (_) {}
     }
     V.sheet = null; render();
-  } catch (e) { s.busy = false; avisar(faltaEtapa71(e) ? 'Falta ejecutar sql/etapa71 en Supabase.' : 'No se pudo guardar: ' + msgError(e)); render(); }
+  } catch (e) { s.busy = false; avisar(faltaEtapa71(e) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); render(); }
 };
 A.segNotaBorrar = async (id, clienteId) => {
   try { await visitasDB.borrarBitacora(id); V.bitacora[clienteId] = (V.bitacora[clienteId] || []).filter((b) => b.id !== id); render(); }
@@ -12383,7 +12853,7 @@ A.cliDriveReintentar = (id) => clienteADrive(id);
  * ya se verá en su ficha.
  */
 async function clienteACRM(id) {
-  if (!id || !navigator.onLine) return;
+  if (!HEREDADO || !id || !navigator.onLine) return;
   V.cliCRM = { id, estado: 'subiendo' }; render();
   try {
     const r = await visitasDB.clienteATeamleader(id);
@@ -12580,7 +13050,7 @@ A.copiaAhora = async () => {
   } catch (e) { V.copias.error = msgError(e); }
   V.copias.busy = false; render();
 };
-const verCRM = () => esAdmin() || rol() === 'presupuestos';
+const verCRM = () => HEREDADO && (esAdmin() || rol() === 'presupuestos');
 
 A.crmEstado = async () => {
   if (!verCRM() || V.crm.busy) return;
@@ -12931,7 +13401,7 @@ function agAvisoHTML() {
     const falta = faltaAgendaSQL(ag.error);
     return `<div class="card" style="background:var(--rojo-cl);margin-bottom:14px">
       <div style="font:600 14px var(--sans);color:var(--rojo)">${falta ? 'Falta preparar la base de datos' : 'No se pudo cargar la agenda'}</div>
-      <div class="sub" style="font-size:13px;margin-top:6px;color:var(--rojo)">${falta ? 'Hay que ejecutar sql/etapa23_agenda_citas.sql en Supabase.' : esc(ag.error)}</div>
+      <div class="sub" style="font-size:13px;margin-top:6px;color:var(--rojo)">${falta ? 'Falta una actualización del servidor (avisa a Administración).' : esc(ag.error)}</div>
     </div>`;
   }
   return !ag.cargado ? '<div class="tiny" style="margin-bottom:12px">Cargando…</div>' : '';
@@ -13494,7 +13964,7 @@ async function agAsignarColaborador(clienteId, empId) {
     toast(nuevo ? 'Asignado a ' + (agNombreEmp(nuevo) || 'colaborador') + '.' : 'Sin colaborador.');
     anotar(clienteId, 'nota', nuevo ? 'Cliente asignado a ' + (agNombreEmp(nuevo) || 'colaborador') : 'Cliente sin colaborador');
   } catch (e) {
-    avisar(/colaborador_id/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa76 en Supabase.' : 'No se pudo guardar: ' + msgError(e));
+    avisar(/colaborador_id/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e));
   }
   V.colabBusy = null; render();
 }
@@ -13654,7 +14124,7 @@ function nav(v) {
   const items = esColaborador()
     ? [['agenda', 'Agenda', '5px'], ['clientes', 'Clientes', '3px'], ['presupuestos', 'Presup.', '2px'], ['ajustes', 'Perfil', '99px']]
     : esPresupuestos()
-    ? [['agenda', 'Agenda', '5px'], ['clientes', 'Clientes', '3px'], ['presupuestos', 'Presup.', '2px'], ['obras', 'Obras', '5px'], ['legalizaciones', 'Legaliz.', '6px'], ['ajustes', 'Perfil', '99px']]
+    ? [['agenda', 'Agenda', '5px'], ['clientes', 'Clientes', '3px'], ['presupuestos', 'Presup.', '2px'], ['obras', 'Obras', '5px'], ...(HEREDADO ? [['legalizaciones', 'Legaliz.', '6px']] : []), ['ajustes', 'Perfil', '99px']]
     : esAdmin()
     ? [['hoy', 'Hoy', '99px'], ['empleados', 'Empleados', '4px'], ['obras', 'Obras', '5px'], ['partes', 'Partes', '3px'], ['horas', 'Horas', '2px'], ['agenda', 'Citas', '6px'], ['ajustes', 'Ajustes', '99px']]
     : puedeCrear()
@@ -13835,8 +14305,10 @@ function sheet() {
         ${fs.length ? fs.map((f) => `<div class="card row" style="padding:11px 13px">
           <div class="grow"><div style="font:500 15px var(--sans)">${hhmm(f.entrada)} – ${f.salida ? hhmm(f.salida) : '—'}</div>
           <div class="tiny" style="margin-top:3px">${f.salida ? durMin(minEntre(f.entrada, f.salida)) : 'jornada abierta'}</div></div>
-          <button class="pill" data-a="abrirCorregirFichaje" data-id="${f.id}">Corregir</button>
-          <button class="pill pill-rojo" data-a="borrarFichaje" data-id="${f.id}">Borrar</button>
+          ${s.borrar === f.id ? `<span class="tiny" style="color:var(--rojo)">¿Borrar?</span>
+          <button class="pill" data-a="borrarFichajeNo">No</button>
+          <button class="pill pill-rojo" data-a="borrarFichaje" data-id="${f.id}">Sí, borrar</button>` : `<button class="pill" data-a="abrirCorregirFichaje" data-id="${f.id}">Corregir</button>
+          <button class="pill pill-rojo" data-a="borrarFichaje" data-id="${f.id}">Borrar</button>`}
         </div>`).join('') : '<div class="tiny">No hay ningún fichaje este día.</div>'}
       </div>
       <button class="btn btn-gris" data-a="altaFichaje" data-id="${s.userId}" data-fecha="${s.fecha}" style="border-radius:14px;margin-top:14px">+ Añadir fichaje</button>
@@ -13955,6 +14427,14 @@ function sheet() {
         <button class="btn btn-rojo" data-a="ag_confirmarBorrarCliente" style="font-size:14px" ${s.busy || s.comprobando ? 'disabled' : ''}>${
           s.comprobando ? 'Mirando…' : s.busy ? 'Borrando…' : s.visitas && !s.seguro ? 'Borrar de todas formas' : 'Borrar'}</button>
       </div>
+    </div></div>`;
+  }
+  if (s.tipo === 'parteCancelar') {
+    return `<div class="sheet"><div>
+      <div style="font:600 23px/1.15 var(--cond)">Descartar el parte</div>
+      <div class="sub" style="margin-top:8px">Se pierde lo apuntado en este parte (trabajos, materiales y fotos). No se ha guardado nada todavía.</div>
+      <button class="btn" data-a="parteCancelarSi" style="margin-top:16px;border-radius:14px;background:none;color:var(--rojo);box-shadow:inset 0 0 0 1.5px var(--rojo)">Descartar el parte</button>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:8px;border-radius:99px">Seguir con el parte</button>
     </div></div>`;
   }
   if (s.tipo === 'visitaCancelar') {
@@ -14182,6 +14662,8 @@ function sheet() {
       <div data-a="compartirParte" data-id="${esc(s.id)}" class="tiny" style="margin-top:12px;text-align:center;text-decoration:underline;cursor:pointer">O compartirlo yo (WhatsApp, otro correo…)</div>
     </div></div>`;
   }
+  if (s.tipo === 'pptoImportar') return sheetPptoImportar(s);
+  if (s.tipo === 'repReclasificar') return sheetRepReclasificar(s);
   if (s.tipo === 'faseVer') {
     const f = faseById(s.id); if (!f) { V.sheet = null; return ''; }
     const puede = puedeAvance(f.obra_id);
@@ -15110,8 +15592,12 @@ document.addEventListener('click', (e) => {
   if (a === 'toggleCompra') return A.toggleCompra(d.id);
   if (a === 'nivel') return A.nivel(d.n);
   if (a === 'quitarAdj') return A.quitarAdj(d.id);
-  if (a === 'pedirArchivo') return A.pedirArchivo(!!d.foto);
+  if (a === 'pedirArchivo') return A.pedirArchivo(!!d.foto, !!d.galeria);
   if (a === 'aPaso') return A.aPaso(d.p);
+  if (a === 'parteCancelar') return A.parteCancelar();
+  if (a === 'togglePedirFirma') return A.togglePedirFirma();
+  if (a === 'guardarTopeHoras') return A.guardarTopeHoras();
+  if (a === 'parteCancelarSi') return A.parteCancelarSi();
   if (a === 'borrarFirma') return A.borrarFirma();
   if (a === 'guardarEnviar') return A.guardarEnviar(!!d.enviar);
   if (a === 'verPdf') { e.stopPropagation(); return A.verPdf(d.id); }
@@ -15189,11 +15675,21 @@ document.addEventListener('click', (e) => {
   if (a === 'planFueraIgnorar') return A.planFuera(d.id, false);
   if (a === 'parteDePlan') return A.nuevoParte(d.id, d.plan);
   if (a === 'extAdd') return A.extAdd(d.id);
+  if (a === 'extUsado') return A.extUsado(d.id);
   if (a === 'costeCatNueva') return A.costeCatNueva();
   if (a === 'extQuitar') return A.extQuitar(d.id);
   if (a === 'toggleExtra') { if (V.draft) { sincronizarRuedas(); V.draft.verExtra = !V.draft.verExtra; } return render(); }
   if (a === 'parteOtraObraSeguro') return A.nuevoParte(d.id, null, true);
   if (a === 'parteAvance') return A.parteAvance(d.id, d.p);
+  if (a === 'repAnadir') return A.repAnadir();
+  if (a === 'repQuitar') return A.repQuitar(d.i);
+  if (a === 'pptoImportar') return A.pptoImportar(d.id);
+  if (a === 'pptoArchivo') return A.pptoArchivo();
+  if (a === 'pptoImportarSi') return A.pptoImportarSi();
+  if (a === 'pptoCapVer') return A.pptoCapVer(d.id);
+  if (a === 'repReclasificar') return A.repReclasificar(d.id, d.o);
+  if (a === 'repReclasificarSi') return A.repReclasificarSi(false);
+  if (a === 'repReclasificarCrear') return A.repReclasificarSi(true);
   if (a === 'faseVer') return A.faseVer(d.id);
   if (a === 'fasePct') return A.fasePct(d.id, d.p);
   if (a === 'faseNoAplica') return A.faseNoAplica(d.id);
@@ -15267,6 +15763,7 @@ document.addEventListener('click', (e) => {
   if (a === 'quitarFestivo') return A.quitarFestivo(d.fecha);
   if (a === 'altaGuardar') return A.altaGuardar();
   if (a === 'borrarFichaje') { e.stopPropagation(); return A.borrarFichaje(d.id); }
+  if (a === 'borrarFichajeNo') { e.stopPropagation(); if (V.sheet) V.sheet.borrar = null; return render(); }
   if (a === 'corrGuardar') return A.corrGuardar();
   if (a === 'abrirPlanilla') { e.stopPropagation(); return A.abrirPlanilla(d.id); }
   if (a === 'planMesNav') return A.planMesNav(d.d);
@@ -15383,7 +15880,7 @@ async function tbReordenar(id, antesDe, arriba) {
   cambios.forEach((x) => { const cc = agCliente(x.id); if (cc) cc.tablero_orden = x.orden; });
   render();
   try { await Promise.all(cambios.map((x) => visitasDB.guardarCliente({ id: x.id, tablero_orden: x.orden }))); }
-  catch (e) { avisar(/tablero_orden|schema cache/i.test(msgError(e)) ? 'Falta ejecutar sql/etapa77 en Supabase.' : 'No se pudo guardar el orden: ' + msgError(e)); }
+  catch (e) { avisar(/tablero_orden|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar el orden: ' + msgError(e)); }
 }
 document.addEventListener('dragover', (e) => {
   const col = tbArrastre && e.target.closest && e.target.closest('.tb-col[data-col]');
@@ -15412,6 +15909,9 @@ document.addEventListener('drop', (e) => {
 document.addEventListener('input', (e) => {
   const t = e.target;
   const f = t.dataset.f, fm = t.dataset.fm;
+  // El parte a medias se guarda también al teclear, no solo al repintar: lo
+  // recién escrito sobrevive a una recarga o a que se cierre la app.
+  if (/^p[123]$/.test(V.view) && V.draft) programarBorradorParte();
   if (fm) {
     const [id, k] = fm.split(':');
     const m = V.draft.mats.find((x) => x.id === id); if (m) m[k] = t.value;
@@ -15458,6 +15958,7 @@ document.addEventListener('input', (e) => {
   if (f === 'presuExtTl') { if (V.sheet) V.sheet.tl = t.value; return; }
   if (f === 'presuExtTitulo') { if (V.sheet) V.sheet.titulo = t.value; return; }
   if (f === 'extNombre' || f === 'extCat') { if (V.draft) V.draft[f] = t.value; return; }
+  if (f === 'topeHoras') { V.topeHorasTxt = t.value; return; }
   if (f === 'categoriaOtra') { if (V.draft) V.draft.categoriaOtra = t.value; return; }
   if (f === 'faseNota') { if (V.sheet) V.sheet.nota = t.value; return; }
   if (f === 'faseNombre') { if (V.sheet) V.sheet.nombre = t.value; return; }
@@ -15514,6 +16015,15 @@ document.addEventListener('input', (e) => {
   if (f === 'docNota') { if (V.sheet) V.sheet.nota = t.value; return; }
   if (f === 'impFecha') return A.impFecha(t.value);
   if (f === 'parteFecha') return A.parteFecha(t.value);
+  if (/^rep(Cap|Par|Mano|Horas|Buscar)$/.test(f)) return repCampo(f, Number(t.dataset.i), t.value);
+  if (f === 'rcCap') { if (V.sheet) { V.sheet.cap = t.value; V.sheet.par = ''; render(); } return; }
+  if (f === 'rcPar') { if (V.sheet) V.sheet.par = t.value; return; }
+  if (f === 'pptoPegar') {
+    const s = V.sheet; if (!s || s.tipo !== 'pptoImportar') return;
+    s.pegado = t.value; clearTimeout(V._tPegar);
+    V._tPegar = setTimeout(() => { s.res = s.pegado.trim() ? analizarPresupuesto(s.pegado) : null; s.archivo = ''; render(); }, 600);
+    return;
+  }
   if (f === 'empNombre') { A.empCampo('nombre', t.value); return; }
   if (f === 'empEmail') { A.empCampo('email', t.value); return; }
   if (f === 'empTelefono') { A.empCampo('telefono', t.value); return; }
