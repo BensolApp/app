@@ -10592,8 +10592,8 @@ A.facturaLeer = async () => {
   try {
     await cargarPdfLib();
     const pdf = await facturasRec.armarPdf(s.archivos, window.PDFLib);
-    const f = await facturasRec.extraer(supabase, { marca: FACTURA_MARCA, obraId: s.campos.obra_id || null, pdf });
-    Object.assign(s, { paso: 'revisar', factura: f, campos: { ...facturaCamposDe(f), obra_id: s.campos.obra_id || f.obra_id || '' } });
+    const { factura: f, duplicada } = await facturasRec.extraer(supabase, { marca: FACTURA_MARCA, obraId: s.campos.obra_id || null, pdf });
+    Object.assign(s, { paso: 'revisar', factura: f, duplicada, dupOk: false, campos: { ...facturaCamposDe(f), obra_id: s.campos.obra_id || f.obra_id || '' } });
   } catch (e) {
     Object.assign(s, { paso: 'elegir', error: (e && e.message) || 'error' });
   }
@@ -10610,9 +10610,21 @@ A.facturaConfirmar = async () => {
   if (!c.proveedor.trim() || !c.fecha || !String(c.total).trim()) { avisar('Faltan proveedor, fecha o total.'); return; }
   s.busy = true; s.error = null; render();
   try {
-    const r = await facturasRec.confirmar(supabase, s.factura.id, c);
-    Object.assign(s, { paso: 'hecho', factura: r.factura, avisos: r.avisos });
+    const r = await facturasRec.confirmar(supabase, s.factura.id, c, !!s.dupOk);
+    if (!r.ok && r.duplicada) Object.assign(s, { duplicada: r.duplicada, dupOk: false });
+    else Object.assign(s, { paso: 'hecho', factura: r.factura, avisos: r.avisos });
   } catch (e) { s.error = (e && e.message) || 'error'; }
+  s.busy = false;
+  if (V.sheet === s) render();
+};
+// Factura repetida: «Subir igualmente» solo quita el aviso (y deja confirmar);
+// «Descartar esta» borra la subida nueva (fila y PDF).
+A.facturaDupSeguir = () => { const s = V.sheet; if (s && s.tipo === 'factura') { s.dupOk = true; render(); } };
+A.facturaDescartar = async () => {
+  const s = V.sheet; if (!s || s.tipo !== 'factura' || s.busy || !s.factura) return;
+  s.busy = true; s.error = null; render();
+  try { await facturasRec.descartar(supabase, s.factura.id); toast('Factura descartada.'); if (V.sheet === s) A.cerrarSheet(); return; }
+  catch (e) { s.error = (e && e.message) || 'error'; }
   s.busy = false;
   if (V.sheet === s) render();
 };
@@ -10690,6 +10702,12 @@ function facturaSheetHTML(s) {
     ${titulo('Revisa la factura')}
     <div class="sub" style="margin-top:6px">${f.ia_error ? esc(f.ia_error) : 'La ha leído la IA: comprueba cada dato antes de confirmar.'}${f.datos_ia && f.datos_ia.confianza ? ' Confianza: ' + esc(f.datos_ia.confianza) + '.' : ''}</div>
     ${notas ? `<div class="tiny" style="margin-top:6px;color:var(--ambar-o)">${esc(notas)}</div>` : ''}
+    ${s.duplicada && !s.dupOk ? (() => { const d = s.duplicada; return `<div class="card" style="margin-top:12px;padding:12px;border:2px solid var(--ambar);background:#fff8e1">
+      <div style="font:600 14px/1.35 var(--sans)">Ojo: parece repetida. Ya existe la factura nº ${esc(d.numero || '—')} de ${esc(d.proveedor || 'este proveedor')}${d.fecha ? ' del ' + esc(fechaDoc(d.fecha)) : ''} (${d.total != null ? eur(d.total) : '— €'}, ${esc((facturasRec.ESTADOS[d.estado] || d.estado || '').toLowerCase())}).</div>
+      <div class="row g8" style="margin-top:10px">
+        <button class="btn btn-gris" data-a="facturaDescartar" ${s.busy ? 'disabled' : ''} style="border-radius:14px">Descartar esta</button>
+        <button class="btn btn-gris" data-a="facturaDupSeguir" ${s.busy ? 'disabled' : ''} style="border-radius:14px">Subir igualmente</button>
+      </div></div>`; })() : ''}
     ${campo('proveedor', 'Proveedor')}
     <div class="row g8">${campo('cif', 'CIF')}${campo('numero', 'Nº factura')}</div>
     ${campo('fecha', 'Fecha', 'date')}
@@ -15792,6 +15810,8 @@ document.addEventListener('click', (e) => {
   if (a === 'facturaQuitar') return A.facturaQuitar(Number(d.i));
   if (a === 'facturaLeer') return A.facturaLeer();
   if (a === 'facturaConfirmar') return A.facturaConfirmar();
+  if (a === 'facturaDupSeguir') return A.facturaDupSeguir();
+  if (a === 'facturaDescartar') return A.facturaDescartar();
   if (a === 'facturaUsarSugerida') return A.facturaUsarSugerida();
   if (a === 'facturasLista') return A.facturasLista(d.e);
   if (a === 'facturaAbrir') return A.facturaAbrir(d.id);
