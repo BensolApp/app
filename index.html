@@ -5025,7 +5025,7 @@ A.instalar = async () => {
 const nfPrecio = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nfCant = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 0, maximumFractionDigits: 4 });
 const fmtPrecio = (n) => (n == null || n === '' ? '—' : nfPrecio.format(Number(n)) + ' €');
-const puedeBuscarPartidas = () => esComercial();
+const puedeBuscarPartidas = () => veCostes(); // bases de precios: solo quien ve costes (sql/etapa116)
 let BP_PARSED = null; // resultado del análisis del BC3 (pesado: no va en V)
 let BP_INP = null;
 const nuevoBuscadorPartidas = (id) => ({ id: id || 'bp', q: '', grupo: '', cap: '', sub: '', fam: '', hoja: '', base: '', res: null, cargando: false, error: null, sel: null, det: null, seq: 0, timer: null });
@@ -6122,7 +6122,7 @@ function docsObraHTML(o) {
   };
   return `<div class="row" style="justify-content:space-between;align-items:baseline;margin:22px 0 10px">
       <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2)">Albaranes y recibos</div>
-      ${docs && docs.length ? `<div class="tiny">${docs.length} · ${euros(total)}</div>` : ''}
+      ${docs && docs.length ? `<div class="tiny">${docs.length}${veCostes() ? ' · ' + euros(total) : ''}</div>` : ''}
     </div>
     ${falta ? `<div class="card" style="background:var(--rojo-cl);margin-bottom:10px">
       <div style="font:600 14px var(--sans);color:var(--rojo)">Falta preparar Supabase</div>
@@ -7233,7 +7233,7 @@ function vAjustes() {
       <div class="sub" style="font-size:12px;margin-top:4px">Las fases que lleva cada obra nueva: preparación, montaje, puesta en marcha, legalización, cobro.</div></div>
       <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
     </div>` : ''}
-    ${esComercial() ? `<div class="card row" data-a="abrirBasesPrecios" style="margin-top:14px;cursor:pointer">
+    ${veCostes() ? `<div class="card row" data-a="abrirBasesPrecios" style="margin-top:14px;cursor:pointer">
       <div class="grow"><div style="font:600 15px var(--sans)">Bases de precios</div>
       <div class="sub" style="font-size:12px;margin-top:4px">Catálogo de partidas (BC3) y buscador de precios para presupuestar.</div></div>
       <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
@@ -14554,8 +14554,8 @@ function sheet() {
       <div class="lbl" style="margin:14px 0 6px">Proveedor</div>
       <input class="inp" data-f="docProveedor" value="${esc(s.proveedor)}" placeholder="Almacén, ferretería, gasolinera…">
       <div class="row g8" style="margin-top:12px;align-items:flex-start">
-        <div class="grow"><div class="lbl" style="margin-bottom:6px">Importe (€)</div>
-          <input class="inp" data-f="docImporte" inputmode="decimal" value="${esc(s.importe)}" placeholder="Opcional"></div>
+        ${veCostes() ? `<div class="grow"><div class="lbl" style="margin-bottom:6px">Importe (€)</div>
+          <input class="inp" data-f="docImporte" inputmode="decimal" value="${esc(s.importe)}" placeholder="Opcional"></div>` : ''}
         <div class="grow"><div class="lbl" style="margin-bottom:6px">Fecha</div>
           <input class="inp" data-f="docFecha" type="date" value="${esc(s.fecha)}"></div>
       </div>
