@@ -509,6 +509,7 @@ import * as vForm from './visitas-form.js';
 import * as visitasDB from './visitas-db.js';
 import * as idiomas from './presu-idiomas.js';
 import * as pcalc from './partidas-calc.js';
+import * as facturasRec from './facturas-recibidas.js';
 
 // Capa Supabase disponible para la Etapa 3 (integración progresiva) y pruebas.
 // La app sigue funcionando con localStorage hasta que se enchufe pieza a pieza.
@@ -5715,7 +5716,8 @@ function vHoy() {
       <div class="grow"><div style="font:600 16px/1 var(--sans);color:#fff">Nuevo parte de trabajo</div>
       <div class="tiny" style="color:rgba(255,255,255,.5);margin-top:6px">Selecciona una obra</div></div>
       <div class="av" style="width:28px;height:28px;background:var(--ambar);color:var(--tinta);font-size:16px">+</div>
-    </div>` : ''}`
+    </div>` : ''}
+    ${facturaBotonHTML()}`
     : ((V.planMio || []).some((f) => f.fecha === hoyISO()) ? '' : `<div style="margin-top:16px;padding:15px;border-radius:16px;border:1px dashed var(--l2);font:400 13px/1.5 var(--sans);color:var(--t2)">Los partes de trabajo los crea el jefe de obra, o tú mismo el día que estés planificado en una obra. Lo que siempre toca es fichar bien tus horas.</div>`)}
   </div></div>`;
 }
@@ -5754,6 +5756,7 @@ function vHoyAdmin(u) {
       <div class="card grow" data-a="ir" data-v="presupuestos" style="cursor:pointer;text-align:center"><div class="lbl">Presupuestos</div><div style="font:600 15px var(--sans);margin-top:6px">Abrir</div></div>
       <div class="card grow" data-a="ir" data-v="agenda" style="cursor:pointer;text-align:center"><div class="lbl">Citas</div><div style="font:600 15px var(--sans);margin-top:6px">Abrir</div></div>
     </div>
+    ${facturaBotonHTML()}
   </div></div>`;
 }
 
@@ -10546,6 +10549,186 @@ A.legBorrar = async () => {
   catch (e) { avisar('No se pudo borrar: ' + msgError(e)); }
 };
 
+/* --- facturas recibidas («Subir factura») ----------------------------------
+ * Fotos o PDF → un PDF (facturas-recibidas.js) → Edge Function
+ * `factura-recibida`: la IA propone los datos, la persona los revisa y al
+ * confirmar se copia a Drive (contabilidad y, si tiene obra, la de la obra).
+ * La marca es fija en esta app; en MaresApp se pasa 'MARES'. */
+const FACTURA_MARCA = 'BENSOL';
+const facturaBotonHTML = () => (esComercial() ? `<div class="row g10" style="margin-top:10px">
+      <div class="card grow" data-a="facturaNueva" style="cursor:pointer;text-align:center"><div class="lbl">Subir factura</div><div style="font:600 15px var(--sans);margin-top:6px">Foto o PDF</div></div>
+      <div class="card grow" data-a="facturasLista" style="cursor:pointer;text-align:center"><div class="lbl">Facturas recibidas</div><div style="font:600 15px var(--sans);margin-top:6px">Revisar</div></div>
+    </div>` : '');
+const facturaCamposDe = (f) => ({
+  proveedor: f.proveedor || '', cif: f.cif || '', numero: f.numero || '', fecha: f.fecha || '',
+  base: f.base == null ? '' : String(f.base).replace('.', ','), iva: f.iva == null ? '' : String(f.iva).replace('.', ','),
+  total: f.total == null ? '' : String(f.total).replace('.', ','), concepto: f.concepto || '', obra_id: f.obra_id || '',
+});
+A.facturaNueva = () => {
+  if (!esComercial()) return;
+  V.sheet = { tipo: 'factura', paso: 'elegir', archivos: [], campos: { obra_id: '' }, busy: false };
+  render();
+};
+A.facturaAnadir = (modo) => {
+  const s = V.sheet; if (!s || s.tipo !== 'factura') return;
+  // El input tiene que estar en la página: en iPhone, si no lo está, el «change» no llega.
+  const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true;
+  if (modo === 'foto') { inp.accept = 'image/*'; inp.capture = 'environment'; } else inp.accept = 'application/pdf,.pdf,image/*';
+  inp.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+  document.body.appendChild(inp);
+  inp.onchange = () => {
+    const nuevos = [...(inp.files || [])]; setTimeout(() => inp.remove(), 0);
+    if (!nuevos.length || !V.sheet || V.sheet.tipo !== 'factura') return;
+    nuevos.forEach((f) => V.sheet.archivos.push(f));
+    render();
+  };
+  inp.click();
+};
+A.facturaQuitar = (i) => { const s = V.sheet; if (s && s.tipo === 'factura') { s.archivos.splice(i, 1); render(); } };
+A.facturaLeer = async () => {
+  const s = V.sheet; if (!s || s.tipo !== 'factura' || s.busy) return;
+  if (!s.archivos.length) { avisar('Haz una foto o elige un PDF.'); return; }
+  if (!navigator.onLine) { avisar('Sin conexión: no se puede subir.'); return; }
+  s.busy = true; s.paso = 'leyendo'; s.error = null; render();
+  try {
+    await cargarPdfLib();
+    const pdf = await facturasRec.armarPdf(s.archivos, window.PDFLib);
+    const f = await facturasRec.extraer(supabase, { marca: FACTURA_MARCA, obraId: s.campos.obra_id || null, pdf });
+    Object.assign(s, { paso: 'revisar', factura: f, campos: { ...facturaCamposDe(f), obra_id: s.campos.obra_id || f.obra_id || '' } });
+  } catch (e) {
+    Object.assign(s, { paso: 'elegir', error: (e && e.message) || 'error' });
+  }
+  s.busy = false;
+  if (V.sheet === s) render();
+};
+A.facturaUsarSugerida = () => {
+  const s = V.sheet; if (!s || s.tipo !== 'factura' || !s.factura) return;
+  s.campos.obra_id = s.factura.obra_sugerida_id || ''; render();
+};
+A.facturaConfirmar = async () => {
+  const s = V.sheet; if (!s || s.tipo !== 'factura' || s.busy || !s.factura) return;
+  const c = s.campos;
+  if (!c.proveedor.trim() || !c.fecha || !String(c.total).trim()) { avisar('Faltan proveedor, fecha o total.'); return; }
+  s.busy = true; s.error = null; render();
+  try {
+    const r = await facturasRec.confirmar(supabase, s.factura.id, c);
+    Object.assign(s, { paso: 'hecho', factura: r.factura, avisos: r.avisos });
+  } catch (e) { s.error = (e && e.message) || 'error'; }
+  s.busy = false;
+  if (V.sheet === s) render();
+};
+A.facturasLista = async (estado) => {
+  V.sheet = { tipo: 'facturasLista', estado: estado || 'pendiente_revision', filas: null }; render();
+  const s = V.sheet;
+  try { s.filas = await facturasRec.listar(supabase, { marca: FACTURA_MARCA, estado: s.estado }); }
+  catch (e) { s.filas = []; s.error = (e && e.message) || 'error'; }
+  if (V.sheet === s) render();
+};
+A.facturaAbrir = (id) => {
+  const s = V.sheet; const f = s && s.filas && s.filas.find((x) => x.id === id); if (!f) return;
+  V.sheet = { tipo: 'factura', paso: f.estado === 'pendiente_revision' || !f.drive_id ? 'revisar' : 'hecho', factura: f, campos: facturaCamposDe(f), archivos: [], busy: false, avisos: f.drive_error ? [f.drive_error] : [] };
+  render();
+};
+A.facturaEstado = async (id, estado) => {
+  try { await facturasRec.marcarEstado(supabase, id, estado); toast(estado === 'pagada' ? 'Marcada como pagada.' : 'Hecho.'); A.facturasLista(V.sheet && V.sheet.estado); }
+  catch (e) { avisar('No se pudo: ' + ((e && e.message) || 'error')); }
+};
+function facturaObraSelect(valor) {
+  const obras = S.obras.filter((o) => !obraCerrada(o) || o.id === valor).sort(porNumeroDesc);
+  return `<select class="inp" data-f="facturaCampo" data-k="obra_id" style="margin-top:6px">
+    <option value="">Sin obra (gasto general)</option>
+    ${obras.map((o) => `<option value="${o.id}"${o.id === valor ? ' selected' : ''}>${esc(nombreObra(o))}</option>`).join('')}
+  </select>`;
+}
+function facturaSheetHTML(s) {
+  const titulo = (t) => `<div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">${t}</div>`;
+  const err = s.error ? `<div class="sub" style="margin-top:12px;color:var(--rojo)">${esc(s.error)}</div>` : '';
+  if (s.paso === 'elegir' || s.paso === 'leyendo') {
+    const leyendo = s.paso === 'leyendo';
+    return `<div class="sheet"><div>
+      ${titulo('Subir factura')}
+      <div class="sub" style="margin-top:6px">Haz una foto por página (con buena luz y el papel plano) o elige el PDF.</div>
+      <div class="lbl" style="margin-top:16px">Obra</div>
+      ${facturaObraSelect(s.campos.obra_id)}
+      <div class="col g8" style="margin-top:14px">${s.archivos.map((f, i) => `<div class="card row" style="padding:10px 12px">
+        <div class="grow" style="font:500 14px var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name) ? 'PDF' : 'Foto'} ${i + 1} · ${esc(f.name || '')}</div>
+        ${leyendo ? '' : `<button class="pill" data-a="facturaQuitar" data-i="${i}">Quitar</button>`}</div>`).join('')}</div>
+      ${leyendo ? '<div class="sub" style="margin-top:16px">Preparando el PDF y leyendo la factura… (unos segundos)</div>' : `
+      <div class="row g8" style="margin-top:12px">
+        <button class="btn btn-gris" data-a="facturaAnadir" data-s="foto" style="border-radius:14px">${s.archivos.length ? '+ Otra foto' : 'Hacer foto'}</button>
+        <button class="btn btn-gris" data-a="facturaAnadir" data-s="pdf" style="border-radius:14px">Elegir archivo</button>
+      </div>`}
+      ${err}
+      <div class="row g8" style="margin-top:16px">
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-verde" data-a="facturaLeer" ${leyendo || !s.archivos.length ? 'disabled' : ''} style="font-size:14px">Leer factura</button>
+      </div>
+    </div></div>`;
+  }
+  const f = s.factura || {};
+  const c = s.campos;
+  const campo = (k, et, tipo = 'text', extra = '') => `<label class="col" style="gap:4px;margin-top:10px"><span class="lbl">${et}</span>
+    <input class="inp" data-f="facturaCampo" data-k="${k}" type="${tipo}" value="${esc(c[k] || '')}" ${extra} autocomplete="off"></label>`;
+  if (s.paso === 'hecho') {
+    const av = (s.avisos || []).filter(Boolean);
+    return `<div class="sheet"><div>
+      ${titulo('Factura guardada')}
+      <div class="sub" style="margin-top:8px">${esc([f.proveedor, f.numero].filter(Boolean).join(' · '))}${f.total != null ? ' · ' + eur(f.total) : ''}</div>
+      <div class="tiny" style="margin-top:6px">${esc(facturasRec.ESTADOS[f.estado] || f.estado || '')}</div>
+      ${f.drive_url ? `<a class="pill" href="${esc(f.drive_url)}" target="_blank" rel="noopener" style="display:inline-block;margin-top:12px;padding:9px 12px;text-decoration:none">Copia contable en Drive</a>` : ''}
+      ${f.drive_obra_url ? `<a class="pill" href="${esc(f.drive_obra_url)}" target="_blank" rel="noopener" style="display:inline-block;margin:12px 0 0 6px;padding:9px 12px;text-decoration:none">En la carpeta de la obra</a>` : ''}
+      ${av.length ? `<div class="tiny" style="margin-top:12px;color:var(--ambar-o)">${esc(av.join(' '))}</div><button class="pill" data-a="facturaConfirmar" style="margin-top:8px">Reintentar Drive</button>` : ''}
+      ${err}
+      <div class="row g8" style="margin-top:16px">
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cerrar</button>
+        <button class="btn btn-verde" data-a="facturaNueva" style="font-size:14px">Subir otra</button>
+      </div>
+    </div></div>`;
+  }
+  const sug = f.obra_sugerida_id && f.obra_sugerida_id !== c.obra_id ? S.obras.find((o) => o.id === f.obra_sugerida_id) : null;
+  const notas = f.datos_ia && f.datos_ia.notas;
+  return `<div class="sheet"><div>
+    ${titulo('Revisa la factura')}
+    <div class="sub" style="margin-top:6px">${f.ia_error ? esc(f.ia_error) : 'La ha leído la IA: comprueba cada dato antes de confirmar.'}${f.datos_ia && f.datos_ia.confianza ? ' Confianza: ' + esc(f.datos_ia.confianza) + '.' : ''}</div>
+    ${notas ? `<div class="tiny" style="margin-top:6px;color:var(--ambar-o)">${esc(notas)}</div>` : ''}
+    ${campo('proveedor', 'Proveedor')}
+    <div class="row g8">${campo('cif', 'CIF')}${campo('numero', 'Nº factura')}</div>
+    ${campo('fecha', 'Fecha', 'date')}
+    <div class="row g8">${campo('base', 'Base', 'text', 'inputmode="decimal"')}${campo('iva', 'IVA', 'text', 'inputmode="decimal"')}</div>
+    ${campo('total', 'TOTAL', 'text', 'inputmode="decimal" style="box-shadow:0 0 0 2px var(--ambar)"')}
+    ${campo('concepto', 'Concepto')}
+    <div class="lbl" style="margin-top:10px">Obra</div>
+    ${facturaObraSelect(c.obra_id)}
+    ${sug ? `<button class="pill" data-a="facturaUsarSugerida" style="margin-top:8px">La IA sugiere: ${esc(nombreObra(sug))}</button>` : ''}
+    ${err}
+    <div class="row g8" style="margin-top:16px">
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Luego</button>
+      <button class="btn btn-verde" data-a="facturaConfirmar" ${s.busy ? 'disabled' : ''} style="font-size:14px">${s.busy ? 'Guardando…' : 'Confirmar y archivar'}</button>
+    </div>
+  </div></div>`;
+}
+function facturasListaHTML(s) {
+  const pest = Object.entries(facturasRec.ESTADOS).map(([k, t]) => `<button class="pill${s.estado === k ? ' pill-verde' : ''}" data-a="facturasLista" data-e="${k}">${t}</button>`).join('');
+  const filas = s.filas;
+  return `<div class="sheet"><div>
+    <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Facturas recibidas</div>
+    <div class="row g8" style="margin-top:12px;flex-wrap:wrap">${pest}</div>
+    <div class="lista-obras" style="margin-top:12px">
+      ${filas === null ? '<div class="sub" style="padding:14px 4px">Cargando…</div>'
+        : !filas.length ? `<div class="sub" style="padding:14px 4px">${s.error ? esc(s.error) : 'No hay ninguna.'}</div>`
+        : filas.map((f) => {
+          const o = f.obra_id ? S.obras.find((x) => x.id === f.obra_id) : null;
+          return `<div class="row g8" style="align-items:center"><button class="fila-obra grow" data-a="facturaAbrir" data-id="${f.id}">${esc(f.proveedor || 'Sin leer')}${f.total != null ? ' · ' + eur(f.total) : ''}<small>${esc([f.fecha ? fechaCorta(f.fecha) : '', f.numero, o ? nombreObra(o) : 'Sin obra'].filter(Boolean).join(' · '))}${f.drive_error ? ' · ⚠ Drive' : ''}</small></button>
+          ${veCostes() && f.estado === 'revisada' ? `<button class="pill pill-verde" data-a="facturaEstado" data-id="${f.id}" data-e="pagada">Pagada</button>` : ''}</div>`;
+        }).join('')}
+    </div>
+    <div class="row g8" style="margin-top:14px">
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cerrar</button>
+      <button class="btn btn-verde" data-a="facturaNueva" style="font-size:14px">Subir factura</button>
+    </div>
+  </div></div>`;
+}
+
 /* --- los dos PDF ------------------------------------------------------------ */
 let libPdfLib = null;
 function cargarPdfLib() {
@@ -13966,6 +14149,8 @@ function nav(v) {
 /* --- sheets --- */
 function sheet() {
   const s = V.sheet;
+  if (s.tipo === 'factura') return facturaSheetHTML(s);
+  if (s.tipo === 'facturasLista') return facturasListaHTML(s);
   if (s.tipo === 'menuUsuario') {
     const u = yo();
     return `<div class="sheet"><div>
@@ -13973,6 +14158,7 @@ function sheet() {
       <div style="font:600 22px/1.15 var(--cond);margin-top:14px">${esc(u.nombre)}</div>
       <div class="sub" style="margin-top:4px">${rolNombre(u.rol)}</div>
       <button class="btn btn-gris" data-a="abrirAvatar" style="margin-top:18px;border-radius:14px">Cambiar mi foto</button>
+      ${esComercial() ? '<button class="btn btn-gris" data-a="facturaNueva" style="margin-top:8px;border-radius:14px">Subir factura</button><button class="btn btn-gris" data-a="facturasLista" style="margin-top:8px;border-radius:14px">Facturas recibidas</button>' : ''}
       <div class="row g8" style="margin-top:8px">
         <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
         <button class="btn btn-rojo" data-a="salir" style="font-size:14px">Salir</button>
@@ -15589,6 +15775,15 @@ document.addEventListener('click', (e) => {
   if (a === 'imprimirPlanillaGuardada') return A.imprimirPlanillaGuardada();
   if (a === 'planillaDrive') return A.planillaDrive();
   if (a === 'parteDrive') return A.parteDrive(d.id);
+  if (a === 'facturaNueva') return A.facturaNueva();
+  if (a === 'facturaAnadir') return A.facturaAnadir(d.s);
+  if (a === 'facturaQuitar') return A.facturaQuitar(Number(d.i));
+  if (a === 'facturaLeer') return A.facturaLeer();
+  if (a === 'facturaConfirmar') return A.facturaConfirmar();
+  if (a === 'facturaUsarSugerida') return A.facturaUsarSugerida();
+  if (a === 'facturasLista') return A.facturasLista(d.e);
+  if (a === 'facturaAbrir') return A.facturaAbrir(d.id);
+  if (a === 'facturaEstado') return A.facturaEstado(d.id, d.e);
   if (a === 'compartirPlanilla') return A.compartirPlanilla();
   if (a === 'imprimirPlanilla') return A.imprimirPlanilla();
   if (a === 'exportarPlanillaCSV') return A.exportarPlanillaCSV();
@@ -15850,6 +16045,7 @@ document.addEventListener('input', (e) => {
   if (f === 'legEmpresa') { S.leg = S.leg || {}; S.leg[t.dataset.k] = t.value; return; }
   if (f === 'legBuscar') { if (V.sheet && V.sheet.tipo === 'legCliente') V.sheet.buscar = t.value; return; }
   if (f === 'buscarObraLeg') { if (V.sheet && V.sheet.tipo === 'legObra') { V.sheet.buscar = t.value; const caja = document.querySelector('.lista-obras'); if (caja) { const tmp = document.createElement('div'); tmp.innerHTML = sheet(); const nueva = tmp.querySelector('.lista-obras'); if (nueva) caja.innerHTML = nueva.innerHTML; } } return; }
+  if (f === 'facturaCampo') { if (V.sheet && V.sheet.tipo === 'factura') V.sheet.campos[t.dataset.k] = t.value; return; }
   if (f === 'buscarObraParte') {
     if (!V.sheet || V.sheet.tipo !== 'nuevoParteObra') return;
     V.sheet.buscar = t.value;
