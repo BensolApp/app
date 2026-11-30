@@ -24,7 +24,7 @@ Las migraciones SQL y el código de las Edge Functions **no están en este repos
   - Escapar todo dato que se pinte con `esc()`.
   - No usar `alert`, `confirm` ni `prompt`: confirmaciones en pantalla.
   - Los `<input type="file">` deben estar añadidos al DOM (si no, fallan en iPhone).
-- `sw.js`: service worker. **Subir la versión de caché en cada cambio web** (`bensol-vN` → `N+1`; ahora `bensol-v21`). El código se sirve red-primero; imágenes y `vendor/` desde caché. Todo archivo listado en el precaché tiene que existir (un 404 rompe la instalación).
+- `sw.js`: service worker. **Subir la versión de caché en cada cambio web** (`bensol-vN` → `N+1`; ahora `bensol-v22`). El código se sirve red-primero; imágenes y `vendor/` desde caché. Todo archivo listado en el precaché tiene que existir (un 404 rompe la instalación).
 - `supabase-client.js` (cliente, supabase-js fijado a una versión exacta), `supabase-auth.js` (login por perfil y PIN), `supabase-db.js` (acceso a datos, exporta `Bensol.db`).
 - `visitas-schemas.js` (tipos de visita y esquemas de toma de datos, con `loQueFalta`, condiciones `si: {campo, incluye}`, `capitulosDeFicha`), `visitas-form.js`, `visitas-db.js`.
 - `presu-idiomas.js`: textos del presupuesto en es / en / ca / de.

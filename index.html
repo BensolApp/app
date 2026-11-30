@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icon-180.png?v=5">
 <link rel="icon" href="icon-192.png?v=5">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Dancing+Script:wght@500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 :root{
   --tinta:#14170f; --papel:#f5f4ef; --blanco:#fff;
@@ -27,7 +27,6 @@
   --sans:'Barlow',system-ui,-apple-system,sans-serif;
   --cond:'Barlow Semi Condensed','Barlow',system-ui,sans-serif;
   --mono:'IBM Plex Mono',ui-monospace,monospace;
-  --script:'Dancing Script',cursive;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden}
@@ -252,7 +251,7 @@ a:hover{color:var(--tinta)}
   background:linear-gradient(180deg,rgba(16,16,16,.55) 0%,rgba(16,16,16,.35) 34%,rgba(16,16,16,.55) 64%,rgba(16,16,16,.85) 100%);
 }
 .login-marca{position:relative;z-index:1}
-.login-lema{font:400 16px/1.35 var(--script);color:#f2b92f;margin-top:8px;text-shadow:0 1px 8px rgba(0,0,0,.75)}
+.login-lema{font:500 11px/1.35 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:#f2b92f;margin-top:10px;text-shadow:0 1px 8px rgba(0,0,0,.75)}
 .login-claim{
   position:absolute;top:calc(52px + var(--safe-t));right:22px;text-align:right;
   font:500 11px/1.65 var(--mono);letter-spacing:.18em;text-transform:uppercase;
@@ -7105,8 +7104,8 @@ function pintarPlanilla(userId, mesBase) {
         <div class="nm">${esc(nombreLegal(userId))}</div></div>
       <div><div class="lb">Por la empresa</div>
         <div class="zn" style="flex-direction:column;gap:1mm">
-          ${selloNombre ? `<div style="font:500 24px var(--script);line-height:1">${esc(selloNombre)}</div>` : ''}
-          <img src="logo-trans.png?v=5" alt="" style="height:9mm;opacity:.9"></div>
+          <img src="logo-trans.png?v=5" alt="" style="height:9mm;opacity:.9">
+          ${selloNombre ? docValidado(selloNombre, quien.rol === 'admin' ? 'Administración' : 'Encargado de obra') : ''}</div>
         <div class="nm">${esc(selloNombre || S.empresa)}</div></div>
     </div>
     ${docPie()}
@@ -15241,22 +15240,28 @@ const DOC_CSS = `<style>
 .bd .dat .lb{background:#f2f2f2;font-weight:700;font-size:7.5pt;text-transform:uppercase;width:26mm;white-space:nowrap}
 .bd .sec{font-family:"Arial Narrow",Arial,sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.5pt;font-size:10pt;background:#fff;color:#1a1a1a;padding:1.3mm 2mm;margin:5mm 0 0;border:.5pt solid #1a1a1a;border-bottom:1.5pt solid #1a1a1a}
 .bd .box{border:.5pt solid #1a1a1a;border-top:0;padding:2mm;white-space:pre-wrap}
-.bd .grd th{background:#f2f2f2;border:.5pt solid #1a1a1a;font-size:7pt;text-transform:uppercase;text-align:left;padding:1.2mm 2mm;letter-spacing:.2pt}
+.bd .grd th{background:#f2f2f2;border:.5pt solid #1a1a1a;font-size:6.5pt;text-transform:uppercase;text-align:left;padding:1.2mm 2mm;letter-spacing:.4pt}
+.bd .grd th.num{text-align:right}
 .bd .grd td{border-left:.5pt solid #1a1a1a;border-right:.5pt solid #1a1a1a;border-bottom:.5pt solid #bfbfbf;padding:1.1mm 2mm}
 .bd .grd tr:last-child td{border-bottom:.5pt solid #1a1a1a}
 .bd .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .bd .sub td{background:#fff4cc;font-weight:700;border:.5pt solid #1a1a1a}
 .bd .tot td{background:#fabf10;font-weight:700;font-size:10.5pt;border:.5pt solid #1a1a1a;padding:1.8mm 2mm;white-space:nowrap;text-transform:uppercase}
 .bd .inc{border:.5pt solid #c62828;margin-top:4mm}
-.bd .inc .h{background:#fff;color:#c62828;font-weight:700;font-size:7.5pt;text-transform:uppercase;padding:1.2mm 2mm;border-bottom:.5pt solid #c62828}
+.bd .inc .h{background:#fff;color:#c62828;font-weight:700;font-size:6.5pt;text-transform:uppercase;letter-spacing:.4pt;padding:1.2mm 2mm;border-bottom:.5pt solid #c62828}
 .bd .fir{display:flex;margin-top:6mm;border:.5pt solid #1a1a1a;border-top-width:.5pt}
 .bd .fir>div{flex:1;border-left:.5pt solid #1a1a1a;display:flex;flex-direction:column}
 .bd .fir>div:first-child{border-left:0}
-.bd .fir .lb{background:#f2f2f2;font-weight:700;font-size:7pt;text-transform:uppercase;padding:1.2mm 2mm;border-bottom:.5pt solid #1a1a1a}
+.bd .fir .lb{background:#f2f2f2;font-weight:700;font-size:6.5pt;text-transform:uppercase;letter-spacing:.4pt;padding:1.2mm 2mm;border-bottom:.5pt solid #1a1a1a}
 .bd .fir .zn{height:24mm;display:flex;align-items:center;justify-content:center;padding:1mm 2mm}
 .bd .fir .nm{border-top:.5pt solid #1a1a1a;padding:1.2mm 2mm;font-size:8pt}
 .bd .pie{margin-top:6mm;border-top:1.5pt solid #fabf10;padding-top:1.5mm;font-size:6.5pt;color:#5c5c5c;display:flex;justify-content:space-between;gap:4mm}
 .bd .nota{font-size:7pt;color:#5c5c5c;margin-top:2mm}
+.bd .val{width:100%;padding:0 2mm;text-align:left}
+.bd .val .n{font-family:"Arial Narrow",Arial,sans-serif;font-weight:700;font-size:11pt;text-transform:uppercase;letter-spacing:.6pt;line-height:1.1}
+.bd .val .r{font-size:7pt;text-transform:uppercase;letter-spacing:.4pt;color:#5c5c5c;margin-top:.6mm}
+.bd .val .l{border-top:.5pt solid #1a1a1a;margin-top:2mm;padding-top:1mm;font-family:"IBM Plex Mono",Consolas,monospace;font-size:6.5pt;color:#1a1a1a;letter-spacing:.2pt;display:flex;justify-content:space-between;gap:2mm}
+.bd .val .k{display:inline-block;background:#fabf10;color:#1a1a1a;font-weight:700;padding:0 1mm;margin-right:1mm}
 </style>`;
 // Cabecera de control. `ref` es el número del documento (PT-0012, mes…).
 function docCabecera(titulo, codigo, ref, fecha, rev) {
@@ -15276,6 +15281,14 @@ function docDatos(pares) {
     filas.push(`<tr><td class="lb">${esc(a[0])}</td><td${b ? '' : ' colspan="3"'}>${a[2] ? a[1] : esc(a[1])}</td>${b ? `<td class="lb">${esc(b[0])}</td><td>${b[2] ? b[1] : esc(b[1])}</td>` : ''}</tr>`);
   }
   return `<table class="dat">${filas.join('')}</table>`;
+}
+// Validación digital (sustituye a la firma manuscrita): nombre, rol y una
+// línea en mono con fecha/hora y referencia del documento.
+function docValidado(nombre, rol, cuando, ref) {
+  const d = cuando ? new Date(cuando) : new Date();
+  const ts = isNaN(d) ? '' : fechaDoc(d.toISOString()) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  return `<div class="val"><div class="n">${esc(nombre || '—')}</div><div class="r">${esc(rol)}</div>
+    <div class="l"><span><span class="k">✓</span>VALIDADO DIGITALMENTE</span><span>${esc(ts)}${ref ? ' · Nº ' + esc(ref) : ''}</span></div></div>`;
 }
 function docPie() {
   return `<div class="pie"><div>${esc(S.empresa || 'BENSOL Ingeniería, S.R.L.')}${S.cif ? ' · CIF ' + esc(S.cif) : ''} · C/ Can Calafat 21, Nave 1, Pol. Ind. Son Oms · 07199 Palma (Illes Balears)</div><div style="white-space:nowrap">info@bensolic.es · www.bensolic.es</div></div>`;
@@ -15327,8 +15340,7 @@ function imprimirParteHTML(p) {
         <div class="nm">${p.firma ? esc(p.firmante || '') : p._previa ? 'Pendiente de firma' : 'Sin firma'}</div></div>
       <div><div class="lb">Encargado · ${esc(S.empresa || 'BENSOL')}</div>
         <div class="zn" style="flex-direction:column;gap:1mm">
-          <div style="font:500 26px var(--script);line-height:1">${esc(autor)}</div>
-          <div style="font-size:5.5pt;color:#5c5c5c;text-transform:uppercase;letter-spacing:.3pt">Firma digital generada por la app</div></div>
+          ${p._previa ? '<span style="font-weight:700;font-size:8pt;color:#5c5c5c;letter-spacing:.5pt">PENDIENTE DE VALIDAR</span>' : docValidado(autor, 'Encargado de obra', p.creado || (p.fecha ? p.fecha + 'T12:00' : null), p.ref)}</div>
         <div class="nm">${esc(autor)}</div></div>
     </div>
     ${p.adjuntos.filter((a) => a.img && a.data).length ? `<div class="sec corte">Reportaje fotográfico</div>
