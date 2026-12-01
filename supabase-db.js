@@ -465,6 +465,18 @@ export async function crearParte(parte) {
   return unwrap(await supabase.from('partes').insert(parte).select().single());
 }
 
+// El parte con sus horas, materiales, fases y reparto en una sola llamada y una
+// sola transacción (sql/etapa117). Idempotente por `p.id`. Devuelve null si la
+// función aún no está en el servidor: entonces se guarda por el camino de siempre.
+export async function crearParteCompleto(p) {
+  const { data, error } = await supabase.rpc('crear_parte', { p });
+  if (error) {
+    if (error.code === 'PGRST202' || (/crear_parte/.test(error.message || '') && /schema cache|could not find|does not exist/i.test(error.message || ''))) return null;
+    throw new Error(error.message);
+  }
+  return data;
+}
+
 export async function actualizarParte(id, cambios) {
   return unwrap(await supabase.from('partes').update(cambios).eq('id', id).select().single());
 }
@@ -931,7 +943,7 @@ export default {
   fichajeAbierto, ficharEntrada, ficharSalida, corregirFichaje, crearFichajeManual, importarFichajes, borrarFichaje,
   fichajesDelDia, listarFichajes, escucharFichajes,
   listarPartes, crearParte, actualizarParte, guardarHorasParte, guardarMaterialesParte,
-  listarHorasPartes, listarMaterialesPartes, borrarParte, enviarParteCorreo,
+  listarHorasPartes, listarMaterialesPartes, borrarParte, enviarParteCorreo, crearParteCompleto,
   subirAdjunto, listarAdjuntosPartes, urlsFirmadas, descargarAdjunto, borrarAdjunto,
   subirAvatar, urlsFirmadasAvatar, guardarMiAvatar, guardarAvatarDe, borrarAvatar,
   guardarPlanillaFirmada,
