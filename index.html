@@ -11660,7 +11660,7 @@ function textosDelPresu(d) {
     t.push(l.descripcion, l.detalle_tecnico, partesSeccion(l.seccion)[1]);
     if (l.origen_inputs && l.origen_inputs.fv2) t.push(l.origen_inputs.nota, l.origen_inputs.condiciones);
   });
-  t.push(d.titulo);
+  t.push(d.titulo, d.iva_nota);
   return [...new Set(t.map((x) => String(x == null ? '' : x).trim()).filter(Boolean))];
 }
 /** Trae (y guarda) las traducciones del presupuesto; devuelve la función que traduce un texto. */
@@ -11688,11 +11688,17 @@ async function traduccionesPresu(d, idioma) {
 /** Una copia del presupuesto con las líneas traducidas, lista para el PDF. */
 function presuTraducido(d, tr) {
   const trSec = (n) => { const [pre, nombre] = partesSeccion(n); return nombre ? pre + tr(nombre) : n; };
-  return Object.assign({}, d, { titulo: d.titulo ? tr(d.titulo) : d.titulo, lineas: (d.lineas || []).map((l) => Object.assign({}, l, {
+  return Object.assign({}, d, { titulo: d.titulo ? tr(d.titulo) : d.titulo, iva_nota: d.iva_nota ? tr(d.iva_nota) : d.iva_nota, lineas: (d.lineas || []).map((l) => Object.assign({}, l, {
     descripcion: tr(l.descripcion), detalle_tecnico: l.detalle_tecnico ? tr(l.detalle_tecnico) : l.detalle_tecnico, seccion: trSec(l.seccion), _cap: pcalc.indiceCapitulo(l.seccion, V.bp.grupos),
     origen_inputs: l.origen_inputs && l.origen_inputs.fv2 ? Object.assign({}, l.origen_inputs, { nota: l.origen_inputs.nota ? tr(l.origen_inputs.nota) : l.origen_inputs.nota, condiciones: l.origen_inputs.condiciones ? tr(l.origen_inputs.condiciones) : l.origen_inputs.condiciones }) : l.origen_inputs,
   })) });
 }
+// IVA del presupuesto (etapa118): 21, 10 o 0 por presupuesto; sin la columna, 21.
+const IVA_TIPOS = [21, 10, 0];
+const ivaPresu = (d) => { const n = d && d.iva_pct != null && d.iva_pct !== '' ? Number(d.iva_pct) : 21; return IVA_TIPOS.includes(n) ? n : 21; };
+const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+/** Base, cuota y total con IVA: la cuota se redondea y el total es base + cuota (cuadran al céntimo). */
+const totalesIva = (base, iva) => { const b = r2(base || 0), cuota = r2(b * iva / 100); return { base: b, cuota, total: r2(b + cuota) }; };
 function imprimirPresupuestoHTML(d, idioma, tr) {
   idioma = idiomas.idiomaValido(idioma);
   if (idioma !== 'es') d = presuTraducido(d, tr || ((x) => x));
@@ -11705,8 +11711,8 @@ function imprimirPresupuestoHTML(d, idioma, tr) {
   const secciones = pcalc.agruparPorCapitulos(lineas, (l) => l.seccion || T.otros, V.bp.grupos, (l) => (l._cap != null ? l._cap : pcalc.indiceCapitulo(l.seccion, V.bp.grupos)));
   const resumenCap = d.categoria !== 'solar' && secciones.length > 1 && secciones.some((x) => x.ord < 1e6 && x.ord !== pcalc.indiceCapitulo('Otros', V.bp.grupos));
   const subCap = (ls) => ls.reduce((t, l) => t + Number(l.precio_venta || 0), 0);
-  const iva = lineas.length ? Number(lineas[0].iva == null ? 21 : lineas[0].iva) : 21;
-  const total = Number(d.total_venta || 0);
+  const iva = ivaPresu(d);
+  const tot = totalesIva(d.total_venta, iva), total = tot.base;
 
   // Rótulos de la rejilla por idioma (los textos del pie y totales siguen en idiomas.textosPDF).
   const COL = { es: ['Descripción', 'Cant.', 'Ud', 'Precio', 'Importe', 'Fecha', 'Asunto'], en: ['Description', 'Qty', 'Unit', 'Price', 'Amount', 'Date', 'Subject'], ca: ['Descripció', 'Quant.', 'Ut', 'Preu', 'Import', 'Data', 'Assumpte'], de: ['Beschreibung', 'Menge', 'Einh.', 'Preis', 'Betrag', 'Datum', 'Betreff'] }[idioma] || ['Descripción', 'Cant.', 'Ud', 'Precio', 'Importe', 'Fecha', 'Asunto'];
@@ -11734,8 +11740,9 @@ function imprimirPresupuestoHTML(d, idioma, tr) {
     <table class="dat corte" style="margin-top:5mm;width:95mm;margin-left:auto">
       ${d.dto_global_pct ? `<tr><td colspan="2" style="font-size:7.5pt;color:#5c5c5c">${esc(idiomas.rellena(T.incluye_dto, { n: d.dto_global_pct }))}</td></tr>` : ''}
       <tr><td class="lb">${esc(T.total_sin_iva)}</td><td class="num" style="font-weight:700">${eur(total)}</td></tr>
-      <tr><td class="lb">${esc(T.iva)} ${iva} %</td><td class="num">${eur(total * iva / 100)}</td></tr>
-      <tr class="tot"><td>${esc(T.total_con_iva)}</td><td class="num">${eur(total * (1 + iva / 100))}</td></tr>
+      <tr><td class="lb">${esc(T.iva)} ${iva} %</td><td class="num">${eur(tot.cuota)}</td></tr>
+      <tr class="tot"><td>${esc(T.total_con_iva)}</td><td class="num">${eur(tot.total)}</td></tr>
+      ${d.iva_nota && iva !== 21 ? `<tr><td colspan="2" style="font-size:7.5pt;color:#5c5c5c">${esc(d.iva_nota)}</td></tr>` : ''}
     </table>
     <div class="nota" style="margin-top:4mm">${esc(idiomas.rellena(T.pie, { n: Number(d.validez_dias || 15) + Number(d.prorroga_dias || 0) }))}</div>
     ${docPie()}
@@ -11892,6 +11899,7 @@ function vPresupuestoVer() {
         <span class="num" style="font-size:22px">${eur(d.total_venta)}</span>
       </div>
       ${d.dto_global_pct ? `<div class="tiny" style="margin-top:6px;text-align:right">Incluye −${d.dto_global_pct} % al pie</div>` : ''}
+      ${ivaPresuHTML(d)}
       ${costeMargenHTML(d.total_coste, d.total_venta, lineas.filter((l) => l.precio_coste == null).length, Number(d.total_bruto || 0) + Number(d.total_dto_linea || 0), d.categoria)}
       ${avisoTeslaHTML(lineas, d.categoria)}
       ${d.motor_version === 'teamleader'
@@ -12042,6 +12050,52 @@ A.presuTlNumero = async (v) => {
   const num = String(v || '').trim() || null; if (num === (d.tl_numero || null)) return;
   try { Object.assign(d, await visitasDB.seguimientoPresupuesto(d.id, { tl_numero: num })); toast(num ? 'Nº de Teamleader apuntado.' : 'Nº de Teamleader quitado.'); }
   catch (e) { avisar(/tl_numero|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); }
+};
+// El IVA del presupuesto en su ficha (etapa118): 21 / 10 / 0; con 0 % el motivo es obligatorio.
+function ivaPresuHTML(d) {
+  const v = V.presuVer || {}, bloq = presuBloqueado(d), sel = v.ivaSel != null ? v.ivaSel : ivaPresu(d);
+  const t = totalesIva(d.total_venta, sel);
+  const fila = (txt, n, b) => `<div class="row tiny" style="justify-content:space-between;gap:10px;margin-top:6px${b ? ';font-weight:700' : ''}"><span>${txt}</span><span>${eur(n)}</span></div>`;
+  return `<div style="margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(20,23,15,.045)">
+    <div class="row g8" style="align-items:center;flex-wrap:wrap"><span class="lbl" style="font-size:11px;flex:none">IVA</span>
+      ${bloq ? `<b>${sel} %</b>` : IVA_TIPOS.map((n) => `<div class="chip ${sel === n ? 'sel' : ''}" data-a="presuIva" data-v="${n}">${n} %</div>`).join('')}</div>
+    ${v.ivaSel != null && !bloq ? `<input class="inp" data-f="presuIvaNota" value="${esc(v.ivaNota || '')}" placeholder="${sel === 0 ? 'Motivo (obligatorio): p. ej. inversión del sujeto pasivo' : 'Nota para el PDF (opcional): p. ej. reforma de vivienda'}" style="margin-top:8px">
+      <button class="pill" data-a="presuIvaGuardar" style="margin-top:8px;padding:9px 12px;background:var(--tinta);color:#fff" ${v.ivaBusy ? 'disabled' : ''}>${v.ivaBusy ? 'Guardando…' : 'Guardar IVA ' + sel + ' %'}</button>`
+      : d.iva_nota && sel !== 21 ? `<div class="tiny" style="margin-top:6px">${esc(d.iva_nota)}</div>` : ''}
+    ${fila('IVA ' + sel + ' %', t.cuota)}${fila('Total con IVA', t.total, true)}
+  </div>`;
+}
+// Guarda el IVA. Si falta una columna en el servidor (etapa118 sin aplicar), se reintenta sin ella; sin ninguna, queda solo en esta pantalla (el PDF de ahora la usa).
+async function guardarIvaPresu(d, pct, nota) {
+  const cambios = { iva_pct: pct, iva_nota: nota || null };
+  for (;;) {
+    try { Object.assign(d, cambios, await visitasDB.seguimientoPresupuesto(d.id, cambios)); return true; }
+    catch (e) {
+      const m = msgError(e), falta = Object.keys(cambios).find((k) => m.includes(k));
+      if (!falta || !/column|schema cache/i.test(m)) throw e;
+      delete cambios[falta];
+      if (!Object.keys(cambios).length) { Object.assign(d, { iva_pct: pct, iva_nota: nota || null }); return false; }
+    }
+  }
+}
+A.presuIva = async (n) => {
+  const v = V.presuVer, d = v && v.datos; n = Number(n);
+  if (!d || v.ivaBusy || !IVA_TIPOS.includes(n) || presuBloqueado(d)) return;
+  if (n !== 21) { v.ivaSel = n; v.ivaNota = d.iva_nota || ''; render(); return; }
+  return A.presuIvaGuardar(21);
+};
+A.presuIvaGuardar = async (forzado) => {
+  const v = V.presuVer, d = v && v.datos; if (!d || v.ivaBusy) return;
+  const pct = forzado != null ? forzado : v.ivaSel, nota = pct === 21 ? '' : String(v.ivaNota || '').trim();
+  if (pct == null) return;
+  if (pct === 0 && !nota) { avisar('Con IVA 0 % hay que escribir el motivo (p. ej. inversión del sujeto pasivo).'); return; }
+  v.ivaBusy = true; render();
+  try {
+    const ok = await guardarIvaPresu(d, pct, nota);
+    v.ivaSel = null; v.ivaNota = '';
+    if (ok) toast('IVA ' + pct + ' % guardado.'); else avisar('IVA ' + pct + ' % solo para este PDF: falta una actualización del servidor (avisa a Administración).');
+  } catch (e) { avisar('No se pudo guardar el IVA: ' + msgError(e)); }
+  v.ivaBusy = false; render();
 };
 function seguimientoHTML(d) {
   const sg = seguimientoPresu(d);
@@ -15635,6 +15689,8 @@ document.addEventListener('click', (e) => {
   if (a === 'presuNuevo') return A.presuNuevo();
   if (a === 'presuAbrir') return A.presuAbrir(d.id);
   if (a === 'presuEditar') return A.presuEditar();
+  if (a === 'presuIva') return A.presuIva(d.v);
+  if (a === 'presuIvaGuardar') return A.presuIvaGuardar();
   if (a === 'presuAbrirAparte') return A.presuAbrirAparte();
   if (a === 'abrirAparte') return A.abrirAparte();
   if (a === 'presuPdf') return A.presuPdf();
@@ -16024,6 +16080,7 @@ document.addEventListener('input', (e) => {
   }
   if (!f) return;
   if (f.startsWith('vf')) return A.vf(f, t.dataset, t.value);
+  if (f === 'presuIvaNota') { if (V.presuVer) V.presuVer.ivaNota = t.value; return; }
   if (f === 'presuTlNumero') { clearTimeout(presuTlNumT); presuTlNumT = setTimeout(() => A.presuTlNumero(t.value), 900); return; }
   if (f === 'presuMotivoRechazo') { clearTimeout(V._tRech); V._tRech = setTimeout(() => A.presuMotivoRechazo(t.value), 800); return; }
   if (f === 'listaCompraCorreosTxt') return A.listaCompraCorreosTxt(t.value);   // sin repintar, para no perder el foco

@@ -596,7 +596,7 @@ export async function duplicarPresupuesto(id, { cliente_id, titulo }) {
   const d = await verPresupuesto(id);
   const copia = (o, campos) => { const r = {}; campos.forEach((k) => { if (o[k] !== undefined) r[k] = o[k]; }); return r; };
   const fila = Object.assign(copia(d, ['categoria', 'conjunto_reglas_id', 'tarifa_id', 'motor_version', 'modelo_id', 'estimativo_min', 'estimativo_max', 'ratio_aplicado',
-    'total_bruto', 'total_dto_linea', 'dto_global_pct', 'total_coste', 'total_venta', 'confianza', 'validez_dias']),
+    'total_bruto', 'total_dto_linea', 'dto_global_pct', 'total_coste', 'total_venta', 'confianza', 'validez_dias', 'iva_pct', 'iva_nota']),
     { cliente_id, titulo: titulo || d.titulo || null, visita_id: null, ficha_id: null, estado: 'generado', sync_estado: 'pendiente' });
   const nuevo = unwrap(await supabase.from('presupuestos').insert(fila).select().single());
   const lineas = (d.lineas || []).slice().sort((a, b) => (a.orden || 0) - (b.orden || 0)).map((l) => Object.assign(
