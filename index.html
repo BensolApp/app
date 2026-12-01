@@ -7140,7 +7140,7 @@ function pintarPlanilla(userId, mesBase) {
     <div class="nota">Horas reales de presencia según los fichajes registrados (art. 34.9 ET). Los días sin fichaje no se contabilizan como 0 h a la espera de definir su estado (vacaciones, festivo, ausencia…).</div>
     <div class="fir">
       <div><div class="lb">El trabajador</div>
-        <div class="zn">${firmaTrab ? `<img src="${esc(firmaTrab)}" alt="" style="max-height:22mm;max-width:100%;object-fit:contain">` : ''}</div>
+        <div class="zn">${firmaTrab ? `<img src="${esc(firmaTrab)}" alt="" style="max-height:22mm;max-width:100%">` : ''}</div>
         <div class="nm">${esc(nombreLegal(userId))}</div></div>
       <div><div class="lb">Por la empresa</div>
         <div class="zn" style="flex-direction:column;gap:1mm">
@@ -8334,7 +8334,7 @@ function imprimirVisitaHTML(vv) {
   const bloques = (esquema, datos) => vForm.resumenFilas(esquema, datos)
     .map((sec) => titulillo(sec.titulo) + tabla(sec.filas)).join('')
     || '<div class="nota">Sin datos.</div>';
-  const foto = (a) => `<div style="width:55mm"><img src="${a.data}" style="width:55mm;height:41mm;object-fit:cover;display:block"><div style="font-size:6.5pt;color:#5c5c5c;margin-top:.5mm">${esc(a.descripcion || '')}</div></div>`;
+  const foto = (a) => `<div style="width:55mm">${docFoto(a.data)}<div style="font-size:6.5pt;color:#5c5c5c;margin-top:.5mm">${esc(a.descripcion || '')}</div></div>`;
   const fotosDe = (cat) => {
     const lista = adj.filter((a) => a.data && String(a.campo_ref || '').startsWith(cat + '.'));
     if (!lista.length) return '';
@@ -15351,7 +15351,7 @@ const DOC_CSS = `<style>
 // Cabecera de control. `ref` es el número del documento (PT-0012, mes…).
 function docCabecera(titulo, codigo, ref, fecha, rev) {
   return `<table class="ctl"><tr>
-    <td rowspan="2" style="width:46mm;text-align:center;padding:2mm"><img src="logo-trans.png?v=5" alt="BENSOL" style="height:15mm;max-width:42mm;object-fit:contain"></td>
+    <td rowspan="2" style="width:46mm;text-align:center;padding:2mm"><img src="logo-trans.png?v=5" alt="BENSOL" style="height:15mm;max-width:42mm"></td>
     <td rowspan="2" class="tt" style="font-size:15pt;text-align:center">${esc(titulo)}${ref ? `<div style="font:400 9pt Arial,sans-serif;letter-spacing:0;text-transform:none;margin-top:1mm">Nº ${esc(ref)}</div>` : ''}</td>
     <td class="lb">Documento</td><td class="vl">${esc(codigo)}</td></tr>
     <tr><td class="lb">Rev. / Fecha</td><td class="vl">${esc(rev || '00')} · ${esc(fecha || '')}</td></tr>
@@ -15367,6 +15367,9 @@ function docDatos(pares) {
   }
   return `<table class="dat">${filas.join('')}</table>`;
 }
+// Foto en documentos: caja fija de 55×41 mm con la imagen entera y centrada.
+// Sin object-fit: html2canvas (PDF) no lo respeta y estiraba las fotos.
+const docFoto = (src) => `<div style="width:55mm;height:41mm;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#f2f2f2"><img src="${esc(src)}" alt="" style="display:block;max-width:100%;max-height:100%;width:auto;height:auto"></div>`;
 // Validación digital (sustituye a la firma manuscrita): nombre, rol y una
 // línea en mono con fecha/hora y referencia del documento.
 function docValidado(nombre, rol, cuando, ref) {
@@ -15421,7 +15424,7 @@ function imprimirParteHTML(p) {
     ${p.obs ? `<div class="sec">Observaciones del cliente</div><div class="box">${esc(p.obs)}</div>` : ''}
     <div class="fir">
       <div><div class="lb">Conforme cliente</div>
-        <div class="zn">${p._previa && !p.firma ? '<span style="font-weight:700;font-size:8pt;color:#5c5c5c;letter-spacing:.5pt">FIRMA PENDIENTE</span>' : imgFirma(p.firma) ? `<img src="${esc(imgFirma(p.firma))}" style="max-width:100%;max-height:22mm;object-fit:contain">` : '<span style="font-style:italic;font-size:8pt;color:#5c5c5c;text-align:center">Cliente no presente en la finalización de los trabajos. Parte emitido sin firma del cliente.</span>'}</div>
+        <div class="zn">${p._previa && !p.firma ? '<span style="font-weight:700;font-size:8pt;color:#5c5c5c;letter-spacing:.5pt">FIRMA PENDIENTE</span>' : imgFirma(p.firma) ? `<img src="${esc(imgFirma(p.firma))}" style="max-width:100%;max-height:22mm">` : '<span style="font-style:italic;font-size:8pt;color:#5c5c5c;text-align:center">Cliente no presente en la finalización de los trabajos. Parte emitido sin firma del cliente.</span>'}</div>
         <div class="nm">${p.firma ? esc(p.firmante || '') : p._previa ? 'Pendiente de firma' : 'Sin firma'}</div></div>
       <div><div class="lb">Encargado · ${esc(S.empresa || 'BENSOL')}</div>
         <div class="zn" style="flex-direction:column;gap:1mm">
@@ -15429,7 +15432,7 @@ function imprimirParteHTML(p) {
         <div class="nm">${esc(autor)}</div></div>
     </div>
     ${p.adjuntos.filter((a) => a.img && a.data).length ? `<div class="sec corte">Reportaje fotográfico</div>
-      <div style="display:flex;flex-wrap:wrap;gap:2mm;border:.5pt solid #1a1a1a;border-top:0;padding:2mm">${p.adjuntos.filter((a) => a.img && a.data).map((a) => `<img src="${a.data}" style="width:55mm;height:41mm;object-fit:cover">`).join('')}</div>` : ''}
+      <div style="display:flex;flex-wrap:wrap;gap:2mm;border:.5pt solid #1a1a1a;border-top:0;padding:2mm">${p.adjuntos.filter((a) => a.img && a.data).map((a) => docFoto(a.data)).join('')}</div>` : ''}
     ${p.adjuntos.filter((a) => !a.img).length ? `<div class="nota">Otros adjuntos: ${p.adjuntos.filter((a) => !a.img).map((a) => esc(a.nombre)).join(', ')}</div>` : ''}
     ${p.estado === 'anulado' ? '<div style="margin-top:4mm;padding:2mm;border:1pt solid #c62828;color:#c62828;font-weight:700;text-align:center">PARTE ANULADO</div>' : ''}
     ${docPie()}
