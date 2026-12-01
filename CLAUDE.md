@@ -24,7 +24,7 @@ Las migraciones SQL y el código de las Edge Functions **no están en este repos
   - Escapar todo dato que se pinte con `esc()`.
   - No usar `alert`, `confirm` ni `prompt`: confirmaciones en pantalla.
   - Los `<input type="file">` deben estar añadidos al DOM (si no, fallan en iPhone).
-- `sw.js`: service worker. **Subir la versión de caché en cada cambio web** (`bensol-vN` → `N+1`; ahora `bensol-v26`). El código se sirve red-primero; imágenes y `vendor/` desde caché. Todo archivo listado en el precaché tiene que existir (un 404 rompe la instalación).
+- `sw.js`: service worker. **Subir la versión de caché en cada cambio web** (`bensol-vN` → `N+1`; ahora `bensol-v27`). El código se sirve red-primero; imágenes y `vendor/` desde caché. Todo archivo listado en el precaché tiene que existir (un 404 rompe la instalación).
 - `supabase-client.js` (cliente, supabase-js fijado a una versión exacta), `supabase-auth.js` (login por perfil y PIN), `supabase-db.js` (acceso a datos, exporta `Bensol.db`).
 - `visitas-schemas.js` (tipos de visita y esquemas de toma de datos, con `loQueFalta`, condiciones `si: {campo, incluye}`, `capitulosDeFicha`), `visitas-form.js`, `visitas-db.js`.
 - `presu-idiomas.js`: textos del presupuesto en es / en / ca / de.
@@ -47,7 +47,7 @@ Negro `#1A1A1A`; amarillo `#FABF10` solo en acentos y TOTAL; gris de etiquetas `
    - revisar el `git diff` completo;
    - subir la caché de `sw.js`;
    - commit en español y push a `main` (nunca `--force`).
-2. **Base de datos**: migración nueva `etapaNNN_descripcion` (aplicadas hasta la 115; la 110 y la 116 están escritas en `sql/` sin aplicar; comprobar siempre con `list_migrations`), aditiva, con cabecera que explique qué hace y cómo revertir; aplicar con `apply_migration`. Revisar RLS y permisos (`anon` no debe tener acceso nuevo). Probar con SQL dentro de una transacción con `ROLLBACK`.
+2. **Base de datos**: migración nueva `etapaNNN_descripcion` (aplicadas hasta la 116; la 110, 117 y 118 están escritas en `sql/` sin aplicar; comprobar siempre con `list_migrations`), aditiva, con cabecera que explique qué hace y cómo revertir; aplicar con `apply_migration`. Revisar RLS y permisos (`anon` no debe tener acceso nuevo). Probar con SQL dentro de una transacción con `ROLLBACK`.
 3. **Edge Functions**: leer el código desplegado, cambio mínimo, comprobar sintaxis (`deno check` o `esbuild`), desplegar con `verify_jwt: false` (validan la sesión y el rol dentro del código), y revisar logs tras el despliegue. Guardar copia de la versión anterior.
 4. **Comprobar antes de dar algo por hecho**: SQL, logs de Supabase, estado en Resend (si pone «delivered» y no llega, mirar spam).
 5. Al cerrar un tema, resumir en 3-5 líneas qué cambia en «Pendiente».
@@ -62,7 +62,8 @@ Negro `#1A1A1A`; amarillo `#FABF10` solo en acentos y TOTAL; gris de etiquetas `
 ## Pendiente
 
 - «Subir factura»: etapas 112 y 114 aplicadas y Edge Function `factura-recibida` desplegada. Probar con una factura real.
-- Precios solo para quien ve costes (rama `precios-solo-costes`): aplicar `sql/etapa116_precios_solo_costes.sql` y publicar la web a la vez (la 116 sin la web nueva rompe partes y documentos; la web sin la 116 no muestra importes de albaranes ni importa precios de obra). Pendiente de decidir: el colaborador sigue viendo importes de sus presupuestos.
+- Precios solo para quien ve costes: etapa116 aplicada. Pendiente de decidir: el colaborador sigue viendo importes de sus presupuestos.
+- Arreglos de la revisión (rama `arreglos-fable-a`): aplicar `sql/etapa117_crear_parte.sql` (guardado del parte en una llamada) y `sql/etapa118_presupuesto_iva.sql` (IVA 21/10/0), y desplegar `presupuesto-cliente` con la propuesta de `supabase/functions/presupuesto-cliente/index.ts` (copiada a mano del código desplegado: comparar antes con `get_edge_function`). `enviar-parte` aún pone «cliente no presente» cuando no hay firma: usar `datos.conformidad`. Fichaje sin red de operarios: el servidor pone la hora de envío, no la del móvil (decidir).
 - `sql/etapa110_tope_horas_dia.sql`: escrita, sin aplicar.
 - Drive: las carpetas por obra que crean `parte-drive`/`factura-recibida` quedan sueltas en la raíz de partes (p. ej. «Finca limonada»); decidir estructura.
 
@@ -70,5 +71,5 @@ Negro `#1A1A1A`; amarillo `#FABF10` solo en acentos y TOTAL; gris de etiquetas `
 - Probar en uso real: firma de presupuesto, envío de presupuesto y de parte, visita nueva con la toma de datos por capítulos, obra nueva con categorías BENSOL.
 - Precargar el buscador de partidas con los capítulos de la visita (`capitulosDeFicha`).
 - Datos del dueño: IBAN de BENSOL (`PRESU_IBAN`), teléfono en correos, correos reales de avisos, Google Drive.
-- Seguridad (decidido aplazar): reforzar el login por PIN; retirar a `anon` el permiso de ejecutar funciones internas.
+- Seguridad: reforzar el login por PIN y alta de usuarios por función de servidor (propuesta G1/G3 enviada; pendiente de OK).
 - Limpieza: tareas cron heredadas inactivas, tabla `tl_oauth`, columnas `tl_*` y `drive_*` sin uso.
