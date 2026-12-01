@@ -9092,7 +9092,8 @@ function presuPanelHTML() {
       </div>
 
       <button class="btn btn-verde" data-a="presuGuardar" style="margin-top:16px" ${p.guardando ? 'disabled' : ''}>${p.guardando ? 'Guardando…' : p.guardado ? 'Guardar otra versión' : 'Guardar este presupuesto'}</button>
-      ${p.guardado ? `<div class="tiny" style="margin-top:8px;text-align:center">✓ Guardado en la app.${p.enTL ? '' : p.enviando ? ' Subiéndolo a Teamleader…' : ' Todavía no está en Teamleader.'}</div>
+      ${p.guardado && !HEREDADO ? '<div class="tiny" style="margin-top:8px;text-align:center">✓ Guardado en la app.</div>' : ''}
+      ${p.guardado && HEREDADO ? `<div class="tiny" style="margin-top:8px;text-align:center">✓ Guardado en la app.${p.enTL ? '' : p.enviando ? ' Subiéndolo a Teamleader…' : ' Todavía no está en Teamleader.'}</div>
         ${p.enTL ? '<div class="tiny" style="margin-top:10px;text-align:center;color:var(--verde-o)">✓ Está en Teamleader, con su PDF</div>'
           : p.enviando ? '' : `${p.errTL ? `<div class="aviso-rojo" style="margin-top:10px"><span class="ex">!</span><span style="font:400 13px/1.4 var(--sans)">${esc(p.errTL)}</span></div>` : ''}
         <button class="btn btn-verde" data-a="presuGuardadoATL" style="margin-top:10px">${p.errTL ? 'Reintentar' : 'Mandar a Teamleader'}</button>
@@ -9480,13 +9481,13 @@ A.presuGuardar = async () => {
       try { await presuPostGuardarPartidas(p, p.guardado); }
       catch (err) { registrarError('presupuesto partidas guardado', err); avisar('Guardado, pero no se pudo completar el detalle de las partidas de la base: ' + msgError(err)); }
     }
-    toast('Presupuesto guardado. Subiéndolo a Teamleader…');
+    toast(HEREDADO ? 'Presupuesto guardado. Subiéndolo a Teamleader…' : 'Presupuesto guardado.');
     V.presuLista.cargado = false; A.cargarPresupuestos();
     anotar(suelto ? V.suelto.clienteId : (vv.visita && vv.visita.cliente_id), 'presupuesto', 'Presupuesto de ' + nombreCat(p.cat) + sufijoOpcion() + ' creado' + (r && r.total_venta != null ? ' · ' + eur(r.total_venta) : ''));
   } catch (e) { avisar('No se pudo guardar: ' + msgError(e)); p.guardando = false; render(); return; }
   p.guardando = false; render();
   // Guardado = a Teamleader, sin más botones.
-  if (p.guardado) A.presuGuardadoATL();
+  if (p.guardado && HEREDADO) A.presuGuardadoATL();
 };
 
 /**
@@ -11023,7 +11024,7 @@ function vPresupuestos() {
         <button class="pill" data-a="presuNuevo" style="background:var(--tinta);color:#fff">+ Nuevo</button>
       </div>
     </div>
-    <div class="sub" style="margin-top:8px">Los de las visitas y los sueltos, juntos. Lo que pasa en Teamleader (enviado, aceptado, ofertas hechas allí) entra solo cada cinco minutos (y al volver a la app se refresca), o al momento con ↻.</div>
+    <div class="sub" style="margin-top:8px">Los de las visitas y los sueltos, juntos.${HEREDADO ? ' Lo que pasa en Teamleader (enviado, aceptado, ofertas hechas allí) entra solo cada cinco minutos (y al volver a la app se refresca), o al momento con ↻.' : ''}</div>
   </div>
   <div class="scroll pad pb-nav">
     ${l.error ? `<div class="card" style="background:var(--rojo-cl)"><div class="sub" style="color:var(--rojo)">${esc(l.error)}</div></div>` : ''}
@@ -11064,7 +11065,7 @@ function vPresuNuevo() {
       <div class="lbl">Para quién (opcional)</div>
       <input class="inp" data-f="presuCliente" value="${esc(f.cliente)}" placeholder="Nombre del cliente" autocomplete="off" style="margin-top:8px">
       <div id="presu-sugerencias">${presuSugerenciasHTML(f)}</div>
-      <div class="tiny" style="margin-top:7px"><span data-a="presuCliAbrir" data-modo="suelto" style="color:var(--verde-o);cursor:pointer;text-decoration:underline">Buscar el cliente en la app o en Teamleader</span> (también empresas)</div>
+      <div class="tiny" style="margin-top:7px"><span data-a="presuCliAbrir" data-modo="suelto" style="color:var(--verde-o);cursor:pointer;text-decoration:underline">Buscar el cliente en la app${HEREDADO ? ' o en Teamleader' : ''}</span>${HEREDADO ? ' (también empresas)' : ''}</div>
 
       <div class="lbl" style="margin:16px 0 8px">Qué se presupuesta</div>
       <div class="wrap">${vSchemas.CATEGORIAS.filter((c) => !c.oculto).map((c) => `<div class="chip ${f.cat === c.key ? 'sel' : ''}" data-a="presuSueltoChip" data-k="cat" data-v="${c.key}">${esc(nombreCatPresu(c.key))}</div>`).join('')}</div>
@@ -11899,7 +11900,7 @@ function vPresupuestoVer() {
       ${presuIdiomaChipsHTML()}
       <div class="row g8" style="margin-top:10px"><button class="btn btn-gris" data-a="presuPdf" style="border-radius:99px">PDF</button><button class="btn btn-gris" data-a="presuPdfDescargar" style="border-radius:99px" ${V.presuVer.bajandoPdf ? 'disabled' : ''}>Descargar PDF</button>${presuModificarBtn(d)}${listaCompraBtn(d)}${abrirAparteBtn()}</div>`
           : '<div class="tiny" style="margin-top:12px">Hecho en Teamleader: las líneas aún no se han traído. Pulsa ↻ Actualizar desde Teamleader en Presupuestos.</div>')
-        : `<div class="tiny" style="margin-top:12px">Calculado con las reglas ${esc(d.motor_version || '')}. Queda congelado con la tarifa de ese día.${d.tl_quotation_id ? ' Lo que se cambie en Teamleader llega solo cada cinco minutos; lo que se cambie aquí con «Modificar» se actualiza allí.' : ''}</div>
+        : `<div class="tiny" style="margin-top:12px">Calculado con las reglas ${esc(d.motor_version || '')}. Queda congelado con la tarifa de ese día.${HEREDADO && d.tl_quotation_id ? ' Lo que se cambie en Teamleader llega solo cada cinco minutos; lo que se cambie aquí con «Modificar» se actualiza allí.' : ''}</div>
       ${presuIdiomaChipsHTML()}
       <div class="row g8" style="margin-top:10px">
         <button class="btn btn-gris" data-a="presuPdf" style="border-radius:99px">PDF</button>
@@ -11908,7 +11909,7 @@ function vPresupuestoVer() {
         ${listaCompraBtn(d)}
         ${abrirAparteBtn()}
       </div>`}
-      ${d.motor_version === 'teamleader' ? '' : d.tl_quotation_id
+      ${d.motor_version === 'teamleader' || !HEREDADO ? '' : d.tl_quotation_id
         ? '<div class="tiny" style="margin-top:10px;text-align:center;color:var(--verde-o)">✓ Está en Teamleader</div>'
         : `<button class="btn btn-verde" data-a="presuATeamleader" style="margin-top:8px" ${v.enviando ? 'disabled' : ''}>${v.enviando ? 'Subiendo…' : 'Mandar a Teamleader'}</button>
            <div class="tiny" style="margin-top:6px;text-align:center">Se crea la oferta en el CRM. Al cliente se la mandas tú desde allí.</div>`}
@@ -11916,7 +11917,7 @@ function vPresupuestoVer() {
     </div>
     ${seguimientoHTML(d)}
     <button class="btn" data-a="presuBorrar" data-id="${d.id}" style="margin-top:14px;border-radius:99px;background:none;color:var(--rojo);box-shadow:inset 0 0 0 1.5px var(--rojo)">Borrar presupuesto</button>
-    <div class="tiny" style="text-align:center;margin-top:8px">Para pruebas y duplicados. Si ya está en Teamleader, la oferta de allí se queda: quítala desde el CRM.</div>` : ''}
+    <div class="tiny" style="text-align:center;margin-top:8px">Para pruebas y duplicados.${HEREDADO ? ' Si ya está en Teamleader, la oferta de allí se queda: quítala desde el CRM.' : ''}</div>` : ''}
   </div>`;
 }
 // El seguimiento del presupuesto, en su ficha: los pasos de crearlo a la
@@ -12047,7 +12048,7 @@ function seguimientoHTML(d) {
   const ob = d.obra_id ? obraById(d.obra_id) : null;
   const pasos = [
     ['Creado', fechaCorta(d.created_at), true],
-    ['En Teamleader', d.tl_quotation_id ? 'subido' : 'sin subir', !!d.tl_quotation_id],
+    ...(HEREDADO ? [['En Teamleader', d.tl_quotation_id ? 'subido' : 'sin subir', !!d.tl_quotation_id]] : []),
     ['Revisado', d.revisado_at ? fechaCorta(d.revisado_at) + (d.revisado_por ? ' · ' + agNombreEmp(d.revisado_por) : '') : 'pendiente de revisar', !!d.revisado_at],
     ['Enviado al cliente', d.enviado_cliente_at ? fechaCorta(d.enviado_cliente_at) + (d.enviado_cliente_por ? ' · ' + agNombreEmp(d.enviado_cliente_por) : '') : 'pendiente', !!d.enviado_cliente_at],
     ['Validez', (() => { const v = vencePresu(d); if (!v) return (d.validez_dias || 15) + ' días desde el envío'; const vencido = v < hoyISO() && (d.respuesta_cliente || 'pendiente') === 'pendiente';
@@ -12064,7 +12065,7 @@ function seguimientoHTML(d) {
       <span class="dot" style="width:9px;height:9px;background:${ok ? 'var(--verde)' : 'rgba(20,23,15,.15)'}"></span>
       <span class="grow" style="font:500 14px var(--sans);${ok ? '' : 'color:var(--t2)'}">${t}</span><span class="tiny">${esc(sub)}</span></div>`).join('')}</div>
     ${!d.revisado_at && !d.enviado_cliente_at ? `<button class="btn btn-verde" data-a="presuRevisado" style="margin-top:12px" ${busy ? 'disabled' : ''}>Ya lo revisé</button>
-      <div class="tiny" style="margin-top:6px;text-align:center">${d.tl_quotation_id ? 'Repásalo en Teamleader (precios, textos, descuento) y márcalo aquí.' : 'Lo normal: subirlo a Teamleader, repasarlo allí y marcarlo aquí.'}</div>`
+      <div class="tiny" style="margin-top:6px;text-align:center">${!HEREDADO ? 'Repásalo (precios, textos, descuento) y márcalo aquí.' : d.tl_quotation_id ? 'Repásalo en Teamleader (precios, textos, descuento) y márcalo aquí.' : 'Lo normal: subirlo a Teamleader, repasarlo allí y marcarlo aquí.'}</div>`
     : !d.enviado_cliente_at ? `<button class="btn btn-verde btn-enviar" data-a="presuEnviarAbrir" style="margin-top:14px" ${busy ? 'disabled' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg><span>Enviar al cliente</span></button>
       <div class="tiny" style="margin-top:6px;text-align:center">Con el PDF, un mensaje tuyo y el enlace para que lo acepte y firme. Antes de mandarlo se pide confirmación.</div>
       <button class="btn btn-gris" data-a="presuEnviadoCliente" style="margin-top:8px;border-radius:99px" ${busy ? 'disabled' : ''}>Ya se lo envié por otro lado</button>`
@@ -12609,7 +12610,7 @@ function seguimientoPresu(p) {
   if (p.enviado_cliente_at) return { k: 'esperando', color: 'var(--ambar)', txt: 'Enviado al cliente · esperando', paso: 5 };
   if (p.revisado_at) return { k: 'presupuestado', color: 'var(--verde-c)', txt: 'Revisado · por enviar al cliente', paso: 4 };
   if (p.tl_quotation_id) return { k: 'presupuestado', color: 'var(--rojo)', txt: 'En Teamleader · pendiente de revisar', paso: 3 };
-  if (p.estado === 'revisar') return { k: 'presupuestado', color: 'var(--rojo)', txt: 'Pendiente de revisar · sin subir', paso: 2 };
+  if (p.estado === 'revisar') return { k: 'presupuestado', color: 'var(--rojo)', txt: HEREDADO ? 'Pendiente de revisar · sin subir' : 'Pendiente de revisar', paso: 2 };
   return { k: 'presupuestado', color: 'var(--tinta)', txt: 'Hecho · pendiente de revisar', paso: 2 };
 }
 // El presupuesto que manda para el estado del cliente: el aceptado si lo hay;
@@ -13553,12 +13554,12 @@ function vAgenda() {
         esc(v.codigo || '') + (v.sync_estado === 'error' ? ' · falló la subida' : ''), 'Subir', `data-a="abrirVisita" data-id="${v.id}"`);
     }));
     const pl = V.presuLista;
-    if (pl.cargado) {
+    if (HEREDADO && pl.cargado) {   // «sin subir a Teamleader»: solo con lo heredado
       pl.filas.filter((p) => !p.tl_quotation_id && p.sync_estado !== 'sincronizado').slice(0, 3).forEach((p) => {
         tarea('var(--ambar)', 'Presupuesto de ' + esc(nombreCat(p.categoria) || p.categoria).toLowerCase() + (p.cliente && p.cliente.nombre ? ' · ' + esc(p.cliente.nombre) : ''),
           p.sync_estado === 'error' ? 'No se pudo subir a Teamleader' : 'Guardado, sin subir a Teamleader', 'Subir', `data-a="presuAbrir" data-id="${p.id}"`);
       });
-    } else if (!pl.cargando) { A.cargarPresupuestos(); }
+    } else if (HEREDADO && !pl.cargando) { A.cargarPresupuestos(); }
   }
   if (sinCita) tarea('var(--rojo)', sinCita === 1 ? '1 cliente sin cita' : sinCita + ' clientes sin cita', 'Falta ponerles día', 'Ver', 'data-a="ag_sinCita"');
   // Seguimiento (etapa 71): acciones de hoy o vencidas, y aplazados que vuelven esta semana.
@@ -13622,7 +13623,7 @@ function vAgenda() {
     ${tareas.length && !ag.dia ? `<div class="row" style="justify-content:space-between;align-items:baseline;margin:26px 0 10px"><div class="ag-sec">Pendiente</div><span class="ag-sec-n">${tareas.length}</span></div>${tareas.join('')}` : ''}
     ${puedeCitar() ? `<div class="card row" data-a="ag_visitas" style="margin-top:18px;cursor:pointer">
       <div class="grow"><div style="font:600 15px var(--sans)">Todas las visitas</div>
-      <div class="sub" style="font-size:12px;margin-top:4px">Las fichas tomadas: sin cerrar, por enviar y en Teamleader.</div></div>
+      <div class="sub" style="font-size:12px;margin-top:4px">Las fichas tomadas: sin cerrar, por enviar${HEREDADO ? ' y en Teamleader' : ''}.</div></div>
       <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
     </div>` : ''}
   </div>`;
