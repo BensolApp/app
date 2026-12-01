@@ -494,6 +494,11 @@ body.con-captcha #captcha{display:block}
 @media (prefers-reduced-motion: reduce){.eo,.eo-carga,.eo-ventana,.eo-halo,.eo-rayo,.eo-sol,.eo-luna,.eo-estrella,.eo-puesto{transition:none}.eo-rayo,.eo-estrella,.eo-rueda,.eo-humo{animation:none}}
 /* Botones de lo heredado (Teamleader, legalizaciones, lista de la compra…): sus funciones no están desplegadas. Se ven solo con el interruptor HEREDADO. */
 body:not(.heredado) :is([data-a="enviarVisita"],[data-a="tlTraerCliente"],[data-a="tlSincronizar"],[data-a="presuCliBuscarCRM"],[data-a="legBuscarCRM"],[data-a="presuATeamleader"],[data-a="presuGuardadoATL"],[data-a="crmBuscarYa"],[data-a="crmTraer"],[data-a="leadsBuscar"],[data-a="listaCompraVer"],[data-a="listaCompraObra"],[data-a="listaCompraRegenerar"],[data-a="listaCompraCorreosGuardar"],[data-a="legEnviar"],[data-a="presuCatAbrir"],[data-a="cliCRMReintentar"],[data-a="legNueva"]){display:none!important}
+/* Tarjeta de la lista de presupuestos: en móvil las insignias y la fecha saltan de línea en vez de salirse. */
+[data-a="presuAbrir"]>.row.g8{flex-wrap:wrap;row-gap:6px}
+[data-a="presuAbrir"]>.row.g8>.grow{display:none}
+[data-a="presuAbrir"]>.row.g8>.tiny{margin-left:auto;white-space:nowrap}
+[data-a="presuAbrir"]>.row.g8>.badge{max-width:100%;white-space:normal;line-height:1.25}
 /* ---- Mejoras visuales (dic-2026) ---------------------------------------- */
 /* Datos del panel de Administración */
 .card.dato{cursor:pointer;text-align:center}
