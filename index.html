@@ -643,6 +643,7 @@ async function restaurarSesion() {
   } catch (e) { /* sin token y sin red: se queda en login */ }
   render();
   refrescarDatos().then(() => { if (V.user && !/^p[123]$/.test(V.view) && V.view !== 'presupuestoVer') restaurarBorradorParte(); render(); comprobarFirmaPendiente(); });
+  if (V.user) cargarEmpresaLeg();   // nombre, CIF y correo de copia del servidor
 }
 
 /* ---------- comprobación antirrobots (Cloudflare Turnstile) -----------------
@@ -1466,6 +1467,7 @@ A.pinTecla = (k) => {
       abrirEnlaceInicial();
       render();
       refrescarDatos().then(() => { render(); comprobarFirmaPendiente(); });
+      cargarEmpresaLeg();   // nombre, CIF y correo de copia del servidor
     }).catch((err) => {
       V.pinBusy = false; V.err = true; V.pin = '';
       if (err && err.message && !/PIN incorrecto/.test(err.message)) avisar(err.message);
@@ -4755,7 +4757,11 @@ const externosDelParte = (d) => [...new Set([...(d.extras || []), ...d.incluidos
 const totalMats = (p) => p.mats.reduce((t, m) => t + (parseFloat(String(m.importe).replace(',', '.')) || 0), 0);
 
 /* ajustes admin */
-A.toggleOpt = (k) => { S.opts[k] = !S.opts[k]; save(); render(); };
+A.toggleOpt = (k) => {
+  S.opts[k] = !S.opts[k]; save(); render();
+  // Va a la tabla empresa para que valga en los móviles de los operarios.
+  if (k === 'importesOperario' && esAdmin()) visitasDB.guardarEmpresa({ importes_operario: S.opts[k] }).then((e) => { S.leg = e; save(); }).catch((e) => avisar('No se pudo guardar en el servidor: ' + msgError(e)));
+};
 A.cambiarRol = (id) => { const u = S.users.find((x) => x.id === id); u.rol = u.rol === 'jefe' ? 'operario' : 'jefe'; save(); render(); };
 // El PIN real es la contraseña de Supabase Auth. Con la clave pública solo se
 // puede cambiar el PIN PROPIO; el de otra persona exige la clave service_role,
@@ -7236,6 +7242,10 @@ function vAjustes() {
       <input class="inp" data-f="empresa" value="${esc(S.empresa)}" placeholder="Nombre de la empresa">
       <input class="inp" data-f="cif" value="${esc(S.cif)}" style="margin-top:8px" placeholder="CIF (sale en el PDF)">
       <input class="inp" data-f="emailCopia" value="${esc(S.emailCopia)}" style="margin-top:8px" type="email" inputmode="email" autocapitalize="off" placeholder="Email de copia (gestoría)">
+      <div class="row" style="gap:10px;margin-top:10px;align-items:center">
+        <div class="tiny grow">Se guarda en el servidor: sale igual en los PDF y correos de todos los móviles.</div>
+        <button class="btn" data-a="empresaGuardar" style="width:auto;padding:11px 16px" ${V.empresaBusy ? 'disabled' : ''}>${V.empresaBusy ? 'Guardando…' : 'Guardar'}</button>
+      </div>
     </div>
     <div class="card" style="margin-bottom:12px">
       <div style="font:600 15px var(--sans)">Tope de horas por persona y día</div>
@@ -10492,9 +10502,39 @@ async function cargarEmpresaLeg() {
   if (!navigator.onLine) return;
   try {
     const e = await visitasDB.obtenerEmpresa();
-    if (e) S.leg = e; save();
-  } catch (_) { /* sin etapa 55: se avisa al enviar */ }
+    if (e) { S.leg = e; await datosEmpresaDeServidor(e); }
+    save();
+  } catch (_) { /* sin etapa 55: se avisa al enviar; se sigue con lo guardado en el móvil */ }
 }
+// Nombre, CIF, correo de copia e «importes a operarios» viven en la tabla
+// empresa (antes solo en el móvil donde se escribían). Manda el servidor; un
+// campo que allí sigue vacío (null) se queda con lo del móvil y, si quien entra
+// es Administración, se sube una vez para que lo vean todos.
+const EMPRESA_CAMPOS = [['empresa', 'empresa'], ['cif', 'cif'], ['emailCopia', 'email_copia']];
+async function datosEmpresaDeServidor(e) {
+  const subir = {};
+  EMPRESA_CAMPOS.forEach(([k, col]) => {
+    if (!(col in e)) return;
+    if (e[col] != null) S[k] = e[col];
+    else if (String(S[k] || '').trim()) subir[col] = String(S[k]).trim();
+  });
+  if ('importes_operario' in e && e.importes_operario != null) S.opts.importesOperario = !!e.importes_operario;
+  if (esAdmin() && Object.keys(subir).length) {
+    try { S.leg = await visitasDB.guardarEmpresa(subir); } catch (_) { /* se reintenta en la próxima carga */ }
+  }
+}
+A.empresaGuardar = async () => {
+  if (!esAdmin() || V.empresaBusy) return;
+  const copia = String(S.emailCopia || '').trim();
+  if (copia && !correosDe(copia).every(esCorreo)) { avisar('El email de copia no es válido.'); return; }
+  if (!navigator.onLine) { avisar('Sin conexión — no se ha guardado.'); return; }
+  V.empresaBusy = true; render();
+  try {
+    S.leg = await visitasDB.guardarEmpresa({ empresa: String(S.empresa || '').trim() || null, cif: String(S.cif || '').trim(), email_copia: copia });
+    datosEmpresaDeServidor(S.leg); save(); toast('Guardado para todos');
+  } catch (e) { avisar('No se pudo guardar: ' + msgError(e)); }
+  V.empresaBusy = false; render();
+};
 
 A.guardarTopeHoras = async () => {
   if (!esAdmin()) return;
@@ -15727,6 +15767,7 @@ document.addEventListener('click', (e) => {
   if (a === 'parteCancelar') return A.parteCancelar();
   if (a === 'togglePedirFirma') return A.togglePedirFirma();
   if (a === 'guardarTopeHoras') return A.guardarTopeHoras();
+  if (a === 'empresaGuardar') return A.empresaGuardar();
   if (a === 'parteCancelarSi') return A.parteCancelarSi();
   if (a === 'borrarFirma') return A.borrarFirma();
   if (a === 'guardarEnviar') return A.guardarEnviar(!!d.enviar);
