@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>BENSOL · Control de obra</title>
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1a1a1a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -323,8 +323,8 @@ body.con-captcha #captcha{display:block}
 @supports not (background:color-mix(in srgb,red 9%,white)){.tb-col{background:rgba(20,23,15,.04)}}
 /* Título de columna grande y en el color de la fase (16-10-2026). */
 .tb-cab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;position:sticky;top:0;z-index:2;background:inherit;margin:-10px -10px 10px;padding:12px 10px 8px;border-radius:16px 16px 0 0}
-.tb-tit{font:600 17px/1.15 var(--cond);color:var(--col,var(--tinta));letter-spacing:.01em}
-.tb-n{display:inline-block;min-width:22px;padding:1px 7px;border-radius:99px;background:var(--col,var(--tinta));color:#fff;font:600 12px/18px var(--mono);text-align:center;vertical-align:2px}
+.tb-tit{font:600 17px/1.15 var(--cond);color:var(--col-t,var(--col,var(--tinta)));letter-spacing:.01em}
+.tb-n{display:inline-block;min-width:22px;padding:1px 7px;border-radius:99px;background:var(--col-t,var(--col,var(--tinta)));color:#fff;font:600 12px/18px var(--mono);text-align:center;vertical-align:2px}
 .tb-card{background:#fff;border-radius:12px;padding:10px 12px;margin-bottom:8px;box-shadow:var(--sh);cursor:pointer;border-left:3px solid var(--l2)}
 /* El último cliente abierto, resaltado al volver a la lista o al tablero: para saber dónde se quedó uno. */
 .card.ultimo,.tb-card.ultimo{background:#eaf3ec;box-shadow:var(--sh),inset 0 0 0 2px var(--verde)}
@@ -454,12 +454,12 @@ body.con-captcha #captcha{display:block}
 /* Tablero: fecha de ingreso en la tarjeta y botón de orden en la cabecera (20-10-2026). */
 .tb-card .ing{font:500 10.5px/1 var(--mono);letter-spacing:.04em;color:var(--t3);margin-bottom:5px}
 .tb-ord{flex:none;cursor:pointer;font:600 11px/1 var(--sans);padding:4px 8px;border-radius:99px;background:rgba(20,23,15,.07);color:var(--t2);white-space:nowrap}
-.tb-ord.on{background:var(--col,var(--tinta));color:#fff}
+.tb-ord.on{background:var(--col-t,var(--col,var(--tinta)));color:#fff}
 /* Agenda (20-10-2026): títulos de sección grandes y la etiqueta de cuándo es la cita. */
 .ag-sec{font:600 22px/1.1 var(--cond);letter-spacing:-.01em;min-width:0}
 .ag-sec-n{font:500 13px/1 var(--sans);color:var(--t2);flex:none}
 .ag-cuando{font:600 13px/1 var(--sans);padding:7px 12px;border-radius:99px;background:rgba(20,23,15,.07);color:var(--tinta);flex:none}
-.ag-cuando.hoy{background:var(--ambar);color:#fff}
+.ag-cuando.hoy{background:var(--ambar);color:var(--tinta)}
 /* La casita de la obra (V31.3, 3-11-2026): la furgoneta lleva el material del
    almacén a la casa según el avance de las fases; al 100 % se enciende y, con la
    obra finalizada, se queda de noche. Solo se mueve cuando cambia el avance. */
@@ -511,10 +511,13 @@ span[data-a="instalar"]{display:inline-block;padding:14px 8px}
 .login-tuerca{width:44px;height:44px}
 /* Acento de marca: el amarillo lleva texto negro encima */
 .acento{background:var(--acento);color:#1a1a1a}
-/* Escritorio: el contenido no se estira más de 760 px */
+/* Foco visible con teclado; en las cabeceras oscuras, en amarillo */
+:focus-visible{outline:3px solid #1a1a1a;outline-offset:2px}
+:is(.hdr-dark,.semaforo,.marca-clara,.login-fondo) :focus-visible{outline-color:#fabf10;box-shadow:0 0 0 5px #1a1a1a}
+/* Escritorio: el contenido no pasa de 760 px con relleno del contenedor (todo alineado); los tableros, a todo el ancho */
 @media (min-width:900px){
-  .hdr>*,.hdr-dark>*,.semaforo>*,.hoja>*,.scroll>*{max-width:760px;margin-left:auto;margin-right:auto}
-  .hdr>.inp{display:block}
+  .hdr,.hdr-dark,.semaforo,.hoja,.scroll{padding-left:max(20px,calc(50% - 380px));padding-right:max(20px,calc(50% - 380px))}
+  .scroll:has(.tb-wrap),.scroll:has(.pl-wrap){padding-left:32px;padding-right:32px}
   .nav{justify-content:center}
   .nav div{max-width:130px}
   .sheet{justify-content:center}
@@ -640,6 +643,7 @@ async function restaurarSesion() {
   } catch (e) { /* sin token y sin red: se queda en login */ }
   render();
   refrescarDatos().then(() => { if (V.user && !/^p[123]$/.test(V.view) && V.view !== 'presupuestoVer') restaurarBorradorParte(); render(); comprobarFirmaPendiente(); });
+  if (V.user) cargarEmpresaLeg();   // nombre, CIF y correo de copia del servidor
 }
 
 /* ---------- comprobación antirrobots (Cloudflare Turnstile) -----------------
@@ -863,6 +867,18 @@ function mapFichajeDeDB(row) {
   };
 }
 
+// Primera carga de cada lista (fichajes, obras, partes): sin clave = cargando,
+// 'ok' = ya llegó una vez, 'error' = aún no ha llegado y falló. Así un fallo
+// del servidor no se pinta como «vacío» ni como «Estás fuera».
+const carga = {};
+const marcarCarga = (k, ok) => { if (ok) carga[k] = 'ok'; else if (carga[k] !== 'ok') carga[k] = 'error'; };
+function estadoCargaHTML(k) {
+  if (carga[k] === 'error') return `<div class="card" style="box-shadow:0 0 0 1.5px var(--rojo),var(--sh)"><div class="h2">No se pudo cargar</div>
+    <div class="sub" style="margin-top:6px">Puede ser la conexión o el servidor. Lo que hay no se ha borrado.</div>
+    <button class="btn" data-a="reintentarCarga" style="margin-top:12px;background:var(--tinta);color:#fff">Reintentar</button></div>`;
+  return '<div class="card"><div class="sub">Cargando…</div></div>';
+}
+
 // Recarga S.fichajes desde Supabase. No usa localStorage. Si falla (p. ej. sin
 // conexión) deja lo que hubiera y no rompe la vista.
 async function sincronizarFichajes() {
@@ -872,8 +888,9 @@ async function sincronizarFichajes() {
     if (!Object.keys(empIdPorNombre).length) await cargarMapaEmpleados();
     const filas = await Bensol.db.listarFichajes(new Date(desdeCargado() + 'T00:00:00').toISOString());
     S.fichajes = filas.map(mapFichajeDeDB).filter((f) => f.userId);
+    marcarCarga('fichajes', true);
     if (colaFichajes().length) enviarColaFichajes();
-  } catch (e) { registrarError('sincronizarFichajes', e); /* se mantiene lo que haya */ }
+  } catch (e) { registrarError('sincronizarFichajes', e); marcarCarga('fichajes', false); /* se mantiene lo que haya */ }
   finally { sincronizando = false; aplicarColaFichajes(); }
 }
 
@@ -946,7 +963,8 @@ async function sincronizarObras() {
     const filas = await Bensol.db.listarObras();
     if (filas && filas.length) obraColumnas = filas[0];
     S.obras = (filas || []).map(mapObraDeDB).sort(porTitulo); // alfabético en todas partes
-  } catch (e) { registrarError('sincronizarObras', e); /* se mantiene lo que haya */ }
+    marcarCarga('obras', true);
+  } catch (e) { registrarError('sincronizarObras', e); marcarCarga('obras', false); /* se mantiene lo que haya */ }
   finally { sincObras = false; }
 }
 
@@ -1088,7 +1106,8 @@ async function sincronizarPartes() {
     S.partes = (filas || [])
       .map((row) => mapParteDeDB(row, horasPorParte[row.id], matsPorParte[row.id], adjPorParte[row.id]))
       .sort((a, b) => String(b.creado || '').localeCompare(String(a.creado || '')));
-  } catch (e) { registrarError('sincronizarPartes', e); /* se mantiene lo que haya */ }
+    marcarCarga('partes', true);
+  } catch (e) { registrarError('sincronizarPartes', e); marcarCarga('partes', false); /* se mantiene lo que haya */ }
   finally { sincPartes = false; }
 }
 
@@ -1449,6 +1468,7 @@ A.pinTecla = (k) => {
       abrirEnlaceInicial();
       render();
       refrescarDatos().then(() => { render(); comprobarFirmaPendiente(); });
+      cargarEmpresaLeg();   // nombre, CIF y correo de copia del servidor
     }).catch((err) => {
       V.pinBusy = false; V.err = true; V.pin = '';
       if (err && err.message && !/PIN incorrecto/.test(err.message)) avisar(err.message);
@@ -1461,6 +1481,7 @@ A.pinTecla = (k) => {
 };
 A.salir = () => {
   V.user = null;
+  Object.keys(carga).forEach((k) => delete carga[k]);
   V.sheet = null; // si se sale desde el menú del avatar, ese sheet usa yo()
   // (depende de V.user); sin cerrarlo, el render de después revienta al
   // intentar leer los datos de un usuario que ya no existe.
@@ -1986,7 +2007,7 @@ async function correoDeAcceso(empleadoId, pin, tipo) {
 }
 
 A.empGuardar = async () => {
-  if (!esAdmin()) return;
+  if (!esAdmin() || V.empBusy) return;   // dos toques no crean dos empleados
   const d = V.empDraft; if (!d) return;
   if (!d.nombre.trim()) { avisar('Pon el nombre.'); return; }
   if (!navigator.onLine) { avisar('Sin conexión — no se ha guardado.'); return; }
@@ -2767,6 +2788,7 @@ async function ajustarFasesAlCambiarCategorias(obraId, categorias) {
 }
 A.guardarObra = async () => {
   const d = V.draft;
+  if (!d || d.busy) return;   // dos toques no crean dos obras
   if (!(d.nombre || '').trim() && !(d.cliente || '').trim()) { avisar('Pon al menos el cliente o el nombre de la obra.'); return; }
   if (columnaObra('categorias') && !(d.categorias || []).length) { avisar('Marca qué lleva la obra (si es una reforma, «Otro» y escribe qué es).'); return; }
   if (!navigator.onLine) { avisar('Sin conexión — la obra no se ha guardado'); return; }
@@ -2783,6 +2805,7 @@ A.guardarObra = async () => {
   if (columnaObra('categorias')) { campos.categorias = d.categorias || []; campos.poblacion = (d.poblacion || '').trim() || null; }
   if (columnaObra('categoria_otra')) campos.categoria_otra = (d.categorias || []).includes('OT') ? ((d.categoriaOtra || '').trim() || null) : null;
   if ((d.categorias || []).includes('OT') && !(d.categoriaOtra || '').trim()) { avisar('Has marcado «Otro»: escribe qué es.'); return; }
+  d.busy = true; render();
   try {
     let fila;
     if (d.id) {
@@ -2795,6 +2818,7 @@ A.guardarObra = async () => {
     const nueva = fila && fila.numero != null && !d.id ? codigoObra({ numero: fila.numero }) : '';
     V.draft = null; V.view = 'obras'; toast(nueva ? 'Obra guardada: ' + nueva : 'Obra guardada'); render();
   } catch (e) {
+    d.busy = false; render();
     avisar('No se pudo guardar la obra: ' + (e && e.message ? e.message : 'error'));
   }
 };
@@ -4798,7 +4822,11 @@ const externosDelParte = (d) => [...new Set([...(d.extras || []), ...d.incluidos
 const totalMats = (p) => p.mats.reduce((t, m) => t + (parseFloat(String(m.importe).replace(',', '.')) || 0), 0);
 
 /* ajustes admin */
-A.toggleOpt = (k) => { S.opts[k] = !S.opts[k]; save(); render(); };
+A.toggleOpt = (k) => {
+  S.opts[k] = !S.opts[k]; save(); render();
+  // Va a la tabla empresa para que valga en los móviles de los operarios.
+  if (k === 'importesOperario' && esAdmin()) visitasDB.guardarEmpresa({ importes_operario: S.opts[k] }).then((e) => { S.leg = e; save(); }).catch((e) => avisar('No se pudo guardar en el servidor: ' + msgError(e)));
+};
 A.cambiarRol = (id) => { const u = S.users.find((x) => x.id === id); u.rol = u.rol === 'jefe' ? 'operario' : 'jefe'; save(); render(); };
 // El PIN real es la contraseña de Supabase Auth. Con la clave pública solo se
 // puede cambiar el PIN PROPIO; el de otra persona exige la clave service_role,
@@ -5772,20 +5800,22 @@ function vHoy() {
   const dentro = !!f;
   const mins = minutosDia(u.id, hoyISO());
   const dentroN = equipo().filter((x) => fichajeAbierto(x.id)).length;
+  // Hasta que lleguen los fichajes no se sabe si está dentro: ni «Estás fuera» ni botón de fichar.
+  const sabido = carga.fichajes === 'ok';
   return `<div class="semaforo" style="background:${dentro ? 'var(--verde)' : 'var(--tinta)'}">
     ${marcaBensol(true)}
     <div class="row" style="justify-content:space-between">
-      <div class="row g8"><span class="dot" style="background:${dentro ? '#fff' : 'var(--ambar)'}"></span><div class="lbl" style="color:${dentro ? 'rgba(255,255,255,.72)' : 'var(--ambar)'}">${dentro ? 'Estás dentro' : 'Estás fuera'}</div></div>
+      <div class="row g8"><span class="dot" style="background:${dentro ? '#fff' : sabido ? 'var(--ambar)' : 'rgba(255,255,255,.4)'}"></span><div class="lbl" style="color:${dentro ? 'rgba(255,255,255,.72)' : sabido ? 'var(--ambar)' : 'rgba(255,255,255,.72)'}">${dentro ? 'Estás dentro' : sabido ? 'Estás fuera' : carga.fichajes === 'error' ? 'No se pudo comprobar' : 'Comprobando…'}</div></div>
       <div class="row g8">
         ${u.rol === 'admin' ? '<span class="badge" style="background:rgba(20,23,15,.85);color:var(--ambar)">Admin</span>' : ''}
         ${avatarHTML(u.id, 'width:32px;height:32px;font-size:13px;background:rgba(255,255,255,.16);color:#fff;cursor:pointer', 'data-a="menuUsuario"')}
       </div>
     </div>
     <div style="font:600 60px/1 var(--cond);margin-top:10px;color:#fff">${dentro ? durMin(minEntre(f.entrada, new Date().toISOString())) : hhmm(new Date().toISOString())}</div>
-    <div style="font:400 14px/1.35 var(--sans);margin-top:7px;color:rgba(255,255,255,.55)">${dentro ? 'Entrada a las ' + hhmm(f.entrada) : 'Sin fichar'}</div>
+    <div style="font:400 14px/1.35 var(--sans);margin-top:7px;color:rgba(255,255,255,.55)">${dentro ? 'Entrada a las ' + hhmm(f.entrada) : sabido ? 'Sin fichar' : carga.fichajes === 'error' ? 'Sin conexión con el servidor' : 'Comprobando tu fichaje…'}</div>
     ${pendienteDeEnviar(u.id) ? '<div class="badge" style="margin-top:10px;background:var(--ambar);color:#1A1A1A">Pendiente de enviar</div>' : ''}
-    <button class="btn" data-a="pedirFichaje" data-id="${u.id}" style="margin-top:20px;background:${dentro ? '#fff' : 'var(--verde)'};color:${dentro ? 'var(--rojo)' : '#fff'};box-shadow:0 6px 16px rgba(20,23,15,.2)">${dentro ? 'Fichar salida' : 'Fichar entrada'}</button>
-    ${S.opts.gps ? `<div class="row" style="justify-content:center;gap:7px;margin-top:12px"><span class="dot" style="width:6px;height:6px;background:rgba(255,255,255,.6)"></span><span class="tiny" style="color:rgba(255,255,255,.5)">Ubicación registrada al fichar</span></div>` : ''}
+    ${!dentro && carga.fichajes === 'error' ? '<button class="btn" data-a="reintentarCarga" style="margin-top:20px;background:#fff;color:var(--tinta)">Reintentar</button>' : ''}
+    <button class="btn" data-a="pedirFichaje" data-id="${u.id}" ${dentro || sabido || carga.fichajes === 'error' ? '' : 'disabled'} style="margin-top:${!dentro && carga.fichajes === 'error' ? '10px' : '20px'};background:${dentro ? '#fff' : sabido || carga.fichajes === 'error' ? 'var(--verde)' : 'rgba(255,255,255,.16)'};color:${dentro ? 'var(--rojo)' : sabido || carga.fichajes === 'error' ? '#fff' : 'rgba(255,255,255,.6)'};box-shadow:0 6px 16px rgba(20,23,15,.2)">${dentro ? 'Fichar salida' : 'Fichar entrada'}</button>
   </div>
   <div class="hoja"><div class="hoja-contenido">
     ${V.firmaPendiente ? `<div class="card" data-a="firmarMesPendiente" style="margin-bottom:12px;cursor:pointer;box-shadow:0 0 0 1.5px var(--ambar),var(--sh)">
@@ -5796,7 +5826,7 @@ function vHoy() {
     </div>` : ''}
     ${planHoyHTML()}
     ${sinPlanHoyHTML()}
-    ${S.obras.length ? '' : `<div class="card"><div class="h2">Todavía no hay obras</div><div class="sub" style="margin-top:6px">Se pueden crear más adelante: para fichar no hacen falta.</div>
+    ${S.obras.length || carga.obras !== 'ok' ? '' : `<div class="card"><div class="h2">Todavía no hay obras</div><div class="sub" style="margin-top:6px">Se pueden crear más adelante: para fichar no hacen falta.</div>
       ${puedeCrear() ? '<button class="btn btn-verde" data-a="nuevaObra" style="margin-top:14px">Crear obra</button>' : ''}</div>`}
 
     <div class="row g10" style="margin-top:12px">
@@ -5807,9 +5837,9 @@ function vHoy() {
 
     ${puedeCrear() ? `<div class="row" style="justify-content:space-between;margin:22px 0 10px">
       <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2)">Equipo hoy</div>
-      <div class="tiny">${dentroN} de ${equipo().length} fichados</div>
+      <div class="tiny">${sabido ? dentroN + ' de ' + equipo().length + ' fichados' : '…'}</div>
     </div>
-    <div class="col g8">${equipo().map((x) => {
+    <div class="col g8">${!sabido ? estadoCargaHTML('fichajes') : equipo().map((x) => {
       const fx = fichajeAbierto(x.id);
       return `<div class="card row" style="padding:12px 14px">
         <span class="dot" style="background:${fx ? 'var(--verde)' : 'rgba(20,23,15,.22)'}"></span>
@@ -5837,12 +5867,12 @@ function vHoyAdmin(u) {
       <div class="lbl" style="color:var(--ambar)">Administración</div>
       ${avatarHTML(u.id, 'width:32px;height:32px;font-size:13px;background:rgba(255,255,255,.16);color:#fff;cursor:pointer', 'data-a="menuUsuario"')}
     </div>
-    <div style="font:600 44px/1.05 var(--cond);margin-top:14px;color:#fff">${dentroN} <span style="font:400 16px var(--sans);color:rgba(255,255,255,.5)">de ${equipo().length} fichados ahora</span></div>
+    <div style="font:600 44px/1.05 var(--cond);margin-top:14px;color:#fff">${carga.fichajes === 'ok' ? dentroN : '—'} <span style="font:400 16px var(--sans);color:rgba(255,255,255,.5)">${carga.fichajes === 'ok' ? 'de ' + equipo().length + ' fichados ahora' : carga.fichajes === 'error' ? 'no se pudo comprobar' : 'comprobando…'}</span></div>
     <div style="font:400 13px/1.4 var(--sans);margin-top:8px;color:rgba(255,255,255,.55)">Gestión. No necesitas fichar. Puedes consultar y corregir los fichajes del equipo.</div>
   </div>
   <div class="hoja"><div class="hoja-contenido">
     <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin-bottom:10px">Equipo ahora</div>
-    <div class="col g8">${equipo().map((x) => {
+    <div class="col g8">${carga.fichajes !== 'ok' ? estadoCargaHTML('fichajes') : equipo().map((x) => {
       const fx = fichajeAbierto(x.id);
       return `<div class="card row" data-a="abrirEmpleado" data-id="${x.id}" style="padding:12px 14px;cursor:pointer">
         <span class="dot" style="background:${fx ? 'var(--verde)' : 'rgba(20,23,15,.22)'}"></span>
@@ -5929,7 +5959,7 @@ function obrasListaHTML() {
   if (q) lista = lista.filter(casa);
   if (!lista.length && q) return `<div class="card"><div class="sub">Ninguna obra ${cerradas ? 'cerrada' : 'en curso'} con «${esc(q)}».${cerradas ? '' : (S.obras.some((o) => obraCerrada(o) && casa(o)) ? ' Mira en «Cerradas».' : '')}</div></div>`;
   return `
-    ${!lista.length && cerradas ? '<div class="card"><div class="h2">Ninguna obra cerrada</div><div class="sub" style="margin-top:6px">Cuando una obra se da por terminada, desde su ficha se marca como cerrada y pasa aquí.</div></div>' : ''}
+    ${!lista.length && cerradas && carga.obras === 'ok' ? '<div class="card"><div class="h2">Ninguna obra cerrada</div><div class="sub" style="margin-top:6px">Cuando una obra se da por terminada, desde su ficha se marca como cerrada y pasa aquí.</div></div>' : ''}
     ${lista.length ? lista.map((o) => `<div class="card" data-a="verObra" data-id="${o.id}" style="margin-bottom:11px;cursor:pointer">
       ${cabeceraObraHTML(o)}
       <div class="row" style="align-items:flex-end;gap:18px;margin-top:13px;padding-top:12px;border-top:1px solid var(--l1)">
@@ -5939,7 +5969,7 @@ function obrasListaHTML() {
         <div class="tiny ell" style="max-width:140px">${empleadosDeObra(o.id).map((x) => esc(x.nombre)).join(' · ')}</div>
       </div>
       ${(() => { const a = avanceObra(o.id); if (!a) return ''; return `<div style="margin-top:12px">${escenaObraHTML(o)}<div class="row" style="justify-content:space-between;align-items:baseline;margin-top:6px"><span class="lbl">Avance ${a.pct} %</span><span class="tiny">${a.hechas} de ${a.total} subfases</span></div></div>`; })()}
-    </div>`).join('') : (cerradas ? '' : `<div class="card"><div class="h2">Sin obras todavía</div><div class="sub" style="margin-top:6px">${puedeCrear() ? 'Dale a “+ Nueva” para crear la primera.' : 'Todavía no hay obras dadas de alta.'}</div></div>`)}
+    </div>`).join('') : carga.obras !== 'ok' ? estadoCargaHTML('obras') : (cerradas ? '' : `<div class="card"><div class="h2">Sin obras todavía</div><div class="sub" style="margin-top:6px">${puedeCrear() ? 'Dale a “+ Nueva” para crear la primera.' : 'Todavía no hay obras dadas de alta.'}</div></div>`)}
   `;
 }
 const OBRA_RANGOS = [['hoy', 'Hoy'], ['semana', 'Semana'], ['mes', 'Mes'], ['total', 'Total']];
@@ -6236,7 +6266,7 @@ function vAlta() {
   return `<div class="hdr row g12">
     <div data-a="ir" data-v="obras" class="volver">Cancelar</div>
     <div class="grow" style="text-align:center;font:600 16px var(--sans)">${d.id ? 'Editar obra' : 'Nueva obra'}</div>
-    <div data-a="guardarObra" style="font:600 13px var(--sans);color:var(--verde-o);cursor:pointer">Guardar</div>
+    <button data-a="guardarObra" style="font:600 13px var(--sans);color:var(--verde-o);cursor:pointer;padding:0" ${d.busy ? 'disabled' : ''}>${d.busy ? 'Guardando…' : 'Guardar'}</button>
   </div>
   <div class="scroll pad" style="padding-bottom:40px">
     ${conCodigo ? `<div class="card" style="padding:12px 15px;margin-bottom:16px;background:rgba(20,23,15,.03)">
@@ -6322,10 +6352,10 @@ function vPartes() {
       <div class="h1">Partes</div>
       ${puedeCrear() ? '<button class="pill" data-a="nuevoParteElegir" style="background:var(--tinta);color:#fff">+ Nuevo parte</button>' : ''}
     </div>
-    <div class="sub" style="margin-top:8px">${lista.length} en total${inc ? ' · ' + inc + ' con incidencia' : ''}</div>
+    <div class="sub" style="margin-top:8px">${carga.partes !== 'ok' && !lista.length ? (carga.partes === 'error' ? 'Sin datos' : 'Cargando…') : lista.length + ' en total'}${inc ? ' · ' + inc + ' con incidencia' : ''}</div>
   </div>
   <div class="scroll pad pb-nav">
-    ${lista.length ? lista.map(cardParte).join('') : `<div class="card"><div class="h2">Sin partes todavía</div><div class="sub" style="margin-top:6px">Los partes que crees aparecerán aquí, con su firma y sus adjuntos.</div>
+    ${lista.length ? lista.map(cardParte).join('') : carga.partes !== 'ok' ? estadoCargaHTML('partes') : `<div class="card"><div class="h2">Sin partes todavía</div><div class="sub" style="margin-top:6px">Los partes que crees aparecerán aquí, con su firma y sus adjuntos.</div>
       ${puedeCrear() ? '<button class="btn btn-verde" data-a="nuevoParteElegir" style="margin-top:14px">Crear el primero</button>' : ''}</div>`}
   </div>`;
 }
@@ -6943,7 +6973,7 @@ function vEmpleado() {
   return `<div class="hdr row g12">
     <div data-a="volverEmpleados" class="volver">‹ Empleados</div>
     <div class="grow" style="text-align:center;font:600 16px var(--sans)">${d.nuevo ? 'Nuevo empleado' : esc(d.nombre)}</div>
-    <div data-a="empGuardar" style="font:600 13px var(--sans);color:var(--verde-o);cursor:pointer">${V.empBusy ? '…' : 'Guardar'}</div>
+    <button data-a="empGuardar" style="font:600 13px var(--sans);color:var(--verde-o);cursor:pointer;padding:0" ${V.empBusy ? 'disabled' : ''}>${V.empBusy ? 'Guardando…' : 'Guardar'}</button>
   </div>
   <div class="scroll pad pb-nav">
     ${!d.nuevo && V.empEmp && !['admin', 'presupuestos'].includes(d.rol) ? `<div class="card" style="margin-bottom:14px;background:${fx ? 'var(--verde-o)' : 'var(--tinta)'};color:#fff">
@@ -7243,9 +7273,10 @@ function imprimirHorasObra(obraId, rango) {
 /* --- ajustes --- */
 function vAjustes() {
   const u = yo();
-  const opts = esPresupuestos() ? [] : esAdmin()
-    ? [['gps', 'Registrar ubicación al fichar', 'Se guarda la posición junto al fichaje'], ['recordatorio', 'Aviso de fichaje', 'Recordatorio si siguen dentro por la tarde'], ['importesOperario', 'Operarios ven importes', 'Por defecto solo los jefes ven precios']]
-    : [['gps', 'Registrar ubicación al fichar', 'Se guarda la posición junto al fichaje'], ['recordatorio', 'Aviso de fichaje', 'Recordatorio si sigues dentro por la tarde']];
+  // Sin «Registrar ubicación» ni «Aviso de fichaje»: no hacían nada (dic-2026).
+  const opts = esAdmin()
+    ? [['importesOperario', 'Operarios ven importes', 'Por defecto solo los jefes ven precios']]
+    : [];
   return `<div class="hdr"><div class="h1">${esAdmin() ? 'Ajustes' : 'Perfil'}</div></div>
   <div class="scroll pad pb-nav">
     <div class="row g10" style="align-items:center;margin-bottom:16px">
@@ -7277,6 +7308,10 @@ function vAjustes() {
       <input class="inp" data-f="empresa" value="${esc(S.empresa)}" placeholder="Nombre de la empresa">
       <input class="inp" data-f="cif" value="${esc(S.cif)}" style="margin-top:8px" placeholder="CIF (sale en el PDF)">
       <input class="inp" data-f="emailCopia" value="${esc(S.emailCopia)}" style="margin-top:8px" type="email" inputmode="email" autocapitalize="off" placeholder="Email de copia (gestoría)">
+      <div class="row" style="gap:10px;margin-top:10px;align-items:center">
+        <div class="tiny grow">Se guarda en el servidor: sale igual en los PDF y correos de todos los móviles.</div>
+        <button class="btn" data-a="empresaGuardar" style="width:auto;padding:11px 16px" ${V.empresaBusy ? 'disabled' : ''}>${V.empresaBusy ? 'Guardando…' : 'Guardar'}</button>
+      </div>
     </div>
     <div class="card" style="margin-bottom:12px">
       <div style="font:600 15px var(--sans)">Tope de horas por persona y día</div>
@@ -7509,7 +7544,7 @@ function vP1() {
       ${abierto ? lista.map((id) => { const on = d.incluidos.includes(id); return `<div style="padding:12px 13px;border-top:1px solid var(--l1)">
         <div class="row" style="gap:10px;padding:4px 0;align-items:center">
           <div class="row grow" data-a="togglePersona" data-id="${esc(id)}" style="gap:10px;cursor:pointer;align-items:center">
-            <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:#fff;background:${on ? 'var(--ambar)' : 'transparent'};border:1.5px solid ${on ? 'var(--ambar)' : 'rgba(20,23,15,.25)'}">${on ? '✓' : ''}</div>
+            <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:var(--tinta);background:${on ? 'var(--ambar)' : 'transparent'};border:1.5px solid ${on ? 'var(--ambar)' : 'rgba(20,23,15,.25)'}">${on ? '✓' : ''}</div>
             <div class="grow" style="font:500 15px/1.1 var(--sans);color:${on ? 'var(--tinta)' : 'rgba(20,23,15,.35)'}">${esc(etiquetaExterno(id))}</div>
             <div class="num" data-num="parteHoras" data-id="${esc(id)}" style="font-size:16px;color:${on ? 'var(--tinta)' : 'rgba(20,23,15,.3)'}">${on ? fmtH(d.horas[id] || 0) + ' h' : 'tocar para incluir'}</div>
           </div>
@@ -10533,9 +10568,39 @@ async function cargarEmpresaLeg() {
   if (!navigator.onLine) return;
   try {
     const e = await visitasDB.obtenerEmpresa();
-    if (e) S.leg = e; save();
-  } catch (_) { /* sin etapa 55: se avisa al enviar */ }
+    if (e) { S.leg = e; await datosEmpresaDeServidor(e); }
+    save();
+  } catch (_) { /* sin etapa 55: se avisa al enviar; se sigue con lo guardado en el móvil */ }
 }
+// Nombre, CIF, correo de copia e «importes a operarios» viven en la tabla
+// empresa (antes solo en el móvil donde se escribían). Manda el servidor; un
+// campo que allí sigue vacío (null) se queda con lo del móvil y, si quien entra
+// es Administración, se sube una vez para que lo vean todos.
+const EMPRESA_CAMPOS = [['empresa', 'empresa'], ['cif', 'cif'], ['emailCopia', 'email_copia']];
+async function datosEmpresaDeServidor(e) {
+  const subir = {};
+  EMPRESA_CAMPOS.forEach(([k, col]) => {
+    if (!(col in e)) return;
+    if (e[col] != null) S[k] = e[col];
+    else if (String(S[k] || '').trim()) subir[col] = String(S[k]).trim();
+  });
+  if ('importes_operario' in e && e.importes_operario != null) S.opts.importesOperario = !!e.importes_operario;
+  if (esAdmin() && Object.keys(subir).length) {
+    try { S.leg = await visitasDB.guardarEmpresa(subir); } catch (_) { /* se reintenta en la próxima carga */ }
+  }
+}
+A.empresaGuardar = async () => {
+  if (!esAdmin() || V.empresaBusy) return;
+  const copia = String(S.emailCopia || '').trim();
+  if (copia && !correosDe(copia).every(esCorreo)) { avisar('El email de copia no es válido.'); return; }
+  if (!navigator.onLine) { avisar('Sin conexión — no se ha guardado.'); return; }
+  V.empresaBusy = true; render();
+  try {
+    S.leg = await visitasDB.guardarEmpresa({ empresa: String(S.empresa || '').trim() || null, cif: String(S.cif || '').trim(), email_copia: copia });
+    datosEmpresaDeServidor(S.leg); save(); toast('Guardado para todos');
+  } catch (e) { avisar('No se pudo guardar: ' + msgError(e)); }
+  V.empresaBusy = false; render();
+};
 
 A.guardarTopeHoras = async () => {
   if (!esAdmin()) return;
@@ -11096,7 +11161,7 @@ function vPresupuestos() {
     ${!l.cargado && l.cargando ? '<div class="tiny">Cargando…</div>' : ''}
     ${l.filas.map((x) => `<div class="card" data-a="presuAbrir" data-id="${x.id}" style="margin-bottom:10px;cursor:pointer">
       <div class="row g8"><span class="badge" style="background:rgba(20,23,15,.06);color:var(--tinta)">${esc(nombreCat(x.categoria) || x.categoria)}</span>
-        ${(() => { const sg = seguimientoPresu(x); return `<span class="badge" style="background:${sg.k === 'aceptado' ? '#e3efe5' : sg.k === 'rechazado' ? 'var(--rojo-cl)' : sg.k === 'esperando' ? '#f8efdc' : 'rgba(20,23,15,.06)'};color:${sg.color}">${esc(sg.txt)}</span>`; })()}
+        ${(() => { const sg = seguimientoPresu(x); return `<span class="badge" style="background:${sg.k === 'aceptado' ? '#e3efe5' : sg.k === 'rechazado' ? 'var(--rojo-cl)' : sg.k === 'esperando' ? '#f8efdc' : 'rgba(20,23,15,.06)'};color:${colorTexto(sg.color)}">${esc(sg.txt)}</span>`; })()}
         <div class="grow"></div><span class="tiny">${fechaCorta(x.created_at)}</span></div>
       <div class="h2" style="margin-top:9px">${x.tl_numero ? '<span class="tiny" style="font-weight:600;margin-right:6px">Nº ' + esc(x.tl_numero) + '</span>' : ''}${esc(x.titulo || (x.cliente && x.cliente.nombre) || 'Sin título')}</div>
       <div class="row" style="align-items:baseline;justify-content:space-between;margin-top:8px">
@@ -12292,6 +12357,8 @@ const agCita = (id) => V.agenda.citas.find((c) => c.id === id) || null;
 const agPresupuestos = () => S.users.filter((u) => u.rol === 'presupuestos' && u.activo !== false && u.empId);
 const agNombreEmp = (empId) => { const u = S.users.find((x) => x.empId === empId); return u ? u.nombre : ''; };
 const agTipoNombre = (c) => (AG_TIPOS.find((x) => x[0] === c.tipo) || [null, c.tl_tipo === 'company' ? 'Empresa' : 'Particular'])[1];
+// El ámbar no se lee como texto sobre fondo claro: para letras, el ámbar oscuro.
+const colorTexto = (c) => c === 'var(--ambar)' ? 'var(--ambar-o)' : c;
 const agBadge = (txt) => `<span class="badge" style="background:rgba(20,23,15,.06);color:var(--tinta)">${esc(txt)}</span>`;
 
 // «Contactado · 1 oct · presupuestos» / «No cogió el teléfono · 1 oct · presupuestos · 2 intentos», o vacío si nadie lo ha llamado.
@@ -12645,7 +12712,7 @@ function tableroHTML() {
   if (q) lista = lista.filter((c) => clienteCasa(c, q));
   const cols = tableroColumnas(lista);   // todas las columnas, también vacías (16-10-2026)
   const importe = (c) => { const i = importeCliente(c); return i ? eur(i.total) + (i.n > 1 ? ' <small style="opacity:.6">(' + i.n + ')</small>' : '') : ''; };
-  return `<div class="tb-wrap"><div class="tb-cols">${cols.map((col) => `<div class="tb-col" data-col="${col.k}" style="--col:${col.color}">
+  return `<div class="tb-wrap"><div class="tb-cols">${cols.map((col) => `<div class="tb-col" data-col="${col.k}" style="--col:${col.color};--col-t:${colorTexto(col.color)}">
     <div class="tb-cab"><span class="tb-tit">${esc(col.titulo)} <span class="tb-n">${col.clientes.length}</span></span><span class="row" style="gap:6px;align-items:baseline"><span class="tiny">${(() => { const t = col.clientes.reduce((s, x) => { const i = importeCliente(x.c); return s + (i ? i.total : 0); }, 0); return t ? eur(t) : ''; })()}</span><span class="tb-ord ${(ag.tbOrden || {})[col.k] ? 'on' : ''}" data-a="tbOrden" data-col="${col.k}" title="Ordenar la columna por fecha de ingreso (pulsa otra vez para invertir o volver al orden a mano)">${TB_ORDEN_TXT[(ag.tbOrden || {})[col.k]] || '⇅ Fecha'}</span></span></div>
     ${col.clientes.map(({ c, e }) => { const un = ultimaNota(c); const vencida = c.proxima_accion_at && c.proxima_accion_at < hoy; return `<div class="tb-card ${c.id === V.agenda.ultimoCliente ? 'ultimo' : ''}" data-a="ag_abrirCliente" data-id="${c.id}" ${c.id === V.agenda.ultimoCliente ? 'data-ultimo="1"' : ''} draggable="true" data-cli="${c.id}" style="border-left-color:${e.color}">
       ${fechaIngreso(c) ? `<div class="ing" title="Fecha de ingreso${c.lead_at ? ' (formulario de la web)' : ' (alta en la app)'}">Ingreso ${esc(fechaCorta(fechaIngreso(c) + 'T12:00'))}</div>` : ''}
@@ -14157,7 +14224,7 @@ function vClienteVer() {
         const bl = leerBorradorVisita(); const local = !!(bl && bl.draft && bl.draft._cliente && bl.draft._cliente.id === c.id);
         const ia = local ? -1 : aparcadaDeCliente(c.id);
         const uv = visitasCli.slice().sort((a, b) => String(b.fecha_visita || '').localeCompare(String(a.fecha_visita || '')))[0];
-        const ambar = 'padding:13px;background:var(--ambar);color:#fff';
+        const ambar = 'padding:13px;background:var(--ambar);color:var(--tinta)';
         if (local) return `<button class="pill grow" data-a="seguirBorrador" style="${ambar}" title="Está a medias en este móvil">Seguir la visita</button>`;
         if (ia >= 0) return `<button class="pill grow" data-a="seguirAparcada" data-i="${ia}" style="${ambar}" title="Está aparcada en este móvil">Seguir la visita</button>`;
         if (uv && uv.estado === 'borrador') return `<button class="pill grow" data-a="abrirVisita" data-id="${uv.id}" style="${ambar}" title="Sin cerrar: hay que terminarla">Cerrar la visita</button>`;
@@ -14178,7 +14245,7 @@ function vClienteVer() {
         <div class="row g8" style="align-items:baseline">
           <span style="font:700 18px/1 var(--cond)">${esc(codigoObra(o) || o.titulo)}</span>
           <span class="grow" style="font:500 14px var(--sans)">${esc((o.categorias || []).map((k) => catObraNombre(k, o)).join(' · '))}</span>
-          <span class="badge" style="background:${o.estado === 'finalizada' || o.estado === 'cerrada' ? 'var(--verde)' : o.estado === 'en_curso' ? 'var(--ambar)' : 'rgba(20,23,15,.1)'};color:${o.estado === 'planificada' ? 'var(--tinta)' : '#fff'}">${esc(estadoObraTxt(o))}</span>
+          <span class="badge" style="background:${o.estado === 'finalizada' || o.estado === 'cerrada' ? 'var(--verde)' : o.estado === 'en_curso' ? 'var(--ambar)' : 'rgba(20,23,15,.1)'};color:${o.estado === 'planificada' || o.estado === 'en_curso' ? 'var(--tinta)' : '#fff'}">${esc(estadoObraTxt(o))}</span>
         </div>
         ${direccionObra(o) ? `<div class="sub" style="margin-top:4px">${esc(direccionObra(o))}</div>` : ''}
         ${av ? `<div class="row" style="justify-content:space-between;margin-top:8px"><span class="tiny">Avance · ${av.hechas} de ${av.total} fases</span><span class="num" style="font-size:13px">${av.pct} %</span></div><div class="prog"><i style="width:${av.pct}%"></i></div>` : ''}
@@ -15734,6 +15801,7 @@ document.addEventListener('click', (e) => {
   if (a === 'nuevaObra') return A.nuevaObra();
   if (a === 'editarObra') { e.stopPropagation(); return A.editarObra(d.id); }
   if (a === 'guardarObra') return A.guardarObra();
+  if (a === 'reintentarCarga') { Object.keys(carga).forEach((k) => { if (carga[k] === 'error') delete carga[k]; }); render(); return refrescarDatos().then(render); }
   if (a === 'cerrarObra') return A.cerrarObra(d.id);
   if (a === 'obraRango') return A.obraRango(d.r);
   if (a === 'imprimirHorasObra') return A.imprimirHorasObra();
@@ -15765,6 +15833,7 @@ document.addEventListener('click', (e) => {
   if (a === 'parteCancelar') return A.parteCancelar();
   if (a === 'togglePedirFirma') return A.togglePedirFirma();
   if (a === 'guardarTopeHoras') return A.guardarTopeHoras();
+  if (a === 'empresaGuardar') return A.empresaGuardar();
   if (a === 'parteCancelarSi') return A.parteCancelarSi();
   if (a === 'borrarFirma') return A.borrarFirma();
   if (a === 'guardarEnviar') return A.guardarEnviar(!!d.enviar);
