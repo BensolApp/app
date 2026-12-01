@@ -1988,7 +1988,7 @@ async function correoDeAcceso(empleadoId, pin, tipo) {
 }
 
 A.empGuardar = async () => {
-  if (!esAdmin()) return;
+  if (!esAdmin() || V.empBusy) return;   // dos toques no crean dos empleados
   const d = V.empDraft; if (!d) return;
   if (!d.nombre.trim()) { avisar('Pon el nombre.'); return; }
   if (!navigator.onLine) { avisar('Sin conexión — no se ha guardado.'); return; }
@@ -2705,6 +2705,7 @@ async function ajustarFasesAlCambiarCategorias(obraId, categorias) {
 }
 A.guardarObra = async () => {
   const d = V.draft;
+  if (!d || d.busy) return;   // dos toques no crean dos obras
   if (!(d.nombre || '').trim() && !(d.cliente || '').trim()) { avisar('Pon al menos el cliente o el nombre de la obra.'); return; }
   if (columnaObra('categorias') && !(d.categorias || []).length) { avisar('Marca qué lleva la obra (si es una reforma, «Otro» y escribe qué es).'); return; }
   if (!navigator.onLine) { avisar('Sin conexión — la obra no se ha guardado'); return; }
@@ -2721,6 +2722,7 @@ A.guardarObra = async () => {
   if (columnaObra('categorias')) { campos.categorias = d.categorias || []; campos.poblacion = (d.poblacion || '').trim() || null; }
   if (columnaObra('categoria_otra')) campos.categoria_otra = (d.categorias || []).includes('OT') ? ((d.categoriaOtra || '').trim() || null) : null;
   if ((d.categorias || []).includes('OT') && !(d.categoriaOtra || '').trim()) { avisar('Has marcado «Otro»: escribe qué es.'); return; }
+  d.busy = true; render();
   try {
     let fila;
     if (d.id) {
@@ -2733,6 +2735,7 @@ A.guardarObra = async () => {
     const nueva = fila && fila.numero != null && !d.id ? codigoObra({ numero: fila.numero }) : '';
     V.draft = null; V.view = 'obras'; toast(nueva ? 'Obra guardada: ' + nueva : 'Obra guardada'); render();
   } catch (e) {
+    d.busy = false; render();
     avisar('No se pudo guardar la obra: ' + (e && e.message ? e.message : 'error'));
   }
 };
@@ -6172,7 +6175,7 @@ function vAlta() {
   return `<div class="hdr row g12">
     <div data-a="ir" data-v="obras" class="volver">Cancelar</div>
     <div class="grow" style="text-align:center;font:600 16px var(--sans)">${d.id ? 'Editar obra' : 'Nueva obra'}</div>
-    <div data-a="guardarObra" style="font:600 13px var(--sans);color:var(--verde-o);cursor:pointer">Guardar</div>
+    <button data-a="guardarObra" style="font:600 13px var(--sans);color:var(--verde-o);cursor:pointer;padding:0" ${d.busy ? 'disabled' : ''}>${d.busy ? 'Guardando…' : 'Guardar'}</button>
   </div>
   <div class="scroll pad" style="padding-bottom:40px">
     ${conCodigo ? `<div class="card" style="padding:12px 15px;margin-bottom:16px;background:rgba(20,23,15,.03)">
@@ -6879,7 +6882,7 @@ function vEmpleado() {
   return `<div class="hdr row g12">
     <div data-a="volverEmpleados" class="volver">‹ Empleados</div>
     <div class="grow" style="text-align:center;font:600 16px var(--sans)">${d.nuevo ? 'Nuevo empleado' : esc(d.nombre)}</div>
-    <div data-a="empGuardar" style="font:600 13px var(--sans);color:var(--verde-o);cursor:pointer">${V.empBusy ? '…' : 'Guardar'}</div>
+    <button data-a="empGuardar" style="font:600 13px var(--sans);color:var(--verde-o);cursor:pointer;padding:0" ${V.empBusy ? 'disabled' : ''}>${V.empBusy ? 'Guardando…' : 'Guardar'}</button>
   </div>
   <div class="scroll pad pb-nav">
     ${!d.nuevo && V.empEmp && !['admin', 'presupuestos'].includes(d.rol) ? `<div class="card" style="margin-bottom:14px;background:${fx ? 'var(--verde-o)' : 'var(--tinta)'};color:#fff">
