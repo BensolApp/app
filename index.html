@@ -7175,8 +7175,8 @@ function pintarPlanilla(userId, mesBase) {
     ${docDatos([['Empleado', nombreLegal(userId)], ['Periodo', tituloRango.charAt(0).toUpperCase() + tituloRango.slice(1)], ['Fecha de alta', altaEmp(row) ? fechaConAnio(altaEmp(row)) : ''], ['Fecha de baja', row && row.fecha_baja ? fechaConAnio(row.fecha_baja + 'T12:00') : ''], ['Empresa', (S.empresa || '') + (S.cif ? ' · ' + S.cif : '')]])}
     ${bloques.map((b) => `
     <div class="sec" style="text-transform:uppercase">${mesLargo(b.mes)}</div>
-    <table class="grd"><tr><th style="width:22mm">Fecha</th><th style="width:22mm">Entrada</th><th style="width:22mm">Salida</th><th style="width:28mm;text-align:right">Horas reales</th><th>Estado</th></tr>
-      ${b.pl.dias.map((x) => `<tr><td>${String(x.dd).padStart(2, '0')}/${b.mes.slice(5)}</td><td>${x.entrada ? hhmm(x.entrada) : '—'}</td><td>${x.salida ? hhmm(x.salida) : '—'}</td><td class="num">${x.min != null ? horasLargas(x.min) : '—'}</td><td>${x.estado}</td></tr>`).join('')}
+    <table class="grd cmp"><tr><th style="width:22mm">Fecha</th><th style="width:22mm">Entrada</th><th style="width:22mm">Salida</th><th style="width:28mm;text-align:right">Horas reales</th><th>Estado</th></tr>
+      ${b.pl.dias.map((x) => { const fds = x.min == null && !x.entrada && !x.ausencia && [0, 6].includes(new Date(x.fecha + 'T12:00').getDay()); return `<tr${fds ? ' class="fds"' : ''}><td>${String(x.dd).padStart(2, '0')}/${b.mes.slice(5)}</td><td>${x.entrada ? hhmm(x.entrada) : '—'}</td><td>${x.salida ? hhmm(x.salida) : '—'}</td><td class="num">${x.min != null ? horasLargas(x.min) : '—'}</td><td>${fds ? 'Fin de semana' : x.estado}</td></tr>`; }).join('')}
       <tr class="sub"><td colspan="3">Total del mes</td><td class="num">${horasLargas(b.pl.totalMin)}</td><td>${b.pl.diasTrab} días${resumenAusencias(b.pl.ausencias)}</td></tr>
     </table>`).join('')}
     ${bloques.length > 1 ? `<table style="margin-top:3mm"><tr class="tot"><td>TOTAL DEL PERIODO (${bloques.length} meses)</td><td class="num">${horasLargas(totalGeneral)} · ${diasGeneral} días${resumenAusencias(ausTotal)}</td></tr></table>` : ''}
@@ -15380,6 +15380,9 @@ const DOC_CSS = `<style>
 .bd .grd th.num{text-align:right}
 .bd .grd td{border-left:.5pt solid #1a1a1a;border-right:.5pt solid #1a1a1a;border-bottom:.5pt solid #bfbfbf;padding:1.1mm 2mm}
 .bd .grd tr:last-child td{border-bottom:.5pt solid #1a1a1a}
+.bd .grd.cmp th{padding:.8mm 2mm}
+.bd .grd.cmp td{padding:.35mm 2mm;font-size:8pt;line-height:1.2}
+.bd .grd.cmp tr.fds td{background:#f2f2f2;color:#8c8c8c}
 .bd .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .bd .sub td{background:#fff4cc;font-weight:700;border:.5pt solid #1a1a1a}
 .bd .tot td{background:#fabf10;font-weight:700;font-size:10.5pt;border:.5pt solid #1a1a1a;padding:1.8mm 2mm;white-space:nowrap;text-transform:uppercase}
@@ -15400,10 +15403,12 @@ const DOC_CSS = `<style>
 .bd .val .k{display:inline-block;background:#fabf10;color:#1a1a1a;font-weight:700;padding:0 1mm;margin-right:1mm}
 </style>`;
 // Cabecera de control. `ref` es el número del documento (PT-0012, mes…).
+// «Nº» solo delante de un número o un código (PT-0012); no delante de «Noviembre de 2026».
+const refEsNumero = (ref) => /^\d/.test(String(ref)) || /^[A-Z]{1,5}-[A-Z0-9]*\d/.test(String(ref));
 function docCabecera(titulo, codigo, ref, fecha, rev) {
   return `<table class="ctl"><tr>
     <td rowspan="2" style="width:46mm;text-align:center;padding:2mm"><img src="logo-trans.png?v=5" alt="BENSOL" style="height:15mm;max-width:42mm"></td>
-    <td rowspan="2" class="tt" style="font-size:15pt;text-align:center">${esc(titulo)}${ref ? `<div style="font:400 9pt Arial,sans-serif;letter-spacing:0;text-transform:none;margin-top:1mm">Nº ${esc(ref)}</div>` : ''}</td>
+    <td rowspan="2" class="tt" style="font-size:15pt;text-align:center">${esc(titulo)}${ref ? `<div style="font:400 9pt Arial,sans-serif;letter-spacing:0;text-transform:none;margin-top:1mm">${refEsNumero(ref) ? 'Nº ' : ''}${esc(ref)}</div>` : ''}</td>
     <td class="lb">Documento</td><td class="vl">${esc(codigo)}</td></tr>
     <tr><td class="lb">Rev. / Fecha</td><td class="vl">${esc(rev || '00')} · ${esc(fecha || '')}</td></tr>
   </table><div class="acc"></div>`;
