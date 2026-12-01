@@ -12475,7 +12475,7 @@ A.tbMover = async (id, k) => {
   if (k === 'otros' || k === 'finalizado' || k === 'no_responde' || (k === 'rechazado' && !presuQueManda(c))) { V.sheet = { tipo: 'tbColocar', id, k, motivo: '', busy: false }; render(); return; }
   if (k === 'sin_cita_ok') return A.ag_sinCitaAbrir(id);
   if (k === 'aplazado') return A.segAplazarAbrir(id);
-  if (k === 'citado') return A.ag_nuevaCita(id);
+  if (k === 'citado') return agNuevaCita(id, false);
   if (k === 'visitado') { V.sheet = { tipo: 'sinCita', id, motivo: SIN_VISITA, otro: '', busy: false }; render(); return; }
   if (k === 'sin_cita') {
     if (c.contacto_estado === 'no_contesta' && actual === 'no_responde') return A.agContactado(id, 'quitar');   // vuelve a la cola de llamar
