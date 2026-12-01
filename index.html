@@ -15422,7 +15422,7 @@ function docValidado(nombre, rol, cuando, ref, soloEmitido) {
   const d = cuando ? new Date(cuando) : new Date();
   const ts = isNaN(d) ? '' : fechaDoc(d.toISOString()) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   return `<div class="val">${soloEmitido ? '<div class="r" style="margin:0 0 .6mm">Emitido por</div>' : ''}<div class="n">${esc(nombre || '—')}</div><div class="r">${esc(rol)}</div>
-    <div class="l"><span>${soloEmitido ? 'EMITIDO POR EL AUTOR' : '<span class="k">✓</span>VALIDADO DIGITALMENTE'}</span><span>${esc(ts)}${ref ? ' · Nº ' + esc(ref) : ''}</span></div></div>`;
+    <div class="l"><span>${soloEmitido ? 'REGISTRO DIGITAL' : '<span class="k">✓</span>VALIDADO DIGITALMENTE'}</span><span>${esc(ts)}${ref ? ' · Nº ' + esc(ref) : ''}</span></div></div>`;
 }
 function docPie() {
   return `<div class="pie"><div>${esc(S.empresa || 'BENSOL Ingeniería, S.R.L.')}${S.cif ? ' · CIF ' + esc(S.cif) : ''} · C/ Can Calafat 21, Nave 1, Pol. Ind. Son Oms · 07199 Palma (Illes Balears)</div><div style="white-space:nowrap">info@bensolic.es · www.bensolic.es</div></div>`;
