@@ -331,7 +331,7 @@ export async function ficharSalida(fichajeId, donde) {
   const d = donde || {};
   return unwrap(await supabase
     .from('fichajes')
-    .update(Object.assign({ salida: new Date().toISOString() }, // el trigger reescribe con now() del servidor
+    .update(Object.assign({ salida: d.hora || new Date().toISOString() }, // el trigger reescribe con now() del servidor (salvo jefe/admin)
       d.lat != null ? { salida_lat: d.lat, salida_lng: d.lng, salida_distancia_m: d.distancia_m, salida_lugar: d.lugar } : {},
       d.lugar === 'administracion' ? { salida_lugar: 'administracion' } : {}))
     .eq('id', fichajeId)

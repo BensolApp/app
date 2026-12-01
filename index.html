@@ -872,8 +872,9 @@ async function sincronizarFichajes() {
     if (!Object.keys(empIdPorNombre).length) await cargarMapaEmpleados();
     const filas = await Bensol.db.listarFichajes(new Date(desdeCargado() + 'T00:00:00').toISOString());
     S.fichajes = filas.map(mapFichajeDeDB).filter((f) => f.userId);
+    if (colaFichajes().length) enviarColaFichajes();
   } catch (e) { registrarError('sincronizarFichajes', e); /* se mantiene lo que haya */ }
-  finally { sincronizando = false; }
+  finally { sincronizando = false; aplicarColaFichajes(); }
 }
 
 /* ---------- obras + asignaciones: espejo en memoria de Supabase ---------- */
@@ -2062,8 +2063,9 @@ A.adminFichar = (userId) => {
 };
 A.adminConfirmarFichaje = async () => {
   const { userId, salida } = V.sheet;
+  const hora = new Date().toISOString();
   V.sheet = null; render();
-  if (!navigator.onLine) { avisar('Sin conexión.'); return; }
+  if (!navigator.onLine) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora);
   const empId = empIdDeUser(userId);
   if (!empId) { avisar('Empleado no vinculado.'); return; }
   try {
@@ -2082,6 +2084,7 @@ A.adminConfirmarFichaje = async () => {
     }
     render();
   } catch (e) {
+    if (esErrorDeRed(e)) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora);
     avisar('No se pudo registrar el fichaje: ' + (e && e.message ? e.message : 'error'));
     await refrescarDatos(); render();
   }
@@ -2623,12 +2626,73 @@ async function empIdParaFichar(nombre) {
   return empIdPorNombre[nombre];
 }
 
+/* --- Cola de fichajes sin conexión ---
+   Si no hay red, el fichaje se guarda en el móvil con su hora y se enseña en
+   Hoy como «pendiente de enviar». Se manda en orden al volver la red, al
+   arrancar con sesión y al volver la app al frente. Si el servidor lo rechaza,
+   se descarta y se avisa. --- */
+const KEY_COLA_FICH = 'bensol.colaFichajes';
+function colaFichajes() { try { return JSON.parse(localStorage.getItem(KEY_COLA_FICH) || '[]'); } catch (e) { return []; } }
+function guardarColaFichajes(c) { try { localStorage.setItem(KEY_COLA_FICH, JSON.stringify(c)); } catch (e) {} }
+const pendienteDeEnviar = (userId) => colaFichajes().some((c) => c.userId === userId);
+const esErrorDeRed = (e) => !navigator.onLine || /failed to fetch|load failed|networkerror|network request failed|fetcherror/i.test((e && e.message) || '');
+// Refleja en S.fichajes lo que está en la cola (sin duplicar si ya está puesto).
+function aplicarColaFichajes() {
+  for (const c of colaFichajes()) {
+    if (S.fichajes.some((f) => f.cola === c.id || f.colaSalida === c.id)) continue;
+    if (c.tipo === 'entrada') {
+      if (!S.fichajes.some((f) => f.userId === c.userId && !f.salida)) S.fichajes.push({ id: c.id, cola: c.id, userId: c.userId, obraId: null, entrada: c.hora, salida: null });
+    } else {
+      const f = S.fichajes.find((x) => x.userId === c.userId && !x.salida);
+      if (f) { f.salida = c.hora; f.colaSalida = c.id; }
+    }
+  }
+}
+function encolarFichaje(tipo, userId, hora) {
+  const c = colaFichajes();
+  c.push({ id: 'cola-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7), tipo, userId, nombre: (userById(userId) || {}).nombre || '', hora, estado: 'pendiente de enviar' });
+  guardarColaFichajes(c);
+  aplicarColaFichajes();
+  toast('Sin conexión: fichaje guardado en el móvil (' + hhmm(hora) + '), pendiente de enviar');
+  render();
+}
+let enviandoCola = false;
+async function enviarColaFichajes() {
+  if (enviandoCola || !V.user || !navigator.onLine || !colaFichajes().length) return;
+  enviandoCola = true;
+  let hecho = 0;
+  try {
+    for (let c = colaFichajes()[0]; c; c = colaFichajes()[0]) {
+      try {
+        const empId = await empIdParaFichar(c.nombre);
+        if (!empId) throw new Error('Empleado no vinculado.');
+        if (c.tipo === 'entrada') {
+          await Bensol.db.ficharEntrada(empId, null, { entrada: c.hora });
+        } else {
+          const abierto = await Bensol.db.fichajeAbierto(empId);
+          if (!abierto) throw new Error('no hay ningún fichaje abierto.');
+          await Bensol.db.ficharSalida(abierto.id, { hora: c.hora });
+        }
+      } catch (e) {
+        if (esErrorDeRed(e)) break;
+        avisar('Fichaje de ' + (c.nombre || '') + ' (' + c.tipo + ' ' + hhmm(c.hora) + ') descartado: ' + ((e && e.message) || 'error'));
+      }
+      guardarColaFichajes(colaFichajes().filter((x) => x.id !== c.id));
+      hecho++;
+    }
+  } finally { enviandoCola = false; }
+  if (hecho) { await sincronizarFichajes(); render(); }
+}
+window.addEventListener('online', () => enviarColaFichajes());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') enviarColaFichajes(); });
+
 // Entrada o salida. NUNCA pide obra.
 A.confirmarFichaje = async () => {
   const { userId, salida } = V.sheet;
   const nombre = userById(userId).nombre;
+  const hora = new Date().toISOString();
   V.sheet = null; render();
-  if (!navigator.onLine) { avisar('Sin conexión — el fichaje no se ha guardado'); return; }
+  if (!navigator.onLine) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora);
   const empId = await empIdParaFichar(nombre);
   if (!empId) { avisar('Ese empleado no está vinculado en Supabase.'); return; }
   try {
@@ -2647,6 +2711,7 @@ A.confirmarFichaje = async () => {
     }
     render();
   } catch (e) {
+    if (esErrorDeRed(e)) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora);
     avisar('No se pudo fichar: ' + (e && e.message ? e.message : 'error'));
     await refrescarDatos(); render();
   }
@@ -5718,6 +5783,7 @@ function vHoy() {
     </div>
     <div style="font:600 60px/1 var(--cond);margin-top:10px;color:#fff">${dentro ? durMin(minEntre(f.entrada, new Date().toISOString())) : hhmm(new Date().toISOString())}</div>
     <div style="font:400 14px/1.35 var(--sans);margin-top:7px;color:rgba(255,255,255,.55)">${dentro ? 'Entrada a las ' + hhmm(f.entrada) : 'Sin fichar'}</div>
+    ${pendienteDeEnviar(u.id) ? '<div class="badge" style="margin-top:10px;background:var(--ambar);color:#1A1A1A">Pendiente de enviar</div>' : ''}
     <button class="btn" data-a="pedirFichaje" data-id="${u.id}" style="margin-top:20px;background:${dentro ? '#fff' : 'var(--verde)'};color:${dentro ? 'var(--rojo)' : '#fff'};box-shadow:0 6px 16px rgba(20,23,15,.2)">${dentro ? 'Fichar salida' : 'Fichar entrada'}</button>
     ${S.opts.gps ? `<div class="row" style="justify-content:center;gap:7px;margin-top:12px"><span class="dot" style="width:6px;height:6px;background:rgba(255,255,255,.6)"></span><span class="tiny" style="color:rgba(255,255,255,.5)">Ubicación registrada al fichar</span></div>` : ''}
   </div>
@@ -5781,7 +5847,7 @@ function vHoyAdmin(u) {
       return `<div class="card row" data-a="abrirEmpleado" data-id="${x.id}" style="padding:12px 14px;cursor:pointer">
         <span class="dot" style="background:${fx ? 'var(--verde)' : 'rgba(20,23,15,.22)'}"></span>
         <div class="grow"><div style="font:500 15px/1.1 var(--sans)">${esc(x.nombre)}</div>
-        <div class="tiny" style="margin-top:4px">${fx ? 'Dentro · entrada ' + hhmm(fx.entrada) : (minutosDia(x.id, hoyISO()) ? 'Hoy ' + durMin(minutosDia(x.id, hoyISO())) + ' · fuera' : 'Sin fichar hoy')}</div></div>
+        <div class="tiny" style="margin-top:4px">${fx ? 'Dentro · entrada ' + hhmm(fx.entrada) : (minutosDia(x.id, hoyISO()) ? 'Hoy ' + durMin(minutosDia(x.id, hoyISO())) + ' · fuera' : 'Sin fichar hoy')}${pendienteDeEnviar(x.id) ? ' · <b style="color:var(--rojo)">pendiente de enviar</b>' : ''}</div></div>
         <button class="pill ${fx ? 'pill-rojo' : 'pill-verde'}" data-a="adminFichar" data-id="${x.id}">${fx ? 'Fichar salida' : 'Fichar entrada'}</button>
       </div>`; }).join('')}</div>
     ${(() => {
