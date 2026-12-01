@@ -7430,6 +7430,15 @@ function vImportar() {
   </div>`;
 }
 
+// Contador y puntos de los pasos del parte, con el total real (2 sin firma, 3 con firma).
+function pasosParte(d, vista) {
+  const pasos = d.pedirFirma ? ['p1', 'p2', 'p3'] : ['p1', 'p3'];
+  const n = pasos.indexOf(vista) + 1;
+  return {
+    cont: `<div class="tiny" style="color:rgba(255,255,255,.45)">${n}/${pasos.length}</div>`,
+    puntos: `<div class="pasos">${pasos.map((_, i) => i < n ? '<i class="on"></i>' : '<i></i>').join('')}</div>`,
+  };
+}
 /* --- parte, paso 1 --- */
 function vP1() {
   const d = V.draft, o = obraById(d.obraId);
@@ -7440,9 +7449,9 @@ function vP1() {
     <div class="row g12">
       <div data-a="parteCancelar" class="volver">Cancelar</div>
       <div class="grow" style="text-align:center;font:600 15px var(--sans)">Parte de trabajo</div>
-      <div class="tiny" style="color:rgba(255,255,255,.45)">1/${d.pedirFirma ? 3 : 2}</div>
+      ${pasosParte(d, 'p1').cont}
     </div>
-    <div class="pasos"><i class="on"></i>${d.pedirFirma ? '<i></i>' : ''}<i></i></div>
+    ${pasosParte(d, 'p1').puntos}
     <div style="font:600 21px/1.15 var(--cond);margin-top:16px">${esc(nombreObra(o))}</div>
     <div class="tiny" style="color:rgba(255,255,255,.5);margin-top:5px">${esc(o.dir || '')} · ${fechaLarga(d.fecha)}</div>
   </div>
@@ -7459,13 +7468,11 @@ function vP1() {
     ${zonaParteHTML(d)}
     ${avanceParteHTML(d)}
 
-    <div class="row" style="justify-content:space-between;margin:22px 0 8px;align-items:baseline">
+    <div class="row" style="justify-content:space-between;margin:22px 0 6px;align-items:baseline">
       <div class="lbl">Personal y horas</div>
-      <div class="row g8">
-        <div data-a="abrirHorasGrupo" style="font:500 12px var(--sans);color:var(--verde-o);cursor:pointer">Mismas horas a varios</div>
-        <div class="tiny">pasos de 15 min</div>
-      </div>
+      <div class="tiny" style="white-space:nowrap">pasos de 15 min</div>
     </div>
+    <div data-a="abrirHorasGrupo" style="font:500 13px var(--sans);color:var(--verde-o);cursor:pointer;margin-bottom:8px;display:inline-block">Mismas horas a varios</div>
     ${d.precargaDe ? `<div class="tiny" style="margin:-2px 0 8px;color:var(--ambar-o)">Cuadrilla y horas copiadas del último parte de esta obra (${fechaCorta(d.precargaDe + 'T12:00')}). Revísalas.</div>` : ''}
     <div class="card" style="padding:0;overflow:hidden">
       ${(puedeCrear() ? equipo() : equipo().filter((uu) => uu.id === V.user.id)).map((uu, i) => { const id = uu.id; const on = d.incluidos.includes(id); return `<div style="padding:12px 13px;${i ? 'border-top:1px solid var(--l1)' : ''}">
@@ -7569,9 +7576,9 @@ function vP2() {
     <div class="row g12">
       <div data-a="aPaso" data-p="p1" class="volver">‹ Atrás</div>
       <div class="grow" style="text-align:center;font:600 15px var(--sans)">Firma del cliente</div>
-      <div class="tiny" style="color:rgba(255,255,255,.45)">2/3</div>
+      ${pasosParte(d, 'p2').cont}
     </div>
-    <div class="pasos"><i class="on"></i><i class="on"></i><i></i></div>
+    ${pasosParte(d, 'p2').puntos}
   </div>
   <div class="scroll pad" style="padding-bottom:110px">
     <div class="lbl" style="margin-bottom:8px">Observaciones del cliente</div>
@@ -7683,9 +7690,9 @@ function vP3() {
     <div class="row g12">
       <div data-a="aPaso" data-p="${d.pedirFirma ? 'p2' : 'p1'}" class="volver">‹ Atrás</div>
       <div class="grow" style="text-align:center;font:600 15px var(--sans)">Enviar informe</div>
-      <div class="tiny" style="color:rgba(255,255,255,.45)">${d.pedirFirma ? '3/3' : '2/2'}</div>
+      ${pasosParte(d, 'p3').cont}
     </div>
-    <div class="pasos"><i class="on"></i>${d.pedirFirma ? '<i class="on"></i>' : ''}<i class="on"></i></div>
+    ${pasosParte(d, 'p3').puntos}
   </div>
   <div class="scroll pad" style="padding-bottom:120px">
     ${docParteHTML(d, false)}
