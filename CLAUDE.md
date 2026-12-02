@@ -24,7 +24,7 @@ Las migraciones SQL y el código de las Edge Functions **no están en este repos
   - Escapar todo dato que se pinte con `esc()`.
   - No usar `alert`, `confirm` ni `prompt`: confirmaciones en pantalla.
   - Los `<input type="file">` deben estar añadidos al DOM (si no, fallan en iPhone).
-- `sw.js`: service worker. **Subir la versión de caché en cada cambio web** (`bensol-vN` → `N+1`; ahora `bensol-v29`). El código se sirve red-primero; imágenes y `vendor/` desde caché. Todo archivo listado en el precaché tiene que existir (un 404 rompe la instalación).
+- `sw.js`: service worker. **Subir la versión de caché en cada cambio web** (`bensol-vN` → `N+1`; ahora `bensol-v33`). El código se sirve red-primero; imágenes y `vendor/` desde caché. Todo archivo listado en el precaché tiene que existir (un 404 rompe la instalación).
 - `supabase-client.js` (cliente, supabase-js fijado a una versión exacta), `supabase-auth.js` (login por perfil y PIN), `supabase-db.js` (acceso a datos, exporta `Bensol.db`).
 - `visitas-schemas.js` (tipos de visita y esquemas de toma de datos, con `loQueFalta`, condiciones `si: {campo, incluye}`, `capitulosDeFicha`), `visitas-form.js`, `visitas-db.js`.
 - `presu-idiomas.js`: textos del presupuesto en es / en / ca / de.
@@ -47,7 +47,7 @@ Negro `#1A1A1A`; amarillo `#FABF10` solo en acentos y TOTAL; gris de etiquetas `
    - revisar el `git diff` completo;
    - subir la caché de `sw.js`;
    - commit en español y push a `main` (nunca `--force`).
-2. **Base de datos**: migración nueva `etapaNNN_descripcion` (aplicadas hasta la 116; la 110, 117 y 118 están escritas en `sql/` sin aplicar; comprobar siempre con `list_migrations`), aditiva, con cabecera que explique qué hace y cómo revertir; aplicar con `apply_migration`. Revisar RLS y permisos (`anon` no debe tener acceso nuevo). Probar con SQL dentro de una transacción con `ROLLBACK`.
+2. **Base de datos**: migración nueva `etapaNNN_descripcion` (aplicadas hasta la 123, salvo 121_editar_parte y 122_externos; la siguiente libre es la 124; comprobar siempre con `list_migrations`), aditiva, con cabecera que explique qué hace y cómo revertir; aplicar con `apply_migration`. Revisar RLS y permisos (`anon` no debe tener acceso nuevo). Probar con SQL dentro de una transacción con `ROLLBACK`.
 3. **Edge Functions**: leer el código desplegado, cambio mínimo, comprobar sintaxis (`deno check` o `esbuild`), desplegar con `verify_jwt: false` (validan la sesión y el rol dentro del código), y revisar logs tras el despliegue. Guardar copia de la versión anterior.
 4. **Comprobar antes de dar algo por hecho**: SQL, logs de Supabase, estado en Resend (si pone «delivered» y no llega, mirar spam).
 5. Al cerrar un tema, resumir en 3-5 líneas qué cambia en «Pendiente».
@@ -61,12 +61,12 @@ Negro `#1A1A1A`; amarillo `#FABF10` solo en acentos y TOTAL; gris de etiquetas `
 
 ## Pendiente
 
-- «Subir factura»: etapas 112 y 114 aplicadas, `factura-recibida` v6 desplegada (respeta la visibilidad por obra de la etapa119) y una factura real ya archivada en Drive. Falta probar con un encargado.
+- Facturas: `factura-recibida` v8 (visibilidad por obra + subcarpeta por proveedor + llamada del sistema). Importación de Gmail (etapa121, `facturas-correo`, cron 07:10/07:40) a la espera de `GMAIL_CLIENT_ID`/`_SECRET`/`GMAIL_REFRESH_TOKEN`, `_2`, `_3` (facturas@, bgonzalez@, info@; scope gmail.readonly). Excluye `martinquintana.com` (ajuste `facturas_correo_excluir`). Luego: atrasado jul-dic 2025 probando un día con Sonnet y midiendo coste. Falta probar «Subir factura» con un encargado.
+- Paquete gestoría (etapa123, `paquete-gestoria` v1, cron día 5 de ene/abr/jul/oct): falta guardar el secreto `DRIVE_CARPETA_GESTORIA` (carpeta fija «04 CONTABILIDAD/03 Gestoría») y una primera ejecución manual desde la app revisando logs.
+- Cron: todos usan la misma clave (Vault `avisos_clave` = secreto `AVISOS_CLAVE`, cabecera `x-clave`). `sql/etapa121_editar_parte.sql` y `sql/etapa122_externos.sql` (de otra rama) siguen sin aplicar: renumerar a 124+ antes de aplicarlas, porque 121 y 123 ya se usaron.
+- Decidir: retención IRPF en facturas recibidas (columna + lectura IA + Excel).
 - Precios solo para quien ve costes: etapa116 aplicada. Pendiente de decidir: el colaborador sigue viendo importes de sus presupuestos.
-- Arreglos de la revisión (rama `arreglos-fable-a`): aplicar `sql/etapa117_crear_parte.sql` (guardado del parte en una llamada) y `sql/etapa118_presupuesto_iva.sql` (IVA 21/10/0), y desplegar `presupuesto-cliente` con la propuesta de `supabase/functions/presupuesto-cliente/index.ts` (copiada a mano del código desplegado: comparar antes con `get_edge_function`). `enviar-parte` aún pone «cliente no presente» cuando no hay firma: usar `datos.conformidad`. Fichaje sin red de operarios: el servidor pone la hora de envío, no la del móvil (decidir).
-- `sql/etapa110_tope_horas_dia.sql`: escrita, sin aplicar.
-- Margen por obra (rama `margen-por-obra`): `sql/etapa120_margen_por_obra.sql` (vista `v_obra_margen` + función `margen_obra_partidas`) escrita y probada en transacción revertida, sin aplicar. Aplicar el SQL antes de publicar la web.
-- Visibilidad de obras por persona (rama `visibilidad-obras`): `sql/etapa119_visibilidad_obras.sql` escrita y probada en transacción revertida, sin aplicar. Antes de aplicarla, Administración asigna obras a cada jefe en Ajustes → Acceso a obras (sin asignación, el jefe no ve ninguna obra). Publicar la web antes que el SQL.
+- Etapas 110, 117, 118, 119 y 120 aplicadas. Queda: desplegar `presupuesto-cliente` con la propuesta de `supabase/functions/presupuesto-cliente/index.ts` (comparar antes con `get_edge_function`); `enviar-parte` aún pone «cliente no presente» cuando no hay firma (usar `datos.conformidad`); fichaje sin red: hora del servidor o del móvil (decidir).
 - Drive: las carpetas por obra que crean `parte-drive`/`factura-recibida` quedan sueltas en la raíz de partes (p. ej. «Finca limonada»); decidir estructura.
 
 - Importar la base de precios del colegio (COAATMCA 2026) desde la app y probar un presupuesto completo de principio a fin.
