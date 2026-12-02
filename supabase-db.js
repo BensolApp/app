@@ -95,6 +95,13 @@ export async function enlazarPresupuesto(presupuestoId, obraId) {
     : { obra_id: null };
   return unwrap(await supabase.from('presupuestos').update(cambios).eq('id', presupuestoId).select('id, obra_id').single());
 }
+/* Margen por obra (sql/etapa120): todas las obras y el desglose por capítulo/partida. */
+export async function margenObras() {
+  return unwrap(await supabase.from('v_obra_margen').select('*')) || [];
+}
+export async function margenObraPartidas(obraId) {
+  return unwrap(await supabase.rpc('margen_obra_partidas', { p_obra: obraId })) || [];
+}
 /** Coste de la hora de cada empleado, con histórico. */
 export async function listarCostesEmpleados() {
   return unwrap(await supabase.from('empleado_costes').select('*').order('desde', { ascending: false })) || [];
@@ -290,7 +297,7 @@ export async function borrarObra(id, destinoId) {
   await supabase.from('obra_empleados').delete().eq('obra_id', id);
   const r = await supabase.from('obras').delete().eq('id', id).select('id');
   if (r.error) throw r.error;
-  if (!r.data || !r.data.length) throw new Error('No se ha borrado: puede que no tengas permiso (falta la etapa 57) o que ya no exista.');
+  if (!r.data || !r.data.length) throw new Error('No se ha borrado: puede que no tengas permiso o que ya no exista.');
   return true;
 }
 
@@ -479,6 +486,28 @@ export async function crearParteCompleto(p) {
     throw new Error(error.message);
   }
   return data;
+}
+
+// Corregir un parte ya guardado (sql/etapa121): texto, horas y materiales en una
+// transacción, con registro de quién y cuándo. Idempotente por `p.edicion_id`.
+// Devuelve null si la función aún no está en el servidor.
+export async function actualizarParteCompleto(p) {
+  const { data, error } = await supabase.rpc('actualizar_parte', { p });
+  if (error) {
+    if (error.code === 'PGRST202' || (/actualizar_parte/.test(error.message || '') && /schema cache|could not find|does not exist/i.test(error.message || ''))) return null;
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+// Fichas de trabajadores externos y subcontratas (sql/etapa122).
+export async function listarExternos() {
+  return unwrap(await supabase.from('externos').select('id, nombre, empresa, categoria, activo').order('nombre'));
+}
+export async function guardarExterno(fila) {
+  const { id, ...campos } = fila;
+  if (id) return unwrap(await supabase.from('externos').update(campos).eq('id', id).select().single());
+  return unwrap(await supabase.from('externos').insert(campos).select().single());
 }
 
 export async function actualizarParte(id, cambios) {
@@ -940,7 +969,7 @@ export async function borrarImputacion(id) {
 export default {
   listarEmpleados, crearEmpleado, actualizarEmpleado,
   listarObras, crearObra, actualizarObra, borrarObra,
-  economiaObra, costesObra, anadirCosteObra, borrarCosteObra, enlazarPresupuesto, listarCostesEmpleados, guardarCosteEmpleado,
+  economiaObra, margenObras, margenObraPartidas, costesObra, anadirCosteObra, borrarCosteObra, enlazarPresupuesto, listarCostesEmpleados, guardarCosteEmpleado,
   listarPlanificacion, crearPlanificacion, actualizarPlanificacion, borrarPlanificacion, obrasSinPlanificar, partesFueraDePlan, revisarParteFueraDePlan,
   listarFases, actualizarFase, crearFase, borrarFase, guardarAvanceParte, avanceDeParte, generarFasesObra, listarPlantillasFases, guardarPlantillaFase,
   empleadosDeObra, listarAsignaciones, asignarEmpleadoAObra, quitarEmpleadoDeObra,
@@ -948,6 +977,7 @@ export default {
   fichajesDelDia, listarFichajes, escucharFichajes,
   listarPartes, crearParte, actualizarParte, guardarHorasParte, guardarMaterialesParte,
   listarHorasPartes, listarMaterialesPartes, borrarParte, enviarParteCorreo, crearParteCompleto,
+  actualizarParteCompleto, listarExternos, guardarExterno,
   subirAdjunto, listarAdjuntosPartes, urlsFirmadas, descargarAdjunto, borrarAdjunto,
   subirAvatar, urlsFirmadasAvatar, guardarMiAvatar, guardarAvatarDe, borrarAvatar,
   guardarPlanillaFirmada,

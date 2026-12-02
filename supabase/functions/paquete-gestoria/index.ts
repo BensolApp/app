@@ -24,16 +24,16 @@
 // IDEMPOTENTE: si la carpeta del trimestre ya existe se reutiliza, el Excel se
 // reemplaza (mismo archivo, mismo enlace) y solo se suben los PDF que falten.
 // Si se acaba el tiempo, responde `incompleto: true`: volver a llamarla sigue.
-// Cada ejecución queda en la tabla `paquetes_gestoria` (etapa122).
+// Cada ejecución queda en la tabla `paquetes_gestoria` (etapa123).
 //
 // QUIÉN:
 //   · admin / presupuestos con su sesión (Authorization: Bearer <jwt>).
 //     Cuerpo: { marca?: 'BENSOL'|'MARES', trimestre?: 'AAAA-T#' }
-//   · pg_cron con la cabecera x-cron-secret = CRON_SECRET. Sin marca, hace
+//   · pg_cron con la cabecera x-clave = AVISOS_CLAVE. Sin marca, hace
 //     todas las marcas que tengan DRIVE_CARPETA_GESTORIA configurada.
 //
 // SECRETOS (Supabase → Edge Functions → Secrets). Nunca en el código ni en Git:
-//   CRON_SECRET                                  clave compartida con el cron (Vault)
+//   AVISOS_CLAVE                                  clave compartida con el cron (Vault)
 //   GOOGLE_CLIENT_ID / _SECRET / _REFRESH_TOKEN  los de parte-drive / factura-recibida
 //   DRIVE_CARPETA_GESTORIA                       id de «03 Gestoría (paquetes trimestrales)»
 //   (Marès: MARES_DRIVE_CARPETA_GESTORIA y, si tiene otra cuenta, MARES_GOOGLE_*;
@@ -381,9 +381,9 @@ Deno.serve(async (req) => {
 
   // ¿cron o persona?
   let origen = 'app', empleadoId: string | null = null;
-  const claveCron = req.headers.get('x-cron-secret') || '';
+  const claveCron = req.headers.get('x-clave') || '';
   if (claveCron) {
-    const CRON = Deno.env.get('CRON_SECRET') || '';
+    const CRON = Deno.env.get('AVISOS_CLAVE') || '';
     if (!CRON || !igualSeguro(claveCron, CRON)) return json({ error: 'Clave del cron no válida.' }, 401);
     origen = 'cron';
   } else {

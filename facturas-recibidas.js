@@ -134,4 +134,10 @@ export async function paqueteGestoria(supabase, { marca = 'BENSOL', trimestre })
   return llamar(supabase, { marca, trimestre }, 'paquete-gestoria');
 }
 
+/** Solo Administración: una tanda de la importación desde Gmail (Edge Function
+ *  `facturas-correo`). Devuelve { importadas, omitidas, errores, quedan, mensajes }. */
+export async function importarCorreo(supabase, { marca = 'BENSOL', desde, hasta, modelo = null, max = 25 }) {
+  return llamar(supabase, { marca, desde, hasta, max, ...(modelo ? { modelo } : {}) }, 'facturas-correo');
+}
+
 export const ESTADOS = { pendiente_revision: 'Pendiente de revisar', revisada: 'Revisada', pagada: 'Pagada' };

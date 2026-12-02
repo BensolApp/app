@@ -1,5 +1,5 @@
 -- =============================================================================
--- etapa122_paquete_gestoria
+-- etapa123_paquete_gestoria
 --
 -- QUÉ HACE (aditiva; no cambia nada de lo que ya existe):
 --   1. Tabla public.paquetes_gestoria: registro del último paquete trimestral
@@ -8,23 +8,21 @@
 --      Edge Function `paquete-gestoria` (service role). Ver: solo ve_costes()
 --      (admin y presupuestos). anon sin acceso; authenticated solo SELECT.
 --   2. Función public.lanzar_paquete_gestoria(): llama a la Edge Function con
---      pg_net leyendo de Vault la URL y la clave del cron. Sin secretos aquí.
+--      pg_net con la clave común de los cron (Vault `avisos_clave` = secreto
+--      AVISOS_CLAVE de Edge Functions, cabecera x-clave). Sin secretos aquí.
 --      Solo la ejecuta el cron (postgres): revocada a public/anon/authenticated.
 --   3. Cron `paquete-gestoria`: día 5 de enero, abril, julio y octubre a las
 --      04:15 UTC (06:15 en Madrid en abril/julio/octubre, 05:15 en enero).
 --      La función, sin marca ni trimestre, hace el trimestre anterior de cada
 --      marca que tenga DRIVE_CARPETA_GESTORIA configurada.
 --
--- ANTES (una sola vez, en Supabase → SQL Editor; NO en Git):
---   select vault.create_secret('https://qmlweijcckzdtnebhbdj.supabase.co/functions/v1/paquete-gestoria', 'paquete_gestoria_url');
---   select vault.create_secret('<el mismo valor que el secreto CRON_SECRET de Edge Functions>', 'cron_secret');
---   Si faltan, el cron no llama a nada y deja un aviso (NOTICE) en su log.
+-- REQUIERE: nada nuevo en Vault (avisos_clave ya existe). Si faltara, el cron
+--   no llama a nada y deja un aviso (NOTICE) en su log.
 --
 -- REVERTIR:
 --   select cron.unschedule('paquete-gestoria');
 --   drop function if exists public.lanzar_paquete_gestoria();
 --   drop table if exists public.paquetes_gestoria;
---   (y, si se quiere, borrar de Vault 'paquete_gestoria_url' y 'cron_secret')
 -- =============================================================================
 
 -- 1. Registro de paquetes -----------------------------------------------------
@@ -51,7 +49,7 @@ create table if not exists public.paquetes_gestoria (
   unique (marca, trimestre)
 );
 comment on table public.paquetes_gestoria is
-  'Último paquete trimestral para la gestoría por marca y trimestre. Lo escribe la Edge Function paquete-gestoria (etapa122).';
+  'Último paquete trimestral para la gestoría por marca y trimestre. Lo escribe la Edge Function paquete-gestoria (etapa123).';
 
 alter table public.paquetes_gestoria enable row level security;
 revoke all on public.paquetes_gestoria from anon;
@@ -74,15 +72,15 @@ declare
   v_url   text;
   v_clave text;
 begin
-  select decrypted_secret into v_url   from vault.decrypted_secrets where name = 'paquete_gestoria_url';
-  select decrypted_secret into v_clave from vault.decrypted_secrets where name = 'cron_secret';
-  if coalesce(v_url, '') = '' or coalesce(v_clave, '') = '' then
-    raise notice 'paquete-gestoria: faltan paquete_gestoria_url o cron_secret en Vault; no se llama a la función.';
+  v_url := 'https://qmlweijcckzdtnebhbdj.supabase.co/functions/v1/paquete-gestoria';
+  select decrypted_secret into v_clave from vault.decrypted_secrets where name = 'avisos_clave';
+  if coalesce(v_clave, '') = '' then
+    raise notice 'paquete-gestoria: falta avisos_clave en Vault; no se llama a la función.';
     return null;
   end if;
   return net.http_post(
     url                  := v_url,
-    headers              := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', v_clave),
+    headers              := jsonb_build_object('Content-Type', 'application/json', 'x-clave', v_clave),
     body                 := '{}'::jsonb,
     timeout_milliseconds := 150000
   );
