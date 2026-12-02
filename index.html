@@ -547,6 +547,7 @@ import * as visitasDB from './visitas-db.js';
 import * as idiomas from './presu-idiomas.js';
 import * as pcalc from './partidas-calc.js';
 import * as facturasRec from './facturas-recibidas.js';
+import * as sinRed from './sin-red.js';
 
 // Capa Supabase disponible para la Etapa 3 (integración progresiva) y pruebas.
 // La app sigue funcionando con localStorage hasta que se enchufe pieza a pieza.
@@ -622,7 +623,11 @@ const localPorEmail = (email) => (email ? S.users.find((u) => String(u.email || 
 // lee el token persistido, no llama a la red).
 async function restaurarSesion() {
   try {
-    const session = await sysAuth.sesionActual();
+    // Sin red (o con tan poca que renovar el token se eterniza) se usa la sesión
+    // guardada, para poder hacer partes y fichar en obra (ver sin-red.js). Con
+    // red, supabase-js la renueva sola después.
+    const session = !navigator.onLine ? sinRed.sesionGuardada()
+      : await Promise.race([sysAuth.sesionActual(), new Promise((r) => setTimeout(r, 6000)).then(() => sinRed.sesionGuardada())]);
     const authUser = session && session.user;
     const VISTAS_PRIVADAS = ['hoy', 'obras', 'obra', 'alta', 'partes', 'horas', 'ajustes', 'p1', 'p2', 'p3', 'ok'];
     if (authUser) {
@@ -634,6 +639,8 @@ async function restaurarSesion() {
         V.user = { id: local.id };
         try { sessionStorage.setItem('ch_user', JSON.stringify(V.user)); } catch (e) {}
         if (V.view === 'login' || V.view === 'pin') V.view = 'hoy';
+        if (!navigator.onLine) await restaurarCopiaSinRed();
+        await refrescarColaPartes();   // «Pendiente de enviar (N)» desde el primer momento
         abrirEnlaceInicial();
       } else {
         V.user = null; V.view = 'login';
@@ -1141,7 +1148,33 @@ async function sincronizarAusencias() {
     S.festivos = (await Bensol.db.listarFestivos()) || [];
   } catch (e) { registrarError('sincronizarAusencias', e); /* sigue sin vacaciones */ }
 }
-const refrescarDatos = () => esColaborador() ? Promise.all([cargarAvatares()]) : esPresupuestos() ? Promise.all([cargarAvatares(), sincronizarObras(), sincronizarPartes(), sincronizarImputaciones(), sincronizarFases()]) : Promise.all([sincronizarFichajes(), sincronizarObras(), sincronizarImputaciones(), sincronizarPartes(), cargarAvatares(), sincronizarAusencias(), sincronizarPlanMio(), sincronizarFases()]);
+const refrescarDatosRed = () => esColaborador() ? Promise.all([cargarAvatares()]) : esPresupuestos() ? Promise.all([cargarAvatares(), sincronizarObras(), sincronizarPartes(), sincronizarImputaciones(), sincronizarFases()]) : Promise.all([sincronizarFichajes(), sincronizarObras(), sincronizarImputaciones(), sincronizarPartes(), cargarAvatares(), sincronizarAusencias(), sincronizarPlanMio(), sincronizarFases()]);
+// Tras cada carga con red se guarda una copia en el móvil (sin-red.js) para
+// poder abrir la app y hacer partes en obra sin cobertura.
+// Y se mira la cola de partes sin red: se pinta «Pendiente de enviar» y, con red, se manda.
+const refrescarDatos = () => refrescarDatosRed().then((r) => { guardarCopiaSinRed(); return r; }).finally(() => refrescarColaPartes().then(() => { render(); enviarColaPartes(); }));
+function guardarCopiaSinRed() {
+  if (!V.user || !navigator.onLine || carga.obras !== 'ok') return;
+  sinRed.guardarCopia(V.user.id, {
+    obras: S.obras, partes: S.partes.slice(0, 80), fichajes: S.fichajes.filter((f) => !f.cola), imputaciones: S.imputaciones,
+    fases: S.fases || [], ausencias: S.ausencias || [], festivos: S.festivos || [],
+    asignaciones: V.asignaciones || [], planMio: V.planMio || [], empRows, empIdPorNombre, nombrePorEmpId,
+  });
+}
+async function restaurarCopiaSinRed() {
+  const c = await sinRed.leerCopia(V.user && V.user.id);
+  if (!c) return;
+  if (!S.obras.length) { S.obras = c.obras || []; marcarCarga('obras', true); }
+  if (!S.partes.length) { S.partes = c.partes || []; marcarCarga('partes', true); }
+  if (!S.fichajes.length) { S.fichajes = c.fichajes || []; marcarCarga('fichajes', true); aplicarColaFichajes(); }
+  if (!S.imputaciones.length) S.imputaciones = c.imputaciones || [];
+  if (!(S.fases || []).length && (c.fases || []).length) { S.fases = c.fases; V.fasesCargadas = true; }
+  if (!(S.ausencias || []).length) S.ausencias = c.ausencias || [];
+  if (!(S.festivos || []).length) S.festivos = c.festivos || [];
+  if (!V.asignaciones) V.asignaciones = c.asignaciones || [];
+  if (!V.planMio) V.planMio = c.planMio || [];
+  if (!Object.keys(empIdPorNombre).length) { empRows = c.empRows || []; empIdPorNombre = c.empIdPorNombre || {}; nombrePorEmpId = c.nombrePorEmpId || {}; }
+}
 
 // Ausencia de una persona en un día concreto (o null).
 // Un día puede estar marcado por dos vías: la ausencia PERSONAL (vacaciones de
@@ -1508,6 +1541,7 @@ A.salir = () => {
   V.visitas = []; V.visitasCargadas = false; V.visitaVer = null;
   V.agenda.citas = []; V.agenda.clientes = []; V.agenda.cargado = false;
   V.view = 'login'; render();
+  sinRed.borrarCopia();   // la copia de datos para trabajar sin red es de quien sale (la cola de partes no se toca)
   sysAuth.logout().catch(() => {});
 };
 A.ir = (v) => { if (/^p[123]$/.test(V.view) && !/^p[123]$/.test(v)) limpiarBorradorParte(); V.volverPila = []; V.volverA = null; V.view = v; render(); if (v === 'legalizaciones') A.cargarLegalizaciones(); if (v === 'presupuestos') A.cargarPresupuestos(); if (v === 'visitas') A.cargarVisitas(); if (AG_VISTAS.includes(v)) A.cargarAgenda(); if (v === 'ajustes' && verCRM() && !V.crm.cargado) A.crmEstado(); if (v === 'ajustes' && esAdmin() && !V.copias.cargado) A.copiasEstado(); if (['hoy', 'obras', 'obra', 'partes', 'horas'].includes(v)) refrescarDatos().then(render); };
@@ -2690,7 +2724,7 @@ function aplicarColaFichajes() {
 }
 function encolarFichaje(tipo, userId, hora) {
   const c = colaFichajes();
-  c.push({ id: 'cola-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7), tipo, userId, nombre: (userById(userId) || {}).nombre || '', hora, estado: 'pendiente de enviar' });
+  c.push({ id: 'cola-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7), uuid: crypto.randomUUID(), tipo, userId, nombre: (userById(userId) || {}).nombre || '', hora, estado: 'pendiente de enviar' });
   guardarColaFichajes(c);
   aplicarColaFichajes();
   toast('Sin conexión: fichaje guardado en el móvil (' + hhmm(hora) + '), pendiente de enviar');
@@ -2706,15 +2740,20 @@ async function enviarColaFichajes() {
       try {
         const empId = await empIdParaFichar(c.nombre);
         if (!empId) throw new Error('Empleado no vinculado.');
+        // Idempotente (dic-2026): la entrada lleva el id generado en el móvil; si
+        // un intento anterior llegó al servidor pero no su respuesta, el
+        // reintento choca con la clave primaria y se da por hecho. Una salida
+        // reintentada sin fichaje abierto también se da por hecha.
         if (c.tipo === 'entrada') {
-          await Bensol.db.ficharEntrada(empId, null, { entrada: c.hora });
+          try { await Bensol.db.ficharEntrada(empId, null, Object.assign({ entrada: c.hora }, c.uuid ? { id: c.uuid } : {})); }
+          catch (eE) { if (!(c.uuid && /fichajes_pkey/i.test((eE && eE.message) || ''))) throw eE; }
         } else {
           const abierto = await Bensol.db.fichajeAbierto(empId);
-          if (!abierto) throw new Error('no hay ningún fichaje abierto.');
-          await Bensol.db.ficharSalida(abierto.id, { hora: c.hora });
+          if (!abierto && !c.intentado) throw new Error('no hay ningún fichaje abierto.');
+          if (abierto) await Bensol.db.ficharSalida(abierto.id, { hora: c.hora });
         }
       } catch (e) {
-        if (esErrorDeRed(e)) break;
+        if (esErrorDeRed(e)) { guardarColaFichajes(colaFichajes().map((x) => (x.id === c.id ? Object.assign(x, { intentado: true }) : x))); break; }
         avisar('Fichaje de ' + (c.nombre || '') + ' (' + c.tipo + ' ' + hhmm(c.hora) + ') descartado: ' + ((e && e.message) || 'error'));
       }
       guardarColaFichajes(colaFichajes().filter((x) => x.id !== c.id));
@@ -2725,6 +2764,106 @@ async function enviarColaFichajes() {
 }
 window.addEventListener('online', () => enviarColaFichajes());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') enviarColaFichajes(); });
+
+/* --- Cola de partes sin conexión (dic-2026, sin-red.js) ---
+   Sin red, el parte entero (fotos incluidas) se guarda en IndexedDB con el id
+   que generó el móvil y se manda solo al volver la red, al arrancar y al volver
+   la app al frente. crear_parte (etapa 117) es idempotente por ese id: un
+   reintento nunca duplica. Cada foto subida se quita de la cola, así un corte a
+   medias no la sube dos veces. Si el servidor lo rechaza, NO se borra: queda en
+   rojo para reintentar o descartar. --- */
+V.colaPartes = [];
+async function refrescarColaPartes() { V.colaPartes = (await sinRed.partesEnCola()).filter((x) => V.user && x.userId === V.user.id); }
+async function encolarParteSinRed(d, enviar) {
+  try {
+    await sinRed.encolarParte({ id: d.idCliente, userId: V.user.id, t: Date.now(), draft: JSON.parse(JSON.stringify(d)), enviar: !!enviar, estado: 'pendiente', error: null });
+  } catch (e) {
+    V.parteBusy = false; render();
+    avisar('Sin conexión y no se pudo guardar en el móvil (' + ((e && e.message) || 'sin espacio') + '). El parte sigue abierto: inténtalo con red.');
+    return;
+  }
+  V.parteBusy = false; V.draft = null; limpiarBorradorParte();
+  await refrescarColaPartes();
+  V.view = 'partes'; render();
+  toast('Sin conexión: parte guardado en el móvil. Se enviará solo al volver la red.');
+}
+let enviandoPartes = false;
+async function enviarColaPartes() {
+  if (enviandoPartes || !V.user) return;
+  await refrescarColaPartes();
+  if (!navigator.onLine || !V.colaPartes.length) return;
+  enviandoPartes = true; render();
+  let hecho = 0;
+  try {
+    if (!Object.keys(empIdPorNombre).length) await cargarMapaEmpleados();
+    for (const it of V.colaPartes.filter((x) => x.estado !== 'error')) {
+      const d = it.draft;
+      try {
+        if (!it.creado) {
+          const { campos, horasFilas, matsFilas, avance, extra, reparto } = filasDeParte(d, it.userId);
+          const r = await Bensol.db.crearParteCompleto(Object.assign({}, campos, extra, {
+            id: it.id, planificacion_id: d.planificacionId || null,
+            cliente_ausente: !!(d.pedirFirma && d.clienteAusente),
+            horas: horasFilas, materiales: matsFilas, fases: avance, reparto,
+          }));
+          if (!r || !r.parte) throw new Error('Falta una actualización del servidor (crear_parte). Avisa a Administración.');
+          it.creado = true; await sinRed.marcarParte(it.id, { creado: true });
+        }
+        while ((d.adjuntos || []).length) {
+          await Bensol.db.subirAdjunto(it.id, d.adjuntos[0]);
+          d.adjuntos.shift(); await sinRed.marcarParte(it.id, { draft: d });
+        }
+        await sinRed.quitarParte(it.id); hecho++;
+        try { await sincronizarPartes(); } catch (_) {}
+        const p = S.partes.find((x) => x.id === it.id);
+        if (p) subirParteDrive(p);
+        if (it.enviar && p) {
+          const para = correosDe(p.email || d.email).filter(esCorreo);
+          if (para.length) {
+            try { await enviarParteAhora(p, para, correosDe(S.emailCopia).filter(esCorreo)); toast('Parte enviado a ' + para.join(', ')); }
+            catch (eM) { avisar('El parte se guardó, pero no se pudo enviar por correo: envíalo desde la lista de partes.'); }
+          }
+        }
+      } catch (e) {
+        if (sinRed.esFalloDeRed(e)) break;
+        registrarError('enviarColaPartes', e);
+        await sinRed.marcarParte(it.id, { estado: 'error', error: (e && e.message) || 'error' });
+      }
+    }
+  } finally {
+    enviandoPartes = false;
+    await refrescarColaPartes();
+    if (hecho) toast(hecho === 1 ? 'Parte pendiente enviado.' : hecho + ' partes pendientes enviados.');
+    render();
+  }
+}
+A.colaReintentar = async () => {
+  for (const it of V.colaPartes) if (it.estado === 'error') await sinRed.marcarParte(it.id, { estado: 'pendiente', error: null });
+  enviarColaFichajes();
+  return enviarColaPartes();
+};
+// Descartar borra el parte del móvil: dos toques (el primero solo pregunta).
+A.colaDescartar = async (id) => {
+  if (V.colaBorrar !== id) { V.colaBorrar = id; return render(); }
+  V.colaBorrar = null;
+  await sinRed.quitarParte(id); await refrescarColaPartes(); render();
+};
+// Cartel fijo arriba: «Pendiente de enviar (N)» y, si algo falló, en rojo con el motivo.
+function cartelColaHTML() {
+  if (!V.user) return '';
+  const nf = colaFichajes().length;
+  const cola = V.colaPartes || [];
+  const n = cola.length + nf;
+  if (!n) return '';
+  const errs = cola.filter((x) => x.estado === 'error');
+  const nombre = (it) => { const o = obraById(it.draft.obraId); return esc((o ? nombreObra(o) : 'Parte') + ' · ' + fechaCorta(it.draft.fecha)); };
+  const lista = V.colaVer ? cola.map((it) => `<div style="margin-top:6px">${nombre(it)}${it.estado === 'error' ? ' — <b>error:</b> ' + esc(it.error || '') + ` <button class="pill" data-a="colaDescartar" data-id="${esc(it.id)}" style="background:#fff;color:var(--tinta)">${V.colaBorrar === it.id ? '¿Seguro? Descartar' : 'Descartar'}</button>` : ''}</div>`).join('') : '';
+  return `<div class="offline" style="${errs.length ? 'background:var(--rojo);color:#fff' : ''}">
+    <span data-a="colaVer">${errs.length ? 'No se pudo enviar (' + errs.length + ') · ' : ''}Pendiente de enviar (${n})${enviandoPartes ? ' · enviando…' : ''}</span>
+    ${navigator.onLine && !enviandoPartes ? ' <button class="pill" data-a="colaReintentar" style="margin-left:6px;background:#fff;color:var(--tinta)">Reintentar</button>' : ''}${lista}</div>`;
+}
+window.addEventListener('online', () => enviarColaPartes());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') enviarColaPartes(); });
 
 // Entrada o salida. NUNCA pide obra.
 A.confirmarFichaje = async () => {
@@ -3581,7 +3720,7 @@ async function sincronizarPlanMio() {
     // oficina, que lo ve todo, sí.
     V.planMio = planifica() ? filas.filter((f) => f.empleado_id === miEmpId()) : filas;
     V.planCargado = true; V.planError = null;
-  } catch (e) { V.planMio = []; V.planCargado = false; V.planError = msgError(e); }
+  } catch (e) { if (navigator.onLine || !V.planMio) V.planMio = []; V.planCargado = false; V.planError = msgError(e); }   // sin red se queda la copia
 }
 A.planSemana = (delta) => { V.plan.lunes = agSumaDias(V.plan.lunes, 7 * delta); V.plan.dia = agSumaDias(V.plan.dia, 7 * delta); render(); A.cargarPlan(); };
 A.planHoy = () => { V.plan.dia = siguienteLaborable(hoyISO()); V.plan.lunes = lunesDe(V.plan.dia); render(); A.cargarPlan(); };
@@ -4389,20 +4528,10 @@ A.toggleAusente = () => {
   if (d.clienteAusente) { d.firma = null; d.firmante = ''; }
   render();
 };
-// Crea el parte en Supabase (partes + parte_horas + parte_materiales).
-// La tabla `partes` NO tiene columna `ref`, `adjuntos` ni `importe`: no se
-// envían. La referencia visible (PT-MMDD-XXXX) se deriva al leer, no se guarda.
-A.guardarEnviar = async (enviar) => {
-  const d = V.draft; if (!d) return;
-  // Dos toques seguidos creaban dos partes iguales.
-  if (V.parteBusy) return;
-  const eh = errorHorasParte(d) || errorRepartoParte(d); if (eh) { avisar(eh); return; }
-  if (!navigator.onLine) { avisar('Sin conexión — el parte no se ha guardado'); return; }
-  // Id del parte generado en el móvil (etapa 117): se guarda con el borrador,
-  // así reintentar tras un corte de red no crea un segundo parte.
-  if (!d.idCliente) d.idCliente = crypto.randomUUID();
-  V.parteBusy = true; render();
-  const empId = empIdDeUser(V.user.id);
+// Lo que se manda al servidor a partir del borrador. Aparte para que lo use
+// también la cola sin red (se calcula al enviar, con los datos ya cargados).
+function filasDeParte(d, autorUserId) {
+  const empId = empIdDeUser(autorUserId);
   const ahora = new Date().toISOString();
   const campos = {
     obra_id: d.obraId,
@@ -4434,6 +4563,24 @@ A.guardarEnviar = async (enviar) => {
   if (String(d.zona || '').trim()) extra.zona_ejecucion = String(d.zona).trim().slice(0, 80);
   if (String(d.obsTrabajo || '').trim()) extra.observaciones_trabajo = String(d.obsTrabajo).trim();
   const reparto = repartoFilasDe(d);
+  return { campos, horasFilas, matsFilas, avance, extra, reparto };
+}
+// Crea el parte en Supabase (partes + parte_horas + parte_materiales).
+// La tabla `partes` NO tiene columna `ref`, `adjuntos` ni `importe`: no se
+// envían. La referencia visible (PT-MMDD-XXXX) se deriva al leer, no se guarda.
+A.guardarEnviar = async (enviar) => {
+  const d = V.draft; if (!d) return;
+  // Dos toques seguidos creaban dos partes iguales.
+  if (V.parteBusy) return;
+  const eh = errorHorasParte(d) || errorRepartoParte(d); if (eh) { avisar(eh); return; }
+  // Id del parte generado en el móvil (etapa 117): se guarda con el borrador,
+  // así reintentar tras un corte de red no crea un segundo parte.
+  if (!d.idCliente) d.idCliente = crypto.randomUUID();
+  // Sin red: el parte entero (con fotos) queda en la cola del móvil y se manda
+  // solo al volver la conexión (ver «Cola de partes sin conexión»).
+  if (!navigator.onLine) return encolarParteSinRed(d, enviar);
+  V.parteBusy = true; render();
+  const { campos, horasFilas, matsFilas, avance, extra, reparto } = filasDeParte(d, V.user.id);
   // A partir de aquí el parte ya está en el servidor: un fallo al repintar o
   // sincronizar no debe decir «No se pudo guardar» (lo repetirían).
   let nuevo = null, okPintado = false;
@@ -4542,6 +4689,7 @@ A.guardarEnviar = async (enviar) => {
       avisar('El parte se guardó. Revísalo en la lista de partes' + (enviar ? ' y envíalo desde allí.' : '.'));
       return;
     }
+    if (esErrorDeRed(e)) return encolarParteSinRed(d, enviar);   // se cortó la red a medias
     avisar('No se pudo guardar el parte: ' + (e && e.message ? e.message : 'error'));
     render();
   }
@@ -5707,7 +5855,10 @@ function render() {
   else if (v === 'citaNueva' && puedeCitar()) html = vCitaNueva();
   else if (v === 'citaVer' && verAgenda()) html = vCitaVer();
   if (V.user && ['hoy', 'obras', 'obra', 'partes', 'horas', 'imputar', 'empleados', 'ajustes', 'presupuestos', 'presupuestoVer', 'visitas', 'visita', 'agenda', 'clientes', 'clienteVer', 'revisarImp', 'errores', 'legalizaciones', 'legalizacion', 'costesPersonal', 'planificacion', 'fasesPlantillas', 'accesoObras', 'basesPrecios'].includes(v)) html += nav(v);
-  if (!navigator.onLine && V.user) html = '<div class="offline">Sin conexión — no se puede guardar ni enviar hasta que vuelva la red</div>' + html;
+  // Sin red solo el parte y el fichaje se guardan en el móvil (y se envían
+  // solos al volver la red); lo demás avisa al guardar de que necesita conexión.
+  html = cartelColaHTML() + html;
+  if (!navigator.onLine && V.user) html = '<div class="offline">Sin conexión — los partes y fichajes se guardan en el móvil y se envían solos al volver la red. Lo demás necesita conexión.</div>' + html;
   // Red de seguridad: si un sheet revienta al pintarse (p. ej. depende de
   // datos que cambiaron justo antes, como el usuario tras salir), que se
   // cierre solo en vez de dejar toda la pantalla congelada sin avisar.
@@ -16002,6 +16153,9 @@ document.addEventListener('click', (e) => {
   if (a === 'nuevaObra') return A.nuevaObra();
   if (a === 'editarObra') { e.stopPropagation(); return A.editarObra(d.id); }
   if (a === 'guardarObra') return A.guardarObra();
+  if (a === 'colaVer') { V.colaVer = !V.colaVer; return render(); }
+  if (a === 'colaReintentar') return A.colaReintentar();
+  if (a === 'colaDescartar') return A.colaDescartar(d.id);
   if (a === 'reintentarCarga') { Object.keys(carga).forEach((k) => { if (carga[k] === 'error') delete carga[k]; }); render(); return refrescarDatos().then(render); }
   if (a === 'cerrarObra') return A.cerrarObra(d.id);
   if (a === 'obraRango') return A.obraRango(d.r);
