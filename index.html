@@ -3013,7 +3013,10 @@ const veFasesComunes = () => veCostes();
 // Quién planifica (sql/etapa67): la oficina, presupuestos y Administración; el
 // jefe, en sus obras (sql/etapa119: la base solo le deja las que ve).
 // Los operarios van día a día: ven hoy y, desde las 14:00, mañana.
-const planifica = () => veCostes() || rol() === 'jefe';
+// Planificación semanal tras un interruptor de Ajustes («Mostrar planificación»),
+// apagado por defecto: no se usa todavía (dic-2026). Vale en este móvil.
+const puedePlanificar = () => veCostes() || rol() === 'jefe';
+const planifica = () => puedePlanificar() && !!S.opts.planificacion;
 const HORA_VER_MANANA = 14;
 const yaSeVeManana = () => new Date().getHours() >= HORA_VER_MANANA;
 const fasesDe = (obraId) => S.fases.filter((f) => f.obra_id === obraId && (veFasesComunes() || f.categoria || f.grupo)).sort((a, b) => a.orden - b.orden || String(a.nombre).localeCompare(String(b.nombre), 'es'));
@@ -3718,7 +3721,7 @@ async function sincronizarPlanMio() {
     // A jefes y operarios la base ya solo les da lo suyo (etapa 67): no se
     // filtra por el id del empleado, que depende de casar nombres. A la
     // oficina, que lo ve todo, sí.
-    V.planMio = planifica() ? filas.filter((f) => f.empleado_id === miEmpId()) : filas;
+    V.planMio = puedePlanificar() ? filas.filter((f) => f.empleado_id === miEmpId()) : filas;
     V.planCargado = true; V.planError = null;
   } catch (e) { if (navigator.onLine || !V.planMio) V.planMio = []; V.planCargado = false; V.planError = msgError(e); }   // sin red se queda la copia
 }
@@ -4153,6 +4156,92 @@ function vCostesPersonal() {
     ${err ? `<div class="card" style="margin-bottom:12px"><div class="sub">${faltaEtapa59(err) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo cargar: ' + esc(err)}</div></div>` : ''}
     <div id="costes-lista">${costesListaHTML()}</div>
   </div>`;
+}
+
+/* ---------- margen por obra (sql/etapa120) ----------------------------------
+ * Todas las obras: presupuestado, gastado real (personal + gastos + facturas
+ * recibidas) y desviación. Solo Administración y presupuestos: la vista
+ * v_obra_margen y la función margen_obra_partidas lo imponen en el servidor.
+ * ----------------------------------------------------------------------------- */
+Object.assign(V, { margen: null, margenError: null, margenAbierta: null, margenPartidas: {}, margenBuscar: '' });
+const faltaEtapa120 = (e) => /v_obra_margen|margen_obra_partidas|schema cache|PGRST20[25]/i.test(typeof e === 'string' ? e : msgError(e));
+A.abrirMargen = async () => {
+  if (!veCostes()) return;
+  V.view = 'margenObras'; V.margenPartidas = {}; render();
+  try { V.margen = await Bensol.db.margenObras(); V.margenError = null; }
+  catch (e) { V.margenError = msgError(e); }
+  render();
+};
+A.margenDesglose = async (id) => {
+  V.margenAbierta = V.margenAbierta === id ? null : id; render();
+  if (!V.margenAbierta || V.margenPartidas[id]) return;
+  try { V.margenPartidas[id] = { filas: await Bensol.db.margenObraPartidas(id) }; }
+  catch (e) { V.margenPartidas[id] = { error: msgError(e) }; }
+  if (V.view === 'margenObras') render();
+};
+const pct1 = (n) => (n == null ? '' : ' (' + (Number(n) > 0 ? '+' : '') + Number(n).toLocaleString('es-ES') + ' %)');
+// Color de la desviación: por encima del coste previsto, rojo; a menos de un
+// 10 % por debajo, ámbar; más holgado, verde. Sin coste previsto, gris.
+const colorDesv = (m) => (m.desviacion_pct == null ? 'var(--t3)' : Number(m.desviacion_pct) > 0 ? 'var(--rojo)' : Number(m.desviacion_pct) > -10 ? 'var(--ambar)' : 'var(--verde)');
+function margenDesgloseHTML(id) {
+  const d = V.margenPartidas[id];
+  if (!d) return '<div class="sub" style="margin-top:8px">Cargando…</div>';
+  if (d.error) return `<div class="sub" style="margin-top:8px">${faltaEtapa120(d.error) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo cargar: ' + esc(d.error)}</div>`;
+  if (!d.filas.length) return '<div class="sub" style="margin-top:8px">La obra no tiene presupuesto por capítulos ni horas repartidas en los partes.</div>';
+  const caps = [];
+  d.filas.forEach((r) => {
+    const k = r.capitulo_id || '';
+    let c = caps.find((x) => x.k === k);
+    if (!c) caps.push(c = { k, nombre: r.capitulo || 'Sin capítulo', venta: 0, horas: 0, coste: 0, partidas: [] });
+    c.venta += Number(r.venta_presupuestada) || 0; c.horas += Number(r.horas_imputadas) || 0; c.coste += Number(r.coste_mano_obra) || 0;
+    if (Number(r.horas_imputadas) > 0) c.partidas.push(r);
+  });
+  const fila = (k, a, b, sub) => `<div class="row" style="justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--l1)${sub ? ';padding-left:12px' : ''}">
+      <span class="${sub ? 'tiny' : 'sub'}" style="${sub ? '' : 'font-size:13px'}">${k}</span>
+      <span style="text-align:right;white-space:nowrap"><span class="num" style="font-size:${sub ? 13 : 15}px">${a}</span><div class="tiny">${b}</div></span></div>`;
+  return `<div style="margin-top:10px"><div class="lbl" style="margin-bottom:4px">Por capítulo (horas repartidas en los partes)</div>
+    ${caps.map((c) => fila(esc(c.nombre), euros2(c.venta), 'personal ' + euros2(c.coste) + ' · ' + horas1(c.horas))
+      + c.partidas.map((r) => fila(esc([r.codigo, r.resumen].filter(Boolean).join(' · ') || 'Sin partida'), euros2(r.venta_presupuestada), 'personal ' + euros2(r.coste_mano_obra) + ' · ' + horas1(r.horas_imputadas), true)).join('')).join('')}
+    <div class="tiny" style="margin-top:6px">Las facturas y gastos no llevan capítulo: solo cuentan en el total de la obra.</div></div>`;
+}
+function margenListaHTML() {
+  const err = V.margenError;
+  const q = sinTildes(V.margenBuscar);
+  const filas = (V.margen || []).filter((m) => !q || sinTildes([m.codigo, m.nombre, m.cliente].join(' ')).includes(q))
+    // Primero las obras con presupuesto, de peor a mejor margen; luego el resto.
+    .sort((a, b) => (a.venta_presupuestada == null) - (b.venta_presupuestada == null) || (Number(a.margen_real_pct) || 0) - (Number(b.margen_real_pct) || 0) || (b.numero || 0) - (a.numero || 0));
+  const dato = (k, a, b) => `<div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px;padding:6px 0;border-bottom:1px solid var(--l1)">
+      <span class="sub" style="font-size:13px;white-space:nowrap">${k}</span>
+      <span style="text-align:right"><span class="num" style="font-size:16px;white-space:nowrap">${a}</span>${b ? `<div class="tiny" style="margin-top:2px">${b}</div>` : ''}</span></div>`;
+  const tarjeta = (m) => `<div class="card" style="padding:12px 15px;margin-bottom:10px">
+      <div class="row g8" style="align-items:center;cursor:pointer" data-a="margenDesglose" data-id="${m.obra_id}">
+        <span class="dot" style="width:10px;height:10px;background:${colorDesv(m)}"></span>
+        <div class="grow"><div style="font:600 15px var(--sans)">${esc([m.codigo, m.nombre].filter(Boolean).join(' · '))}</div>
+        <div class="tiny" style="margin-top:2px">${esc([m.cliente, estadoObraTxt(m)].filter(Boolean).join(' · '))}</div></div>
+        <div style="font:400 20px/1 var(--sans);color:var(--t3)">${V.margenAbierta === m.obra_id ? '˅' : '›'}</div>
+      </div>
+      <div style="margin-top:8px">
+        ${dato('Presupuestado', euros2(m.venta_presupuestada), m.coste_previsto != null ? 'coste previsto ' + euros2(m.coste_previsto) : '')}
+        ${dato('Gastado', euros2(m.gastado), 'personal ' + euros2(m.coste_mano_obra_real) + ' · gastos ' + euros2(m.coste_material_real) + ' · facturas ' + euros2(m.coste_facturas))}
+        ${dato('Desviación', m.desviacion == null ? '—' : (Number(m.desviacion) > 0 ? '+' : '') + euros2(m.desviacion) + pct1(m.desviacion_pct), 'sobre el coste previsto')}
+        ${dato('Margen', euros2(m.margen_real) + pct1(m.margen_real_pct), m.margen_previsto != null ? 'previsto ' + euros2(m.margen_previsto) : '')}
+      </div>
+      ${Number(m.facturas_pendientes_n) > 0 ? `<div class="tiny" style="margin-top:8px;color:var(--ambar-o)">${m.facturas_pendientes_n} factura${m.facturas_pendientes_n > 1 ? 's' : ''} sin revisar (${euros2(m.facturas_pendientes_base)}): no cuentan hasta revisarlas.</div>` : ''}
+      ${Number(m.dias_sin_coste) > 0 ? `<div class="tiny" style="margin-top:6px;color:var(--ambar-o)">${m.dias_sin_coste} jornada${m.dias_sin_coste > 1 ? 's' : ''} sin coste de personal: falta la tarifa de alguien en «Costes de personal».</div>` : ''}
+      ${V.margenAbierta === m.obra_id ? margenDesgloseHTML(m.obra_id) + `<button class="pill" data-a="verObra" data-id="${m.obra_id}" style="margin-top:10px;padding:7px 12px;font-size:12px">Abrir la obra</button>` : ''}
+    </div>`;
+  if (err) return `<div class="card"><div class="sub">${faltaEtapa120(err) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo cargar: ' + esc(err)}</div></div>`;
+  if (!V.margen) return '<div class="sub">Cargando…</div>';
+  return filas.length ? filas.map(tarjeta).join('') : '<div class="sub">Ninguna obra con eso.</div>';
+}
+function vMargenObras() {
+  return `<div class="hdr">
+    <div class="volver" data-a="ir" data-v="ajustes">‹ ${esAdmin() ? 'Ajustes' : 'Perfil'}</div>
+    <div class="h1" style="margin-top:6px">Margen por obra</div>
+    <div class="sub" style="margin-top:6px">Lo presupuestado frente a lo gastado: horas de los partes por su coste, gastos y facturas recibidas (sin IVA). Solo lo veis Administración y presupuestos.</div>
+    <input class="inp" data-f="margenBuscar" value="${esc(V.margenBuscar || '')}" placeholder="Buscar obra o cliente" autocomplete="off" style="margin-top:12px">
+  </div>
+  <div class="scroll pad pb-nav"><div id="margen-lista">${margenListaHTML()}</div></div>`;
 }
 
 // Borrar una obra: solo si está vacía (sin partes, fichajes ni horas). Lo
@@ -5805,7 +5894,7 @@ function vBasesPrecios() {
 /* ---------- render ---------- */
 function render() {
   // presupuestos entra directo a sus visitas: ninguna pantalla de fichar, obras ni partes.
-  if (V.user && esPresupuestos() && !VISITA_VISTAS.includes(V.view) && !(!esColaborador() && ['legalizaciones', 'legalizacion', 'obras', 'obra', 'alta', 'costesPersonal', 'planificacion', 'basesPrecios'].includes(V.view))) {
+  if (V.user && esPresupuestos() && !VISITA_VISTAS.includes(V.view) && !(!esColaborador() && ['legalizaciones', 'legalizacion', 'obras', 'obra', 'alta', 'costesPersonal', 'margenObras', 'planificacion', 'basesPrecios'].includes(V.view))) {
     V.view = 'agenda';
     if (!V.agenda.cargado) A.cargarAgenda();
   }
@@ -5834,6 +5923,7 @@ function render() {
   else if (v === 'presupuestos' && verMotor()) html = vPresupuestos();
   else if (v === 'legalizaciones' && HEREDADO && esComercial()) html = vLegalizaciones();
   else if (v === 'costesPersonal' && veCostes()) html = vCostesPersonal();
+  else if (v === 'margenObras' && veCostes()) html = vMargenObras();
   else if (v === 'fasesPlantillas' && esAdmin()) html = vFasesPlantillas();
   else if (v === 'accesoObras' && esAdmin()) html = vAccesoObras();
   else if (v === 'basesPrecios' && puedeBuscarPartidas()) html = vBasesPrecios();
@@ -5854,7 +5944,7 @@ function render() {
   else if (v === 'clienteVer' && verAgenda()) html = vClienteVer();
   else if (v === 'citaNueva' && puedeCitar()) html = vCitaNueva();
   else if (v === 'citaVer' && verAgenda()) html = vCitaVer();
-  if (V.user && ['hoy', 'obras', 'obra', 'partes', 'horas', 'imputar', 'empleados', 'ajustes', 'presupuestos', 'presupuestoVer', 'visitas', 'visita', 'agenda', 'clientes', 'clienteVer', 'revisarImp', 'errores', 'legalizaciones', 'legalizacion', 'costesPersonal', 'planificacion', 'fasesPlantillas', 'accesoObras', 'basesPrecios'].includes(v)) html += nav(v);
+  if (V.user && ['hoy', 'obras', 'obra', 'partes', 'horas', 'imputar', 'empleados', 'ajustes', 'presupuestos', 'presupuestoVer', 'visitas', 'visita', 'agenda', 'clientes', 'clienteVer', 'revisarImp', 'errores', 'legalizaciones', 'legalizacion', 'costesPersonal', 'margenObras', 'planificacion', 'fasesPlantillas', 'accesoObras', 'basesPrecios'].includes(v)) html += nav(v);
   // Sin red solo el parte y el fichaje se guardan en el móvil (y se envían
   // solos al volver la red); lo demás avisa al guardar de que necesita conexión.
   html = cartelColaHTML() + html;
@@ -7544,9 +7634,10 @@ function imprimirHorasObra(obraId, rango) {
 function vAjustes() {
   const u = yo();
   // Sin «Registrar ubicación» ni «Aviso de fichaje»: no hacían nada (dic-2026).
-  const opts = esAdmin()
-    ? [['importesOperario', 'Operarios ven importes', 'Por defecto solo los jefes ven precios']]
-    : [];
+  const opts = [
+    ...(esAdmin() ? [['importesOperario', 'Operarios ven importes', 'Por defecto solo los jefes ven precios']] : []),
+    ...(puedePlanificar() ? [['planificacion', 'Mostrar planificación', 'Tablero semanal de quién va a cada obra. Apagado por defecto; vale solo en este móvil.']] : []),
+  ];
   return `<div class="hdr"><div class="h1">${esAdmin() ? 'Ajustes' : 'Perfil'}</div></div>
   <div class="scroll pad pb-nav">
     <div class="row g10" style="align-items:center;margin-bottom:16px">
@@ -7612,6 +7703,11 @@ function vAjustes() {
     ${veCostes() ? `<div class="card row" data-a="abrirBasesPrecios" style="margin-top:14px;cursor:pointer">
       <div class="grow"><div style="font:600 15px var(--sans)">Bases de precios</div>
       <div class="sub" style="font-size:12px;margin-top:4px">Catálogo de partidas (BC3) y buscador de precios para presupuestar.</div></div>
+      <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
+    </div>` : ''}
+    ${veCostes() ? `<div class="card row" data-a="abrirMargen" style="margin-top:14px;cursor:pointer">
+      <div class="grow"><div style="font:600 15px var(--sans)">Margen por obra</div>
+      <div class="sub" style="font-size:12px;margin-top:4px">Presupuestado frente a gastado (personal, gastos y facturas) y la desviación de cada obra.</div></div>
       <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
     </div>` : ''}
     ${veCostes() ? `<div class="card row" data-a="abrirCostes" style="margin-top:14px;cursor:pointer">
@@ -12033,7 +12129,7 @@ function condicionesPresupuestoHTML(d, idioma) {
   idioma = idiomas.idiomaValido(idioma);
   const T = idiomas.textosPDF(idioma);
   const cli = (d.cliente && d.cliente.nombre) || '';
-  const validez = Number(d.validez_dias || 15) + Number(d.prorroga_dias || 0);
+  const validez = Number(d.validez_dias || VALIDEZ_DIAS_DEF) + Number(d.prorroga_dias || 0);
   const vence = typeof vencePresu === 'function' ? vencePresu(d) : null;
   const h = (t) => `<div class="sec corte" style="margin-top:4mm">${esc(t)}</div>`;
   const parrafo = (t) => `<div class="corte" style="font-size:8pt;line-height:1.4;color:#1a1a1a;margin-top:1mm">${esc(t)}</div>`;
@@ -12157,7 +12253,7 @@ function imprimirPresupuestoHTML(d, idioma, tr) {
       <tr class="tot"><td>${esc(T.total_con_iva)}</td><td class="num">${eur(tot.total)}</td></tr>
       ${d.iva_nota && iva !== 21 ? `<tr><td colspan="2" style="font-size:7.5pt;color:#5c5c5c">${esc(d.iva_nota)}</td></tr>` : ''}
     </table>
-    <div class="nota" style="margin-top:4mm">${esc(idiomas.rellena(T.pie, { n: Number(d.validez_dias || 15) + Number(d.prorroga_dias || 0) }))}</div>
+    <div class="nota" style="margin-top:4mm">${esc(idiomas.rellena(T.pie, { n: Number(d.validez_dias || VALIDEZ_DIAS_DEF) + Number(d.prorroga_dias || 0) }))}</div>
     ${docPie()}
     ${condicionesPresupuestoHTML(d, idioma)}
   </div>`;
@@ -12369,7 +12465,7 @@ A.presuEnviarRevisar = async () => {
   // En otro idioma, el asunto y el mensaje se traducen antes de confirmar,
   // para verlos tal como le llegarán al cliente (6-11-2026).
   s.trad = null;
-  if (s.v.idioma !== 'es') {
+  if (s.v.idioma !== 'es' && HEREDADO) {   // sin `traducir` desplegada: asunto y mensaje van como se escriben
     const textos = [String(s.v.asunto || '').trim(), String(s.v.mensaje || '').trim()].filter(Boolean);
     if (textos.length) {
       s.busy = true; s.paso = 'Traduciendo el mensaje…'; render();
@@ -12425,10 +12521,13 @@ A.presuFirmadoVer = async () => {
   catch (e) { avisar('No se pudo abrir el PDF firmado: ' + msgError(e)); }
 };
 
-/** Cuándo vence un presupuesto enviado: envío + validez (15 días) + prórroga. Null si no se ha enviado. */
+// Validez por defecto del presupuesto si la fila no trae validez_dias (la base
+// también pone 15 por defecto, y presupuesto-cliente). 15 días: decidido (dic-2026).
+const VALIDEZ_DIAS_DEF = 15;
+/** Cuándo vence un presupuesto enviado: envío + validez (VALIDEZ_DIAS_DEF) + prórroga. Null si no se ha enviado. */
 function vencePresu(d) {
   if (!d || !d.enviado_cliente_at) return null;
-  const t = new Date(d.enviado_cliente_at); t.setDate(t.getDate() + (Number(d.validez_dias) || 15) + (Number(d.prorroga_dias) || 0));
+  const t = new Date(d.enviado_cliente_at); t.setDate(t.getDate() + (Number(d.validez_dias) || VALIDEZ_DIAS_DEF) + (Number(d.prorroga_dias) || 0));
   return fechaLocal(t.toISOString());
 }
 /* Aviso de vencimiento al cliente, a mano (6-11-2026): antes salía solo. */
@@ -12518,7 +12617,7 @@ function seguimientoHTML(d) {
     ...(HEREDADO ? [['En Teamleader', d.tl_quotation_id ? 'subido' : 'sin subir', !!d.tl_quotation_id]] : []),
     ['Revisado', d.revisado_at ? fechaCorta(d.revisado_at) + (d.revisado_por ? ' · ' + agNombreEmp(d.revisado_por) : '') : 'pendiente de revisar', !!d.revisado_at],
     ['Enviado al cliente', d.enviado_cliente_at ? fechaCorta(d.enviado_cliente_at) + (d.enviado_cliente_por ? ' · ' + agNombreEmp(d.enviado_cliente_por) : '') : 'pendiente', !!d.enviado_cliente_at],
-    ['Validez', (() => { const v = vencePresu(d); if (!v) return (d.validez_dias || 15) + ' días desde el envío'; const vencido = v < hoyISO() && (d.respuesta_cliente || 'pendiente') === 'pendiente';
+    ['Validez', (() => { const v = vencePresu(d); if (!v) return (d.validez_dias || VALIDEZ_DIAS_DEF) + ' días desde el envío'; const vencido = v < hoyISO() && (d.respuesta_cliente || 'pendiente') === 'pendiente';
       return (vencido ? 'Vencido el ' : 'Hasta el ') + fechaCorta(v + 'T12:00') + (d.prorroga_dias ? ' · prórroga ' + d.prorroga_dias + ' días' : '') + (d.aviso_vencimiento_at ? ' · cliente avisado ' + fechaCorta(d.aviso_vencimiento_at) : ''); })(),
       !!d.enviado_cliente_at && !(vencePresu(d) < hoyISO() && (d.respuesta_cliente || 'pendiente') === 'pendiente')],
     ['Respuesta del cliente', d.respuesta_cliente && d.respuesta_cliente !== 'pendiente' ? { aceptado: 'Aceptado', rechazado: 'Rechazado', caducado: 'Caducado' }[d.respuesta_cliente] + (d.respondido_at ? ' · ' + fechaCorta(d.respondido_at) : '') : 'esperando', d.respuesta_cliente && d.respuesta_cliente !== 'pendiente'],
@@ -14661,7 +14760,7 @@ function nav(v) {
     || (id === 'obras' && v === 'obra')
     || (id === 'horas' && ['imputar', 'revisarImp', 'resumenImp'].includes(v))
     || (id === 'ajustes' && !esPresupuestos() && ['errores', 'legalizaciones', 'legalizacion'].includes(v))
-    || (id === 'ajustes' && ['costesPersonal', 'fasesPlantillas', 'accesoObras', 'basesPrecios'].includes(v))
+    || (id === 'ajustes' && ['costesPersonal', 'margenObras', 'fasesPlantillas', 'accesoObras', 'basesPrecios'].includes(v))
     || (id === 'obras' && ['alta', 'planificacion'].includes(v))
     || (id === 'legalizaciones' && v === 'legalizacion')
     || (id === 'empleados' && (v === 'empleado' || v === 'planilla'))
@@ -15688,7 +15787,7 @@ function sheet() {
         <div style="font:600 25px/1.15 var(--cond)">Falta activarlo</div>
         <div class="sub" style="margin-top:8px">${sinAcceso
           ? 'Crear accesos desde la app necesita la función <b>admin-usuarios</b> desplegada en Supabase (Edge Functions → Deploy → pegar <b>supabase/functions/admin-usuarios/index.ts</b>).'
-          : 'Para cambiar PINes desde aquí falta ejecutar <b>sql/etapa10_pin_admin.sql</b> en Supabase → SQL Editor. Se pega y ya está: no hay que desplegar nada.'}</div>
+          : 'No se pudo cambiar el PIN desde aquí (el servidor no respondió). Vuelve a intentarlo más tarde.'}</div>
         <div class="lbl" style="margin:14px 0 6px">Mientras tanto, a mano</div>
         <div class="card" style="background:rgba(20,23,15,.04)">
           <div class="tiny">1. Supabase → Authentication → Users</div>
@@ -16228,6 +16327,8 @@ document.addEventListener('click', (e) => {
   if (a === 'confirmarBorrarParte') return A.confirmarBorrarParte();
   if (a === 'borrarObra') return A.borrarObra(d.id);
   if (a === 'abrirCostes') return A.abrirCostes();
+  if (a === 'abrirMargen') return A.abrirMargen();
+  if (a === 'margenDesglose') return A.margenDesglose(d.id);
   if (a === 'abrirBasesPrecios') return A.abrirBasesPrecios();
   if (a === 'bpNuevaImportacion') return A.bpNuevaImportacion();
   if (a === 'bpCancelarImportacion') return A.bpCancelarImportacion();
@@ -16570,6 +16671,7 @@ document.addEventListener('input', (e) => {
   if (f === 'partidaCant') { const est = buscadorPartidasDe(t.dataset.id); if (est) { est.cant = t.value; partidaCalcPintar(est); } return; }
   if (f === 'presuAjustePrecio') { A.presuAjustePrecio(t.dataset.k, t.value); return; }
   if (f === 'partidaBuscar') { const est = buscadorPartidasDe(t.dataset.id) || V.bp.busq; est.q = t.value; clearTimeout(est.timer); est.timer = setTimeout(() => A.partidasBuscar(est), 300); return; }
+  if (f === 'margenBuscar') { V.margenBuscar = t.value; const box = document.getElementById('margen-lista'); if (box) box.innerHTML = margenListaHTML(); return; }
   if (f === 'costesBuscar') { V.costesBuscar = t.value; const box = document.getElementById('costes-lista'); if (box) box.innerHTML = costesListaHTML(); return; }
   if (f === 'costeValor') { if (V.sheet) V.sheet.coste = t.value; return; }
   if (f === 'costeDesde') { if (V.sheet) V.sheet.desde = t.value; return; }
