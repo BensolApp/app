@@ -9,7 +9,8 @@
 //                      `facturas_recibidas` en estado «pendiente_revision».
 //   accion "confirmar" guarda los datos que la persona ha revisado, pasa a
 //                      «revisada» y sube el PDF a Drive: copia contable SIEMPRE
-//                      y, si tiene obra, otra en la carpeta de la obra.
+//                      (en una subcarpeta por proveedor dentro de la carpeta
+//                      contable) y, si tiene obra, otra en la carpeta de la obra.
 //                      Volver a llamarla reintenta Drive (no duplica lo subido).
 //   accion "descartar" borra una subida pendiente de revisar (fila y PDF).
 //   accion "estado"    marcar «pagada» / volver a «revisada» (solo ve_costes).
@@ -22,10 +23,16 @@
 //   GOOGLE_CLIENT_ID / _SECRET / _REFRESH_TOKEN  los de parte-drive
 //   DRIVE_CARPETA_PARTES                      raíz de las carpetas por obra (la de parte-drive)
 //   DRIVE_CARPETA_FACTURAS_RECIBIDAS          id de «03 CONTABILIDAD/2026-27/02 Facturas recibidas»
+//   AVISOS_CLAVE                               clave compartida con `facturas-correo` (etapa121)
 //   (Marès: MARES_GOOGLE_*, MARES_DRIVE_CARPETA_PARTES, MARES_DRIVE_CARPETA_FACTURAS_RECIBIDAS;
 //    los GOOGLE_* caen a los de BENSOL si no existen)
 //
 // DESPLIEGUE: verify_jwt false; la sesión y el rol se validan aquí dentro.
+// SISTEMA (etapa121): la función `facturas-correo` llama a «extraer» con la
+// cabecera x-clave = secreto AVISOS_CLAVE (sin sesión). Solo puede «extraer»;
+// la fila queda sin autor (creado_por null, la revisa quien ve costes) y con
+// origen «correo» y el id del mensaje de Gmail. Puede pedir un modelo más
+// barato (claude-sonnet-5-5 / claude-haiku-5-5) para el atrasado.
 // QUIÉN: sube cualquier comercial (admin, jefe, presupuestos). Confirma quien
 // la subió (mientras no esté pagada) o quien ve costes. Paga solo ve_costes.
 // =============================================================================
@@ -54,9 +61,19 @@ const ROLES_SUBEN = ['admin', 'jefe', 'presupuestos'];
 const ROLES_COSTES = ['admin', 'presupuestos'];        // igual que ve_costes()
 const BUCKET = 'facturas-recibidas';
 const MODELO = 'claude-opus-5-5';
+// Modelos más baratos que puede pedir `facturas-correo` (solo llamada del
+// sistema) para el atrasado. Haiku no admite la beta de respaldo en el servidor.
+const MODELOS_SISTEMA = ['claude-sonnet-5-5', 'claude-haiku-5-5'];
 
 const limpiar = (s: string) => s.replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim();
 const UUID = /^[0-9a-f-]{36}$/i;
+// Comparación en tiempo constante (para la clave del sistema).
+const mismoTexto = (a: string, b: string) => {
+  const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
+  let d = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) d |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return d === 0;
+};
 // La ruta del PDF tiene que ser exactamente la que genera «extraer»:
 // MARCA/AAAA/MM/<id de la fila>.pdf
 const rutaPdfValida = (f: { id: string; marca: string; pdf_ruta: string | null }) => {
@@ -88,15 +105,14 @@ const ESQUEMA = {
 
 type Obra = { id: string; numero: number | null; nombre: string | null; cliente: string | null; direccion: string | null; poblacion: string | null };
 
-async function extraerConIA(clave: string, pdfB64: string, empresa: string, obras: Obra[]) {
+async function extraerConIA(clave: string, pdfB64: string, empresa: string, obras: Obra[], modelo = MODELO) {
   const client = new Anthropic({ apiKey: clave });
   const listaObras = obras.map((o) =>
     `${o.id} | ${o.numero ?? ''} | ${o.nombre ?? ''} | ${o.cliente ?? ''} | ${[o.direccion, o.poblacion].filter(Boolean).join(', ')}`).join('\n');
   const r = await client.beta.messages.create({
-    model: MODELO,
+    model: modelo,
     max_tokens: 4000,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
+    ...(modelo === 'claude-haiku-5-5' ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }),
     output_config: { effort: 'low', format: { type: 'json_schema', schema: ESQUEMA } },
     system:
       `Lees facturas de proveedores recibidas por ${empresa} (empresa de construcción en Mallorca). ` +
@@ -155,6 +171,31 @@ async function carpetaDeObra(token: string, raiz: string, nombre: string, guarda
   const d = await crea.json().catch(() => ({}));
   if (!crea.ok || !d.id) throw new Error('no se pudo crear la carpeta de la obra: ' + (d.error?.message || crea.status));
   return d.id as string;
+}
+
+// Subcarpeta por proveedor dentro de la carpeta contable. Busca primero por
+// nombre normalizado (sin acentos, mayúsculas, puntuación ni «S.L.», «S.A.»...)
+// para no duplicar «SALTOKI, S.A.» y «Saltoki SA»; si no hay, la crea con el
+// mismo patrón que carpetaDeObra.
+const normProveedor = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/[^a-z0-9]+/g, ' ').trim()
+  .replace(/\s(s l u|s a u|s l l|s c p|s l|s a|s c|c b|slu|sau|sll|scp|sl|sa|sc|cb)$/, '').trim();
+async function carpetaDeProveedor(token: string, raiz: string, proveedor: string) {
+  const nombre = limpiar(proveedor).slice(0, 60) || 'Proveedor';
+  const buscado = normProveedor(nombre);
+  const cab = { Authorization: 'Bearer ' + token };
+  const q = encodeURIComponent(`'${raiz}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`);
+  let pagina = '';
+  for (let i = 0; i < 10; i++) {
+    const r = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=nextPageToken,files(id,name)&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true${pagina ? '&pageToken=' + encodeURIComponent(pagina) : ''}`, { headers: cab });
+    if (!r.ok) break;
+    const d = await r.json().catch(() => ({}));
+    const hay = (d.files || []).find((x: { id: string; name: string }) => normProveedor(x.name) === buscado);
+    if (hay) return hay.id as string;
+    if (!d.nextPageToken) break;
+    pagina = d.nextPageToken;
+  }
+  return carpetaDeObra(token, raiz, nombre, null);
 }
 
 async function nombreLibre(token: string, carpetaId: string, nombre: string) {
@@ -222,16 +263,27 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Método no permitido.' }, 405);
 
-  const autorizacion = req.headers.get('Authorization') || '';
-  if (!autorizacion) return json({ error: 'Falta la sesión.' }, 401);
-  const comoUsuario = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
-    global: { headers: { Authorization: autorizacion } },
-  });
-  const { data: { user } } = await comoUsuario.auth.getUser();
-  if (!user) return json({ error: 'Sesión no válida.' }, 401);
-  const { data: yo } = await comoUsuario.from('empleados').select('id, rol, activo').eq('user_id', user.id).maybeSingle();
-  if (!yo || yo.activo === false) return json({ error: 'No se encuentra tu ficha de empleado.' }, 403);
-  if (!ROLES_SUBEN.includes(yo.rol)) return json({ error: 'Tu perfil no puede subir facturas.' }, 403);
+  // Llamada del sistema (facturas-correo) con el secreto compartido: solo «extraer».
+  const claveSistema = Deno.env.get('AVISOS_CLAVE') || '';
+  const esSistema = claveSistema.length >= 16 && mismoTexto(req.headers.get('x-clave') || '', claveSistema);
+  let yo: { id: string | null; rol: string; activo?: boolean } | null = null;
+  // deno-lint-ignore no-explicit-any
+  let comoUsuario: any = null;   // cliente con la sesión de la persona (null en la llamada del sistema)
+  if (esSistema) yo = { id: null, rol: 'sistema' };
+  else {
+    const autorizacion = req.headers.get('Authorization') || '';
+    if (!autorizacion) return json({ error: 'Falta la sesión.' }, 401);
+    comoUsuario = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+      global: { headers: { Authorization: autorizacion } },
+    });
+    const { data: { user } } = await comoUsuario.auth.getUser();
+    if (!user) return json({ error: 'Sesión no válida.' }, 401);
+    const { data: emp } = await comoUsuario.from('empleados').select('id, rol, activo').eq('user_id', user.id).maybeSingle();
+    yo = emp;
+    if (!yo || yo.activo === false) return json({ error: 'No se encuentra tu ficha de empleado.' }, 403);
+    if (!ROLES_SUBEN.includes(yo.rol)) return json({ error: 'Tu perfil no puede subir facturas.' }, 403);
+  }
+  if (!yo) return json({ error: 'Sesión no válida.' }, 401);
   const veCostes = ROLES_COSTES.includes(yo.rol);
 
   let b: Record<string, unknown>;
@@ -260,7 +312,7 @@ Deno.serve(async (req) => {
     if (errSube) return json({ error: 'No se pudo guardar el PDF: ' + errSube.message }, 500);
 
     // Solo las obras que esta persona ve (etapa119): quien no ve costes, con su sesión (RLS).
-    const { data: obras } = await (veCostes ? admin : comoUsuario).from('obras')
+    const { data: obras } = await (veCostes || esSistema ? admin : comoUsuario).from('obras')
       .select('id, numero, nombre, cliente, direccion, poblacion, estado')
       .neq('estado', 'cerrada')
       .order('numero', { ascending: false }).limit(300);
@@ -273,7 +325,8 @@ Deno.serve(async (req) => {
       iaError = 'Falta el secreto ANTHROPIC_API_KEY en Supabase: rellena los datos a mano.';
     } else {
       try {
-        const r = await extraerConIA(clave, pdf, MARCAS[marca].empresa, (obras || []) as Obra[]);
+        const modelo = esSistema && MODELOS_SISTEMA.includes(String(b.modelo)) ? String(b.modelo) : MODELO;
+        const r = await extraerConIA(clave, pdf, MARCAS[marca].empresa, (obras || []) as Obra[], modelo);
         datos = r.datos; meta = { modelo: r.modelo, uso: r.uso };
       } catch (e) { iaError = 'La IA no pudo leerla: ' + ((e as Error).message || 'error'); }
     }
@@ -289,6 +342,12 @@ Deno.serve(async (req) => {
       ia_error: iaError, pdf_ruta: ruta,
       paginas: Number.isFinite(Number(b.paginas)) ? Number(b.paginas) : null,
       creado_por: yo.id,
+      ...(esSistema ? {
+        origen: 'correo',
+        gmail_msg_id: aTexto(b.gmail_msg_id, 64),
+        correo_de: aTexto(b.correo_de, 200),
+        correo_asunto: aTexto(b.correo_asunto, 300),
+      } : {}),
     };
     const { data: guardada, error: errIns } = await admin.from('facturas_recibidas').insert(fila).select().single();
     if (errIns) {
@@ -298,6 +357,8 @@ Deno.serve(async (req) => {
     const duplicada = await buscarDuplicada(admin, marca, guardada.cif, guardada.numero, id);
     return json({ ok: true, factura: guardada, duplicada });
   }
+
+  if (esSistema) return json({ error: 'Acción no permitida.' }, 403);
 
   /* ---- confirmar / estado: leen la factura ---------------------------- */
   const id = String(b.id || '');
@@ -382,7 +443,8 @@ Deno.serve(async (req) => {
       const bytes = new Uint8Array(await archivo.arrayBuffer());
       const nombre = nombreFactura(actual);
       if (!actual.drive_id) {
-        const r = await subirADrive(token, CONTA, await nombreLibre(token, CONTA, nombre), bytes);
+        const carpetaConta = await carpetaDeProveedor(token, CONTA, actual.proveedor || 'Proveedor');
+        const r = await subirADrive(token, carpetaConta, await nombreLibre(token, carpetaConta, nombre), bytes);
         driveCambios.drive_id = r.id; driveCambios.drive_url = r.url;
       }
       if (actual.obra_id && !actual.drive_obra_id) {
