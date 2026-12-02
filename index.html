@@ -1092,6 +1092,10 @@ function mapParteDeDB(row, horasFilas, matsFilas, adjFilas) {
     // firma es el de cliente ausente; uno ya enviado no se puede distinguir.
     ausente: !row.firma && (row.cliente_ausente === true || (row.estado || 'firmado') === 'firmado'),
     creado: row.creado_en,
+    // Corrección tras guardar (etapa 121): versión para detectar conflictos.
+    actualizado: row.actualizado_en || null,
+    editadoEn: row.editado_en || null,
+    editadoPor: row.editado_por ? (nombrePorEmpId[row.editado_por] || '') : '',
   };
 }
 // Conformidad del cliente en un parte: 'firmado', 'ausente' (se pidió la firma y
@@ -3949,6 +3953,7 @@ const catsExtra = () => {
     const c = normCat(k.split('|')[0]); if (c && !c.startsWith('peon') && !c.startsWith('oficial')) set.add(c);
   }));
   (V.costesCatsNuevas || []).forEach((c) => set.add(c));
+  (V.externos || []).forEach((x) => { if (x.categoria) set.add(x.categoria); });
   return [...set];
 };
 const EXTRA_COSTES_FN = () => catsExtra().map((k) => ['ext:' + k, nombreCatExtra(k), k]);
@@ -4120,7 +4125,7 @@ function errorHorasParte(d) {
   const con = d.incluidos.filter((id) => (d.horas[id] || 0) > 0);
   if (!con.length) return '';
   const tope = topeHorasDia();
-  const delDia = (S.partes || []).filter((p) => p.fecha === d.fecha && p.estado !== 'anulado');
+  const delDia = (S.partes || []).filter((p) => p.fecha === d.fecha && p.estado !== 'anulado' && !(d.editar && p.id === d.editar.id));
   const pasados = con.filter((id) => d.horas[id] + delDia.reduce((t, p) => t + (Number((p.horas || {})[id]) || 0), 0) > tope);
   if (pasados.length) return 'Más de ' + fmtH(tope) + ' h en el día: ' + pasados.map((id) => esExterno(id) ? etiquetaExterno(id) : userById(id).nombre).join(', ') + '. Revisa las horas (cuentan también sus otros partes de ese día).';
   return '';
@@ -4170,6 +4175,7 @@ A.nuevoParte = (obraId, planId, seguro) => {
     importe: '', obs: '', firmante: '', firma: null, email: o.email || '',
   };
   precargarDeUltimoParte(V.draft);
+  cargarExternos();
   V.view = 'p1'; render();
 };
 // Cambiar la fecha del parte (p. ej. hacer hoy un parte de la semana pasada).
@@ -4296,6 +4302,80 @@ A.extUsado = (id) => {
   d.extNombre = i < 0 ? '' : k.slice(i + 1);
   if (EXT_CATS[c]) return A.extAdd(c);
   d.extCat = c; return A.extAdd('otra');
+};
+// Fichas de externos y subcontratas (etapa 122). En el parte se eligen de una
+// lista; las horas van con la clave de siempre 'ext:<categoría>|<nombre>', así
+// tarifas, economía de la obra y partes antiguos en texto libre no cambian.
+Object.assign(V, { externos: null, externosFalta: false, externosBuscar: '' });
+async function cargarExternos(forzar) {
+  if (V.externosCargando || (V.externos && !forzar)) return;
+  V.externosCargando = true;
+  try { V.externos = (await Bensol.db.listarExternos()) || []; V.externosFalta = false; }
+  catch (e) { V.externos = []; V.externosFalta = /externos|PGRST205|schema cache|does not exist/i.test(msgError(e)); }
+  finally { V.externosCargando = false; }
+  if (V.view === 'p1' || V.view === 'pEdit') { sincronizarRuedas(); render(); } else if (V.view === 'externos') render();
+}
+const fichasExtActivas = () => (V.externos || []).filter((x) => x.activo !== false);
+const claveFicha = (x) => 'ext:' + x.categoria + '|' + x.nombre;
+function extFichasListaHTML(d) {
+  const ya = externosDelParte(d);
+  const q = String(d.extBuscar || '').trim().toLowerCase();
+  const l = fichasExtActivas().filter((x) => !ya.includes(claveFicha(x)))
+    .filter((x) => !q || [x.nombre, x.empresa, nombreCatExtra(x.categoria)].some((t) => String(t || '').toLowerCase().includes(q)));
+  if (!l.length) return '<div class="tiny" style="padding:6px 0">' + (q ? 'Nadie con ese nombre.' : 'Ya están todos en el parte.') + '</div>';
+  return l.slice(0, 40).map((x) => `<div class="row" data-a="extFicha" data-id="${esc(x.id)}" style="padding:9px 2px;border-top:1px solid var(--l1);cursor:pointer;align-items:center;gap:10px">
+    <div class="grow"><div style="font:500 14px/1.2 var(--sans)">${esc(x.nombre)}</div><div class="tiny" style="margin-top:2px">${esc(nombreCatExtra(x.categoria))}${x.empresa ? ' · ' + esc(x.empresa) : ''}</div></div>
+    <div style="font:600 13px var(--sans);color:var(--verde-o)">+ Añadir</div></div>`).join('');
+}
+A.extFicha = (id) => {
+  const d = V.draft; const x = (V.externos || []).find((f) => f.id === id); if (!d || !x) return;
+  if (externosDelParte(d).includes(claveFicha(x))) return;
+  d.extNombre = x.nombre; d.extBuscar = '';
+  if (EXT_CATS[x.categoria]) return A.extAdd(x.categoria);
+  d.extCat = x.categoria; return A.extAdd('otra');
+};
+function externosListaHTML() {
+  const q = String(V.externosBuscar || '').trim().toLowerCase();
+  const l = (V.externos || []).filter((x) => !q || [x.nombre, x.empresa, nombreCatExtra(x.categoria)].some((t) => String(t || '').toLowerCase().includes(q)))
+    .sort((a, b) => (a.activo === false) - (b.activo === false) || a.nombre.localeCompare(b.nombre));
+  if (!V.externos) return '<div class="card"><div class="sub">Cargando…</div></div>';
+  if (!l.length) return '<div class="card"><div class="sub">' + (q ? 'Nadie con ese nombre.' : 'Aún no hay ninguno. Da de alta a los que vienen a menudo.') + '</div></div>';
+  return l.map((x) => `<div class="card row g10" style="margin-bottom:10px;align-items:center;${x.activo === false ? 'opacity:.5' : ''}">
+    <div class="grow"><div style="font:600 16px var(--sans)">${esc(x.nombre)}${x.activo === false ? ' <span class="tiny">de baja</span>' : ''}</div>
+      <div class="tiny" style="margin-top:4px">${esc(nombreCatExtra(x.categoria))}${x.empresa ? ' · ' + esc(x.empresa) : ''}</div></div>
+    <button class="pill" data-a="externoEditar" data-id="${esc(x.id)}" style="padding:8px 12px">Editar</button>
+  </div>`).join('');
+}
+function vExternos() {
+  return `<div class="hdr">
+    <div class="volver" data-a="ir" data-v="ajustes">‹ ${esAdmin() ? 'Ajustes' : 'Perfil'}</div>
+    <div class="h1" style="margin-top:6px">Externos y subcontratas</div>
+    <div class="sub" style="margin-top:6px">Gente de fuera que trabaja en las obras. En el parte se eligen de esta lista. Su categoría decide la tarifa (Costes de personal).</div>
+    <input class="inp" data-f="externosBuscar" value="${esc(V.externosBuscar || '')}" placeholder="Buscar por nombre, empresa o categoría" autocomplete="off" style="margin-top:12px">
+  </div>
+  <div class="scroll pad pb-nav">
+    ${V.externosFalta ? '<div class="card"><div class="sub">Falta una actualización del servidor (avisa a Administración).</div></div>' : `
+    <button class="pill" data-a="externoNuevo" style="padding:10px 14px;margin-bottom:12px">+ Nuevo externo</button>
+    <div id="externos-lista">${externosListaHTML()}</div>`}
+  </div>`;
+}
+A.externoNuevo = () => { V.sheet = { tipo: 'externo', id: null, nombre: '', empresa: '', cat: 'peon', activo: true, busy: false }; render(); };
+A.externoEditar = (id) => { const x = (V.externos || []).find((f) => f.id === id); if (!x) return; V.sheet = { tipo: 'externo', id: x.id, nombre: x.nombre, empresa: x.empresa || '', cat: x.categoria, activo: x.activo !== false, antes: x, busy: false }; render(); };
+A.externoGuardar = async () => {
+  const s = V.sheet; if (!s || s.tipo !== 'externo' || s.busy) return;
+  const nombre = String(s.nombre || '').trim().replace(/\|/g, '/');
+  const categoria = normCat(s.cat);
+  if (!nombre || !categoria) { avisar('Pon el nombre y la categoría.'); return; }
+  if (s.activo && (V.externos || []).some((x) => x.activo !== false && x.id !== s.id && x.nombre.trim().toLowerCase() === nombre.toLowerCase())) {
+    avisar('Ya hay un externo activo con ese nombre. Añade el apellido o la empresa para distinguirlos.'); return;
+  }
+  s.busy = true; render();
+  try {
+    const fila = { id: s.id || undefined, nombre, empresa: String(s.empresa || '').trim() || null, categoria, activo: !!s.activo };
+    if (!s.id) fila.creado_por = miEmpId() || null;
+    await Bensol.db.guardarExterno(fila);
+    V.sheet = null; toast('Guardado.'); await cargarExternos(true);
+  } catch (e) { s.busy = false; avisar('No se pudo guardar: ' + msgError(e)); render(); }
 };
 A.extQuitar = (id) => {
   const d = V.draft; if (!d) return;
@@ -4892,6 +4972,82 @@ A.verPdf = async (id) => {
   imprimirParte(p);
 };
 A.borrarParte = (id) => { V.sheet = { tipo: 'borrarParte', id }; render(); };
+// Corregir un parte ya guardado (etapa 121): descripción, incidencias, horas,
+// cuadrilla, materiales y fotos. Sin enviar: su autor, el encargado o
+// Administración. Enviado: solo Administración (queda registrado). La fecha,
+// la firma, el avance de fases y el reparto por partidas no se tocan aquí.
+const puedeEditarParte = (p) => !!p && p.estado !== 'anulado' && (p.estado === 'enviado' ? esAdmin() : (puedeCrear() || p.autorId === V.user.id));
+A.editarParte = async (id) => {
+  const p = S.partes.find((x) => x.id === id); if (!p) return;
+  if (!puedeEditarParte(p)) { avisar(p.estado === 'enviado' ? 'El parte ya está enviado: solo Administración puede corregirlo.' : 'No puedes corregir este parte.'); return; }
+  if (!navigator.onLine) { avisar('Sin conexión: para corregir un parte hace falta red.'); return; }
+  // Horas de gente que ya no está en la lista (bajas): no se ven, pero se
+  // conservan tal cual al guardar.
+  let sinFicha = [];
+  try {
+    sinFicha = ((await Bensol.db.listarHorasPartes(id)) || [])
+      .filter((h) => !localPorNombre(nombrePorEmpId[h.empleado_id]))
+      .map((h) => ({ empleado_id: h.empleado_id, horas: Number(h.horas) || 0 }));
+  } catch (e) { avisar('No se pudo abrir el parte: ' + msgError(e)); return; }
+  cargarExternos();
+  const horas = { ...p.horas };
+  const incluidos = Object.keys(horas).filter((k) => horas[k] > 0);
+  V.draft = {
+    id: p.id, obraId: p.obraId, fecha: p.fecha, autorId: p.autorId,
+    desc: p.desc || '', horas, incluidos, extras: incluidos.filter(esExterno),
+    mats: p.mats.map((m) => ({ ...m })), nivel: p.nivel || 'Sin incidencias', inc: p.inc || '',
+    adjuntos: [], obsTrabajo: p.obsTrabajo || '', email: p.email || '',
+    editar: { id: p.id, ref: p.ref, estado: p.estado, version: p.actualizado, adjExist: [...(p.adjuntos || [])], quitar: [], horasSinFicha: sinFicha, volver: V.view },
+  };
+  V.view = 'pEdit'; render();
+};
+A.parteEditCancelar = () => { const ed = V.draft && V.draft.editar; V.draft = null; V.parteBusy = false; V.view = (ed && ed.volver) || 'partes'; render(); };
+A.quitarAdjExist = (id) => { const ed = V.draft && V.draft.editar; if (!ed) return; sincronizarRuedas(); ed.quitar.push(id); render(); };
+A.guardarEdicionParte = async () => {
+  const d = V.draft; const ed = d && d.editar; if (!ed || V.parteBusy) return;
+  sincronizarRuedas();
+  if (!String(d.desc || '').trim()) { avisar('Describe los trabajos realizados.'); return; }
+  const eh = errorHorasParte(d); if (eh) { avisar(eh); return; }
+  if (!navigator.onLine) { avisar('Sin conexión: el parte no se ha corregido.'); return; }
+  // Id de la edición generado en el móvil: reintentar tras un corte no la repite.
+  if (!ed.edicionId) ed.edicionId = crypto.randomUUID();
+  V.parteBusy = true; render();
+  const horas = d.incluidos.filter((id) => !esExterno(id) && (d.horas[id] || 0) > 0)
+    .map((id) => { const eId = empIdDeUser(id); return eId ? { empleado_id: eId, horas: d.horas[id] } : null; })
+    .filter(Boolean).concat(ed.horasSinFicha);
+  const quitadas = ed.adjExist.filter((a) => ed.quitar.includes(a.id));
+  try {
+    const r = await Bensol.db.actualizarParteCompleto({
+      id: ed.id, edicion_id: ed.edicionId, version: ed.version || null,
+      descripcion: d.desc, nivel_incidencia: d.nivel,
+      incidencia: d.nivel !== 'Sin incidencias' ? (d.inc || null) : null,
+      observaciones_trabajo: String(d.obsTrabajo || '').trim() || null,
+      horas_externas: Object.fromEntries(d.incluidos
+        .filter((id) => esExterno(id) && (d.horas[id] || 0) > 0)
+        .map((id) => [id.slice(4), d.horas[id]])),
+      horas,
+      materiales: d.mats.filter((m) => m.nombre.trim()).map((m) => ({ id: m.id, nombre: m.nombre.trim(), cantidad: m.cant || null, compra: !!m.compra })),
+      fotos_nuevas: d.adjuntos.map((a) => a.nombre), fotos_quitadas: quitadas.map((a) => a.nombre),
+    });
+    if (!r) { V.parteBusy = false; render(); avisar('Falta una actualización del servidor para corregir partes (avisa a Administración).'); return; }
+  } catch (e) {
+    V.parteBusy = false; render();
+    const m = msgError(e);
+    avisar(/ha cambiado/.test(m) ? 'Alguien ha cambiado este parte mientras lo corregías. Cancela y ábrelo otra vez.'
+      : /solo Administración/.test(m) ? 'El parte ya está enviado: solo Administración puede corregirlo.'
+      : 'No se pudo guardar: ' + m);
+    return;
+  }
+  // Las fotos, como al crear: si alguna falla, la corrección queda guardada igual.
+  const fallos = []; let motivo = '';
+  for (const a of quitadas) { try { await Bensol.db.borrarAdjunto(a.id, a.ruta); } catch (err) { fallos.push(a.nombre); motivo = motivo || msgError(err); } }
+  for (const a of d.adjuntos) { try { await Bensol.db.subirAdjunto(ed.id, a); } catch (err) { fallos.push(a.nombre); motivo = motivo || msgError(err); } }
+  V.parteBusy = false; V.draft = null;
+  try { await sincronizarPartes(); } catch (_) {}
+  V.view = ed.volver || 'partes'; render();
+  if (fallos.length) avisar('Parte corregido, pero ' + fallos.length + (fallos.length === 1 ? ' foto no se pudo cambiar' : ' fotos no se pudieron cambiar') + (motivo ? ': ' + motivo : '.'));
+  else toast('Parte corregido.');
+};
 A.confirmarBorrarParte = async () => {
   const id = V.sheet.id;
   if (!puedeCrear()) return;
@@ -4926,7 +5082,7 @@ const partesExterno = (id) => {
   if (EXT_ANTIGUOS[k]) return { cat: EXT_ANTIGUOS[k], nombre: '' };
   const i = k.indexOf('|');
   const c = i < 0 ? k : k.slice(0, i);
-  return { cat: EXT_CATS[c] || c, nombre: i < 0 ? '' : k.slice(i + 1) };
+  return { cat: nombreCatExtra(c), nombre: i < 0 ? '' : k.slice(i + 1) };
 };
 const etiquetaExterno = (id) => {
   const { cat, nombre } = partesExterno(id);
@@ -5688,12 +5844,13 @@ function render() {
   else if (v === 'costesPersonal' && veCostes()) html = vCostesPersonal();
   else if (v === 'fasesPlantillas' && esAdmin()) html = vFasesPlantillas();
   else if (v === 'accesoObras' && esAdmin()) html = vAccesoObras();
+  else if (v === 'externos' && puedeCrear()) html = vExternos();
   else if (v === 'basesPrecios' && puedeBuscarPartidas()) html = vBasesPrecios();
   else if (v === 'planificacion' && planifica()) html = vPlanificacion();
   else if (v === 'legalizacion' && HEREDADO && esComercial()) html = vLegalizacion();
   else if (v === 'presuNuevo' && verMotor()) html = vPresuNuevo();
   else if (v === 'presupuestoVer' && verMotor()) html = vPresupuestoVer();
-  else if (v === 'p1') html = vP1();
+  else if (v === 'p1' || (v === 'pEdit' && V.draft && V.draft.editar)) html = vP1();
   else if (v === 'p2') html = vP2();
   else if (v === 'p3') html = vP3();
   else if (v === 'ok') html = vOk();
@@ -5706,7 +5863,7 @@ function render() {
   else if (v === 'clienteVer' && verAgenda()) html = vClienteVer();
   else if (v === 'citaNueva' && puedeCitar()) html = vCitaNueva();
   else if (v === 'citaVer' && verAgenda()) html = vCitaVer();
-  if (V.user && ['hoy', 'obras', 'obra', 'partes', 'horas', 'imputar', 'empleados', 'ajustes', 'presupuestos', 'presupuestoVer', 'visitas', 'visita', 'agenda', 'clientes', 'clienteVer', 'revisarImp', 'errores', 'legalizaciones', 'legalizacion', 'costesPersonal', 'planificacion', 'fasesPlantillas', 'accesoObras', 'basesPrecios'].includes(v)) html += nav(v);
+  if (V.user && ['hoy', 'obras', 'obra', 'partes', 'horas', 'imputar', 'empleados', 'ajustes', 'presupuestos', 'presupuestoVer', 'visitas', 'visita', 'agenda', 'clientes', 'clienteVer', 'revisarImp', 'errores', 'legalizaciones', 'legalizacion', 'costesPersonal', 'planificacion', 'fasesPlantillas', 'accesoObras', 'basesPrecios', 'externos'].includes(v)) html += nav(v);
   if (!navigator.onLine && V.user) html = '<div class="offline">Sin conexión — no se puede guardar ni enviar hasta que vuelva la red</div>' + html;
   // Red de seguridad: si un sheet revienta al pintarse (p. ej. depende de
   // datos que cambiaron justo antes, como el usuario tras salir), que se
@@ -5716,7 +5873,7 @@ function render() {
   escenasAnimar();
   if (V.view === 'p2') montarFirma();
   if (V.sheet && V.sheet.tipo === 'firmaPlanilla') montarFirmaPlanilla();
-  if (V.view === 'imputarEmp' || V.view === 'imputarGrupo' || V.view === 'p1' || V.view === 'citaNueva') montarRelojes();
+  if (V.view === 'imputarEmp' || V.view === 'imputarGrupo' || V.view === 'p1' || V.view === 'pEdit' || V.view === 'citaNueva') montarRelojes();
   // Se va bajando Turnstile mientras se elige nombre y PIN, para que al meter
   // la última cifra ya esté listo. El widget lo monta tokenCaptcha() en cada
   // intento, fuera de #app para que no lo borre ningún repintado.
@@ -6418,6 +6575,7 @@ function cardParte(p) {
     </div>
     <div class="h2" style="margin-top:9px">${esc(nombreObra(o))}</div>
     <div class="sub" style="margin-top:4px">${esc(p.desc.slice(0, 90))}${p.desc.length > 90 ? '…' : ''}</div>
+    ${p.editadoEn ? `<div class="tiny" style="margin-top:6px">Corregido${p.editadoPor ? ' por ' + esc(p.editadoPor) : ''} el ${fechaCorta(p.editadoEn)}</div>` : ''}
     ${p.zona || p.obsTrabajo ? `<div class="tiny" style="margin-top:6px">${p.zona ? 'Zona: ' + esc(p.zona) : ''}${p.zona && p.obsTrabajo ? ' · ' : ''}${p.obsTrabajo ? 'Obs.: ' + esc(p.obsTrabajo.slice(0, 80)) + (p.obsTrabajo.length > 80 ? '…' : '') : ''}</div>` : ''}
     ${inc ? `<div class="row" style="gap:7px;margin-top:9px"><span class="dot" style="width:7px;height:7px;background:var(--rojo)"></span><span style="font:500 12px/1.35 var(--sans);color:var(--rojo)">${esc(p.nivel)}${p.inc ? ' · ' + esc(p.inc.slice(0, 46)) : ''}</span></div>` : ''}
     <div class="row" style="align-items:baseline;gap:12px;margin-top:12px;padding-top:11px;border-top:1px solid var(--l1)">
@@ -6429,9 +6587,10 @@ function cardParte(p) {
       <button class="pill grow" data-a="verPdf" data-id="${p.id}" style="padding:11px;text-align:center">PDF</button>
       <button class="pill grow" data-a="compartirParte" data-id="${p.id}" style="padding:11px;text-align:center">Compartir</button>
       ${p.estado !== 'anulado' ? `<button class="pill grow" data-a="abrirEnvioParte" data-id="${p.id}" style="padding:11px;text-align:center;background:var(--verde-c);color:#fff">Enviar</button>` : ''}
+      ${puedeEditarParte(p) ? `<button class="pill grow" data-a="editarParte" data-id="${p.id}" style="padding:11px;text-align:center">Corregir</button>` : ''}
       ${puedeCrear() ? `<button class="pill pill-rojo grow" data-a="borrarParte" data-id="${p.id}" style="padding:11px;text-align:center">Borrar</button>` : ''}
       ${puedeCrear() && p.estado !== 'anulado' ? `<button class="pill grow" data-a="moverParte" data-id="${p.id}" style="padding:11px;text-align:center;background:var(--l1);color:var(--tinta)">Cambiar de obra</button>` : ''}
-    </div>` : ''}
+    </div>` : puedeEditarParte(p) ? `<div class="botonera" style="margin-top:12px"><button class="pill grow" data-a="editarParte" data-id="${p.id}" style="padding:11px;text-align:center">Corregir</button></div>` : ''}
   </div>`;
 }
 // Un parte (o todos los de una obra) que se hicieron en la obra equivocada:
@@ -6715,7 +6874,7 @@ function refrescarNumerosRueda() {
       n.style.color = exceso ? 'var(--rojo)' : (sinImp === 0 ? 'var(--verde-c)' : 'var(--ambar)');
     });
     document.querySelectorAll('[data-a="impGuardar"]').forEach((b) => { b.disabled = !!(V.impBusy || exceso); });
-  } else if (V.view === 'p1' && V.draft) {
+  } else if ((V.view === 'p1' || V.view === 'pEdit') && V.draft) {
     const d = V.draft;
     d.incluidos.forEach((id) => set(`[data-num="parteHoras"][data-id="${CSS.escape(id)}"]`, fmtH(d.horas[id] || 0) + ' h'));
     set('[data-num="parteTotal"]', fmtH(d.incluidos.reduce((t, id) => t + (d.horas[id] || 0), 0)) + ' h');
@@ -7448,6 +7607,11 @@ function vAjustes() {
       </div>`).join('')}
     </div>` : ''}
 
+    ${puedeCrear() ? `<div class="card row" data-a="abrirExternos" style="margin-top:14px;cursor:pointer">
+      <div class="grow"><div style="font:600 15px var(--sans)">Externos y subcontratas</div>
+      <div class="sub" style="font-size:12px;margin-top:4px">Fichas con nombre, empresa y categoría para elegirlos en el parte.</div></div>
+      <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
+    </div>` : ''}
     ${esAdmin() ? `<div class="card row" data-a="abrirAccesoObras" style="margin-top:14px;cursor:pointer">
       <div class="grow"><div style="font:600 15px var(--sans)">Acceso a obras</div>
       <div class="sub" style="font-size:12px;margin-top:4px">Qué obras ve cada jefe y operario.</div></div>
@@ -7623,31 +7787,34 @@ function pasosParte(d, vista) {
 /* --- parte, paso 1 --- */
 function vP1() {
   const d = V.draft, o = obraById(d.obraId);
+  const ed = d.editar;   // corrigiendo un parte ya guardado (etapa 121)
   const total = d.incluidos.reduce((t, id) => t + (d.horas[id] || 0), 0);
   const niveles = ['Sin incidencias', 'Retraso', 'Falta material', 'Avería', 'Seguridad'];
   const frec = ['Tubo multicapa 26', 'Aislamiento 19 mm', 'Luminaria LED 36 W', 'Cable 6 mm²', 'Bridas y soportes'].filter((n) => !d.mats.some((m) => m.nombre === n)).slice(0, 4);
   return `<div class="hdr-dark" style="padding-bottom:16px">
     <div class="row g12">
-      <div data-a="parteCancelar" class="volver">Cancelar</div>
-      <div class="grow" style="text-align:center;font:600 15px var(--sans)">Parte de trabajo</div>
-      ${pasosParte(d, 'p1').cont}
+      <div data-a="${ed ? 'parteEditCancelar' : 'parteCancelar'}" class="volver">Cancelar</div>
+      <div class="grow" style="text-align:center;font:600 15px var(--sans)">${ed ? 'Corregir parte' : 'Parte de trabajo'}</div>
+      ${ed ? '' : pasosParte(d, 'p1').cont}
     </div>
-    ${pasosParte(d, 'p1').puntos}
+    ${ed ? '' : pasosParte(d, 'p1').puntos}
     <div style="font:600 21px/1.15 var(--cond);margin-top:16px">${esc(nombreObra(o))}</div>
     <div class="tiny" style="color:rgba(255,255,255,.5);margin-top:5px">${esc(o.dir || '')} · ${fechaLarga(d.fecha)}</div>
   </div>
   <div class="scroll pad" style="padding-bottom:110px">
+    ${ed ? `<div class="card" style="margin-bottom:18px;padding:11px 13px;background:#f6eddb;color:var(--ambar-o);font:500 13px/1.35 var(--sans)">Corrigiendo ${esc(ed.ref)}${ed.estado === 'enviado' ? ' (ya enviado: la corrección queda registrada con tu nombre y la hora)' : ''}. La fecha, la firma y el reparto no se cambian aquí.</div>` : `
     <div class="row g10" style="align-items:center;margin-bottom:6px">
       <div class="lbl">Fecha del parte</div>
       <input class="inp" data-f="parteFecha" type="date" value="${d.fecha}" max="${hoyISO()}" style="flex:1;padding:11px 12px">
     </div>
     <div class="tiny" style="margin-bottom:18px">${d.fecha === hoyISO() ? 'Hoy. Cámbiala si el parte es de otro día.' : 'Parte de un día anterior. Las horas salen de las imputaciones de ese día.'}</div>
     ${(() => { const rep = partesMismoDia(d.obraId, d.fecha); return rep.length ? `<div class="card" style="margin:-8px 0 18px;padding:11px 13px;background:#f6eddb;color:var(--ambar-o);font:500 13px/1.35 var(--sans)">Ya hay ${rep.length === 1 ? 'un parte' : rep.length + ' partes'} de esta obra para este día (${rep.map((p) => esc(p.ref)).join(', ')}). Sigue solo si es otro distinto.</div>` : ''; })()}
+    `}
     <div class="lbl" style="margin-bottom:8px">Trabajos realizados</div>
     <textarea class="inp" data-f="desc" rows="4" placeholder="Qué se ha hecho hoy en la obra...">${esc(d.desc)}</textarea>
-    ${repartoParteHTML(d)}
-    ${zonaParteHTML(d)}
-    ${avanceParteHTML(d)}
+    ${ed ? '' : repartoParteHTML(d)}
+    ${ed ? '' : zonaParteHTML(d)}
+    ${ed ? '' : avanceParteHTML(d)}
 
     <div class="row" style="justify-content:space-between;margin:22px 0 6px;align-items:baseline">
       <div class="lbl">Personal y horas</div>
@@ -7669,7 +7836,7 @@ function vP1() {
     <div class="card" style="padding:0;overflow:hidden;margin-top:10px">
       <div class="row" data-a="toggleExtra" style="padding:12px 13px;cursor:pointer;align-items:center;gap:10px">
         <div class="grow"><div style="font:500 15px/1.1 var(--sans)">Mano extra${lista.length ? ' (' + lista.length + ')' : ''}</div>
-          <div class="tiny" style="margin-top:3px">${conHoras.length ? conHoras.map((id) => esc(etiquetaExterno(id)) + ' ' + fmtH(d.horas[id]) + ' h').join(' · ') : 'Gente sin ficha: peones, oficiales u otros, los que hagan falta'}</div></div>
+          <div class="tiny" style="margin-top:3px">${conHoras.length ? conHoras.map((id) => esc(etiquetaExterno(id)) + ' ' + fmtH(d.horas[id]) + ' h').join(' · ') : fichasExtActivas().length ? 'Externos y subcontratas: de la lista o escritos a mano' : 'Gente sin ficha: peones, oficiales u otros, los que hagan falta'}</div></div>
         <div style="font:400 18px/1 var(--sans);color:var(--t3);transform:rotate(${abierto ? 90 : 0}deg)">›</div>
       </div>
       ${abierto ? lista.map((id) => { const on = d.incluidos.includes(id); return `<div style="padding:12px 13px;border-top:1px solid var(--l1)">
@@ -7683,6 +7850,10 @@ function vP1() {
         </div>
         ${on ? relojHTML('parte', id, (d.horas[id] || 0) * 60, RELOJ_MAX_DEFECTO, true, 15) : ''}
       </div>`; }).join('') + `<div style="padding:12px 13px;border-top:1px solid var(--l1)">
+        ${fichasExtActivas().length && !d.extLibre ? `
+        <input class="inp" data-f="extBuscar" value="${esc(d.extBuscar || '')}" placeholder="Buscar externo o subcontrata" autocomplete="off" style="padding:10px 12px;font-size:14px">
+        <div id="ext-fichas" style="margin-top:6px;max-height:280px;overflow:auto">${extFichasListaHTML(d)}</div>
+        <div class="tiny" data-a="extLibre" style="margin-top:10px;cursor:pointer;text-decoration:underline">¿No está en la lista? Escribirlo a mano</div>` : `
         ${(() => { const us = externosUsados(d); return us.length ? `<div class="tiny" style="margin-bottom:6px">Ya usados en otros partes</div><div class="row g8" style="margin-bottom:10px;flex-wrap:wrap">${us.map((id) => `<div class="badge" data-a="extUsado" data-id="${esc(id)}" style="cursor:pointer;padding:8px 12px">+ ${esc(etiquetaExterno(id))}</div>`).join('')}</div>` : ''; })()}
         <input class="inp" data-f="extNombre" value="${esc(d.extNombre || '')}" placeholder="Nombre (opcional)" autocapitalize="words" style="padding:10px 12px;font-size:14px">
         <div class="row g8" style="margin-top:8px;flex-wrap:wrap">
@@ -7693,6 +7864,7 @@ function vP1() {
           <input class="inp grow" data-f="extCat" value="${esc(d.extCat || '')}" placeholder="Otra categoría (Electricista, Pintor…)" style="padding:10px 12px;font-size:14px">
           <div class="badge" data-a="extAdd" data-id="otra" style="cursor:pointer;padding:8px 12px">+ Añadir</div>
         </div>
+        ${fichasExtActivas().length ? '<div class="tiny" data-a="extLibre" style="margin-top:10px;cursor:pointer;text-decoration:underline">Elegir de la lista de externos</div>' : ''}`}
       </div>` + '<div class="tiny" style="padding:0 13px 12px">Solo cuentan en este parte: no fichan ni van a ninguna planilla. El coste sale de la tarifa de su categoría en Costes de personal (sin tarifa propia, la de oficial).</div>' : ''}
     </div>`; })()}
     <div class="row" style="justify-content:space-between;padding:11px 4px 0"><div class="sub">Total del parte</div><div class="num" data-num="parteTotal" style="font-size:17px">${fmtH(total)} h</div></div>
@@ -7727,6 +7899,11 @@ function vP1() {
       <div class="lbl">Adjuntos</div><div class="tiny">tickets, albaranes, fotos</div>
     </div>
     <div class="col g8">
+      ${ed ? ed.adjExist.filter((a) => !ed.quitar.includes(a.id)).map((a) => `<div class="adj row">
+        <div class="tipo" style="background:${a.img ? '#e6ecf2' : 'var(--rojo-cl)'};color:${a.img ? '#2c4f70' : 'var(--rojo)'}">${esc(a.ext)}</div>
+        <div class="grow"><div class="ell" style="font:500 14px/1.1 var(--sans)">${esc(a.nombre)}</div><div class="tiny" style="margin-top:4px">${esc(a.peso)} · ya guardado</div></div>
+        <button class="av" data-a="quitarAdjExist" data-id="${a.id}" style="width:26px;height:26px;background:#eeece5;font-size:14px;color:var(--t2)">×</button>
+      </div>`).join('') : ''}
       ${d.adjuntos.map((a) => `<div class="adj row">
         <div class="tipo" style="background:${a.img ? '#e6ecf2' : 'var(--rojo-cl)'};color:${a.img ? '#2c4f70' : 'var(--rojo)'}">${esc(a.ext)}</div>
         <div class="grow"><div class="ell" style="font:500 14px/1.1 var(--sans)">${esc(a.nombre)}</div><div class="tiny" style="margin-top:4px">${esc(a.peso)}</div></div>
@@ -7739,14 +7916,17 @@ function vP1() {
       <div class="dash" data-a="pedirArchivo" data-foto="1">Hacer foto</div>
     </div>
 
+    ${ed ? '' : `
     <div class="card row" data-a="togglePedirFirma" style="margin-top:22px;cursor:pointer">
       <div class="grow"><div style="font:500 15px var(--sans)">Pedir firma al cliente</div>
       <div class="sub" style="font-size:12px;margin-top:4px">Solo si hace falta que el cliente lo firme en el móvil. Sin marcar, el parte se guarda sin firma.</div></div>
       <div class="sw" style="background:${d.pedirFirma ? 'var(--verde)' : 'rgba(20,23,15,.16)'};justify-content:${d.pedirFirma ? 'flex-end' : 'flex-start'}"><i></i></div>
     </div>
+    `}
   </div>
   <div style="flex:none;padding:14px 20px calc(14px + var(--safe-b));background:rgba(247,246,243,.96);border-top:1px solid var(--l1)">
-    <button class="btn" data-a="aPaso" data-p="${d.pedirFirma ? 'p2' : 'p3'}">${d.pedirFirma ? 'Continuar a la firma' : 'Revisar y guardar'}</button>
+    ${ed ? `<button class="btn btn-verde" data-a="guardarEdicionParte" ${V.parteBusy ? 'disabled' : ''}>${V.parteBusy ? 'Guardando…' : 'Guardar cambios'}</button>`
+      : `<button class="btn" data-a="aPaso" data-p="${d.pedirFirma ? 'p2' : 'p3'}">${d.pedirFirma ? 'Continuar a la firma' : 'Revisar y guardar'}</button>`}
   </div>`;
 }
 
@@ -14510,7 +14690,7 @@ function nav(v) {
     || (id === 'obras' && v === 'obra')
     || (id === 'horas' && ['imputar', 'revisarImp', 'resumenImp'].includes(v))
     || (id === 'ajustes' && !esPresupuestos() && ['errores', 'legalizaciones', 'legalizacion'].includes(v))
-    || (id === 'ajustes' && ['costesPersonal', 'fasesPlantillas', 'accesoObras', 'basesPrecios'].includes(v))
+    || (id === 'ajustes' && ['costesPersonal', 'fasesPlantillas', 'accesoObras', 'basesPrecios', 'externos'].includes(v))
     || (id === 'obras' && ['alta', 'planificacion'].includes(v))
     || (id === 'legalizaciones' && v === 'legalizacion')
     || (id === 'empleados' && (v === 'empleado' || v === 'planilla'))
@@ -15466,6 +15646,28 @@ function sheet() {
       </div>
     </div></div>`;
   }
+  if (s.tipo === 'externo') {
+    const otra = !EXT_CATS[s.cat];
+    return `<div class="sheet"><div>
+      <div style="font:600 23px/1.15 var(--cond)">${s.id ? 'Editar externo' : 'Nuevo externo'}</div>
+      <div class="lbl" style="margin:14px 0 6px">Nombre</div>
+      <input class="inp" data-f="exNombre" value="${esc(s.nombre)}" placeholder="Nombre y apellido" autocapitalize="words">
+      <div class="lbl" style="margin:14px 0 6px">Empresa <span class="tiny">(opcional)</span></div>
+      <input class="inp" data-f="exEmpresa" value="${esc(s.empresa)}" placeholder="Subcontrata o autónomo">
+      <div class="lbl" style="margin:14px 0 6px">Categoría</div>
+      <div class="wrap">${Object.keys(EXT_CATS).map((k) => `<span class="chip ${s.cat === k ? 'on' : ''}" data-a="externoCat" data-k="${k}" style="cursor:pointer">${EXT_CATS[k]}</span>`).join('')}<span class="chip ${otra ? 'on' : ''}" data-a="externoCat" data-k="" style="cursor:pointer">Otra</span></div>
+      ${otra ? `<input class="inp" data-f="exCat" value="${esc(s.cat)}" placeholder="Electricista, Pintor, Fontanero…" style="margin-top:8px">` : ''}
+      ${s.id ? `<div class="card row" data-a="externoActivo" style="margin-top:14px;cursor:pointer">
+        <div class="grow"><div style="font:500 15px var(--sans)">Activo</div><div class="sub" style="font-size:12px;margin-top:4px">De baja no sale en la lista del parte. Los partes ya hechos no cambian.</div></div>
+        <div class="sw" style="background:${s.activo ? 'var(--verde)' : 'rgba(20,23,15,.16)'};justify-content:${s.activo ? 'flex-end' : 'flex-start'}"><i></i></div>
+      </div>` : ''}
+      ${s.id && s.antes && (s.antes.nombre !== String(s.nombre).trim() || s.antes.categoria !== normCat(s.cat)) ? '<div class="tiny" style="margin-top:8px;color:var(--ambar-o)">Cambiar el nombre o la categoría no cambia los partes ya hechos: esas horas siguen con el nombre anterior.</div>' : ''}
+      <div class="row g8" style="margin-top:18px">
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-verde" data-a="externoGuardar" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Guardar'}</button>
+      </div>
+    </div></div>`;
+  }
   if (s.tipo === 'costeEmp') {
     const r = s.nuevaCat ? { nombre: 'nueva categoría' } : (empRowById(s.empId) || (extraRolDe(s.empId) ? { nombre: nombreCatExtra(extraRolDe(s.empId)) + ' externo' } : {}));
     return `<div class="sheet"><div>
@@ -16055,6 +16257,10 @@ document.addEventListener('click', (e) => {
   if (a === 'guardarObraRapida') return A.guardarObraRapida();
   if (a === 'confirmarEnvioParte') return A.confirmarEnvioParte();
   if (a === 'borrarParte') { e.stopPropagation(); return A.borrarParte(d.id); }
+  if (a === 'editarParte') { e.stopPropagation(); return A.editarParte(d.id); }
+  if (a === 'parteEditCancelar') return A.parteEditCancelar();
+  if (a === 'quitarAdjExist') return A.quitarAdjExist(d.id);
+  if (a === 'guardarEdicionParte') return A.guardarEdicionParte();
   if (a === 'moverParte') { e.stopPropagation(); return A.moverParte(d.id); }
   if (a === 'segAccionAbrir') return A.segAccionAbrir(d.id);
   if (a === 'segAccionGuardar') return A.segAccionGuardar();
@@ -16143,6 +16349,14 @@ document.addEventListener('click', (e) => {
   if (a === 'faseGenerar') return A.faseGenerar(d.id);
   if (a === 'abrirPlantillas') return A.abrirPlantillas();
   if (a === 'abrirAccesoObras') { if (!esAdmin()) return; V.view = 'accesoObras'; return render(); }
+  if (a === 'abrirExternos') { if (!puedeCrear()) return; V.view = 'externos'; render(); return cargarExternos(true); }
+  if (a === 'externoNuevo') return A.externoNuevo();
+  if (a === 'externoEditar') return A.externoEditar(d.id);
+  if (a === 'externoGuardar') return A.externoGuardar();
+  if (a === 'externoCat') { if (V.sheet) V.sheet.cat = d.k || ''; return render(); }
+  if (a === 'externoActivo') { if (V.sheet) V.sheet.activo = !V.sheet.activo; return render(); }
+  if (a === 'extFicha') return A.extFicha(d.id);
+  if (a === 'extLibre') { if (V.draft) { sincronizarRuedas(); V.draft.extLibre = !V.draft.extLibre; } return render(); }
   if (a === 'accesoObra') { e.preventDefault(); return A.accesoObra(d.o, d.e); }
   if (a === 'plantillaActiva') return A.plantillaActiva(d.id);
   if (a === 'plantillaNueva') return A.plantillaNueva(d.c || null);
@@ -16401,6 +16615,9 @@ document.addEventListener('input', (e) => {
   if (f === 'presuExtTl') { if (V.sheet) V.sheet.tl = t.value; return; }
   if (f === 'presuExtTitulo') { if (V.sheet) V.sheet.titulo = t.value; return; }
   if (f === 'extNombre' || f === 'extCat') { if (V.draft) V.draft[f] = t.value; return; }
+  if (f === 'extBuscar') { if (V.draft) { V.draft.extBuscar = t.value; const box = document.getElementById('ext-fichas'); if (box) box.innerHTML = extFichasListaHTML(V.draft); } return; }
+  if (f === 'externosBuscar') { V.externosBuscar = t.value; const box = document.getElementById('externos-lista'); if (box) box.innerHTML = externosListaHTML(); return; }
+  if (f === 'exNombre' || f === 'exEmpresa' || f === 'exCat') { if (V.sheet) V.sheet[{ exNombre: 'nombre', exEmpresa: 'empresa', exCat: 'cat' }[f]] = t.value; return; }
   if (f === 'topeHoras') { V.topeHorasTxt = t.value; return; }
   if (f === 'categoriaOtra') { if (V.draft) V.draft.categoriaOtra = t.value; return; }
   if (f === 'faseNota') { if (V.sheet) V.sheet.nota = t.value; return; }
