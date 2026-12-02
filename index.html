@@ -969,9 +969,14 @@ async function sincronizarObras() {
     if (filas && filas.length) obraColumnas = filas[0];
     S.obras = (filas || []).map(mapObraDeDB).sort(porTitulo); // alfabético en todas partes
     marcarCarga('obras', true);
+    // Quién ve cada obra (obra_empleados, sql/etapa119). La RLS ya acota lo que llega.
+    try { V.asignaciones = (await Bensol.db.listarAsignaciones()) || []; } catch (e2) { registrarError('listarAsignaciones', e2); }
   } catch (e) { registrarError('sincronizarObras', e); marcarCarga('obras', false); /* se mantiene lo que haya */ }
   finally { sincObras = false; }
 }
+// Obras «mías» (jefe y operario): asignadas o con planificación cargada.
+const obraAsignada = (obraId, empId) => (V.asignaciones || []).some((a) => a.obra_id === obraId && a.empleado_id === empId);
+const esObraMia = (obraId) => obraAsignada(obraId, miEmpId()) || (V.planMio || []).some((f) => f.obra_id === obraId);
 
 const empIdDeUser = (userId) => empIdPorNombre[(userById(userId) || {}).nombre];
 const miEmpId = () => empIdDeUser(V.user && V.user.id);
@@ -2866,9 +2871,10 @@ async function sincronizarFases() {
 // cosa de la oficina: jefes y operarios solo ven las de la categoría, que es
 // lo que ellos ejecutan y lo que va en los partes.
 const veFasesComunes = () => veCostes();
-// Quién planifica (sql/etapa67): la oficina, presupuestos y Administración.
-// Jefes y operarios van día a día: ven hoy y, desde las 14:00, mañana.
-const planifica = () => veCostes();
+// Quién planifica (sql/etapa67): la oficina, presupuestos y Administración; el
+// jefe, en sus obras (sql/etapa119: la base solo le deja las que ve).
+// Los operarios van día a día: ven hoy y, desde las 14:00, mañana.
+const planifica = () => veCostes() || rol() === 'jefe';
 const HORA_VER_MANANA = 14;
 const yaSeVeManana = () => new Date().getHours() >= HORA_VER_MANANA;
 const fasesDe = (obraId) => S.fases.filter((f) => f.obra_id === obraId && (veFasesComunes() || f.categoria || f.grupo)).sort((a, b) => a.orden - b.orden || String(a.nombre).localeCompare(String(b.nombre), 'es'));
@@ -3444,6 +3450,53 @@ A.plantillaCrear = async () => {
   try { const t = await Bensol.db.guardarPlantillaFase({ categoria: s.categoria || null, nombre, descripcion: (s.descripcion || '').trim() || null, orden }); V.plantillas.push(t); V.sheet = null; toast('Añadida. Las obras nuevas la llevarán; a las que ya existen se les puede añadir desde su ficha.'); render(); }
   catch (e) { s.busy = false; avisar('No se pudo añadir: ' + msgError(e)); render(); }
 };
+/* ---------- quién ve cada obra (obra_empleados, sql/etapa119) ----------
+ * Administración marca qué personas ven cada obra. Jefes y operarios solo ven
+ * las suyas (asignadas o planificadas); Administración y presupuestos, todas. */
+const personasAcceso = () => equipo().filter((u) => u.empId).sort((a, b) => (a.rol === 'jefe' ? 0 : 1) - (b.rol === 'jefe' ? 0 : 1) || String(a.nombre).localeCompare(String(b.nombre), 'es'));
+A.accesoObra = async (obraId, empId) => {
+  if (!esAdmin() || !obraId || !empId || V.accesoBusy) return;
+  if (!navigator.onLine) { avisar('Sin conexión: no se ha cambiado.'); return; }
+  const tenia = obraAsignada(obraId, empId);
+  V.accesoBusy = true;
+  try {
+    if (tenia) await Bensol.db.quitarEmpleadoDeObra(obraId, empId);
+    else await Bensol.db.asignarEmpleadoAObra(obraId, empId);
+    V.asignaciones = tenia ? V.asignaciones.filter((x) => !(x.obra_id === obraId && x.empleado_id === empId)) : V.asignaciones.concat([{ obra_id: obraId, empleado_id: empId }]);
+    toast((nombrePorEmpId[empId] || 'Esa persona') + (tenia ? ' ya no ve esta obra.' : ' ya ve esta obra.'));
+  } catch (e) { avisar('No se pudo cambiar: ' + msgError(e)); }
+  V.accesoBusy = false; render();
+};
+function accesoObraHTML(o) {
+  if (!esAdmin()) return '';
+  const gente = personasAcceso();
+  return `<div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin:4px 0 8px">Quién ve esta obra</div>
+  <div class="card" style="padding:2px 15px;margin-bottom:16px">
+    ${gente.length ? gente.map((u) => `<label class="row g10" style="align-items:center;padding:10px 0;border-bottom:1px solid var(--l1);cursor:pointer" data-a="accesoObra" data-o="${o.id}" data-e="${u.empId}">
+      <input type="checkbox" ${obraAsignada(o.id, u.empId) ? 'checked' : ''} style="width:18px;height:18px;margin:0;pointer-events:none">
+      <span class="grow" style="font:500 15px/1.2 var(--sans)">${esc(u.nombre)}</span><span class="tiny">${esc(rolNombre(u.rol))}</span>
+    </label>`).join('') : '<div class="sub" style="padding:12px 0">No hay jefes ni operarios activos.</div>'}
+    <div class="tiny" style="padding:10px 0">Administración y presupuestos ven todas las obras. Quien esté planificado en la obra también la ve esos días.</div>
+  </div>`;
+}
+function vAccesoObras() {
+  const obras = S.obras.filter((o) => !obraCerrada(o)).sort(porNumeroDesc);
+  const gente = personasAcceso();
+  return `<div class="hdr">
+    <div class="volver" data-a="ir" data-v="ajustes">‹ Ajustes</div>
+    <div class="h1" style="margin-top:6px">Acceso a obras</div>
+    <div class="sub" style="margin-top:6px">Qué obras ve cada jefe y operario. Administración y presupuestos ven todas. Quien esté planificado en una obra también la ve esos días.</div>
+  </div>
+  <div class="scroll pad pb-nav">
+    ${!obras.length ? '<div class="card"><div class="sub">No hay obras abiertas.</div></div>' : !gente.length ? '<div class="card"><div class="sub">No hay jefes ni operarios activos.</div></div>'
+      : `<div class="card" style="padding:0;overflow-x:auto"><table style="border-collapse:collapse;font:400 13px/1.3 var(--sans);min-width:100%">
+      <thead><tr><th style="text-align:left;padding:10px 12px;position:sticky;left:0;background:var(--blanco)">Obra</th>${gente.map((u) => `<th class="tiny" style="padding:10px 6px;text-align:center;white-space:nowrap">${esc(u.nombre.split(' ')[0])}</th>`).join('')}</tr></thead>
+      <tbody>${obras.map((o) => `<tr style="border-top:1px solid var(--l1)">
+        <td style="padding:8px 12px;position:sticky;left:0;background:var(--blanco);max-width:180px"><div class="ell" data-a="verObra" data-id="${o.id}" style="cursor:pointer">${esc(nombreObra(o))}</div></td>
+        ${gente.map((u) => `<td style="text-align:center;padding:6px" data-a="accesoObra" data-o="${o.id}" data-e="${u.empId}"><input type="checkbox" ${obraAsignada(o.id, u.empId) ? 'checked' : ''} aria-label="${esc(u.nombre)} ve ${esc(codigoObra(o) || o.titulo || '')}" style="width:20px;height:20px;margin:0;pointer-events:none"></td>`).join('')}
+      </tr>`).join('')}</tbody></table></div>`}
+  </div>`;
+}
 function vFasesPlantillas() {
   const ts = V.plantillas;
   const grupo = (titulo, lista, cat) => `<div class="row" style="justify-content:space-between;align-items:baseline;margin:16px 0 6px"><div class="lbl">${titulo}</div><span class="tiny" data-a="plantillaNueva" data-c="${cat || ''}" style="cursor:pointer;text-decoration:underline">+ Añadir</span></div>
@@ -3765,6 +3818,20 @@ function sinPlanHoyHTML() {
     <div class="h2">Sin obra asignada hoy</div>
     <div class="sub" style="margin-top:6px">Nadie te ha planificado para hoy. Habla con tu jefe de obra o con presupuestos. Si estás en una obra, haz el parte igualmente.</div>
     ${S.obras.length ? '<button class="pill pill-verde" data-a="nuevoParteElegir" style="margin-top:12px;padding:10px 14px">Hacer el parte de hoy</button>' : ''}
+  </div>`;
+}
+// «Mis obras» en Hoy (jefe y operario): las asignadas o planificadas, con su
+// botón de parte. Las que ve cada uno las decide Administración (sql/etapa119).
+function misObrasHTML() {
+  if (!['jefe', 'operario'].includes(rol())) return '';
+  const mias = S.obras.filter((o) => !obraCerrada(o) && esObraMia(o.id)).sort(porNumeroDesc);
+  if (!mias.length) return '';
+  return `<div class="card" style="margin-bottom:10px;padding:14px 15px">
+    <div class="lbl">Mis obras · Hacer parte</div>
+    ${mias.map((o) => `<div class="row g10" style="align-items:center;padding:10px 0;border-bottom:1px solid var(--l1)">
+      <div class="grow" style="min-width:0"><div class="ell" style="font:500 15px/1.25 var(--sans)">${esc(nombreObra(o))}</div>${o.cliente || o.dir ? `<div class="tiny ell" style="margin-top:2px">${esc([o.cliente, direccionObra(o)].filter(Boolean).join(' · '))}</div>` : ''}</div>
+      <button class="pill pill-verde" data-a="nuevoParte" data-id="${o.id}" style="padding:8px 12px">Parte</button>
+    </div>`).join('')}
   </div>`;
 }
 
@@ -5620,6 +5687,7 @@ function render() {
   else if (v === 'legalizaciones' && HEREDADO && esComercial()) html = vLegalizaciones();
   else if (v === 'costesPersonal' && veCostes()) html = vCostesPersonal();
   else if (v === 'fasesPlantillas' && esAdmin()) html = vFasesPlantillas();
+  else if (v === 'accesoObras' && esAdmin()) html = vAccesoObras();
   else if (v === 'basesPrecios' && puedeBuscarPartidas()) html = vBasesPrecios();
   else if (v === 'planificacion' && planifica()) html = vPlanificacion();
   else if (v === 'legalizacion' && HEREDADO && esComercial()) html = vLegalizacion();
@@ -5638,7 +5706,7 @@ function render() {
   else if (v === 'clienteVer' && verAgenda()) html = vClienteVer();
   else if (v === 'citaNueva' && puedeCitar()) html = vCitaNueva();
   else if (v === 'citaVer' && verAgenda()) html = vCitaVer();
-  if (V.user && ['hoy', 'obras', 'obra', 'partes', 'horas', 'imputar', 'empleados', 'ajustes', 'presupuestos', 'presupuestoVer', 'visitas', 'visita', 'agenda', 'clientes', 'clienteVer', 'revisarImp', 'errores', 'legalizaciones', 'legalizacion', 'costesPersonal', 'planificacion', 'fasesPlantillas', 'basesPrecios'].includes(v)) html += nav(v);
+  if (V.user && ['hoy', 'obras', 'obra', 'partes', 'horas', 'imputar', 'empleados', 'ajustes', 'presupuestos', 'presupuestoVer', 'visitas', 'visita', 'agenda', 'clientes', 'clienteVer', 'revisarImp', 'errores', 'legalizaciones', 'legalizacion', 'costesPersonal', 'planificacion', 'fasesPlantillas', 'accesoObras', 'basesPrecios'].includes(v)) html += nav(v);
   if (!navigator.onLine && V.user) html = '<div class="offline">Sin conexión — no se puede guardar ni enviar hasta que vuelva la red</div>' + html;
   // Red de seguridad: si un sheet revienta al pintarse (p. ej. depende de
   // datos que cambiaron justo antes, como el usuario tras salir), que se
@@ -5875,6 +5943,7 @@ function vHoy() {
     </div>` : ''}
     ${planHoyHTML()}
     ${sinPlanHoyHTML()}
+    ${misObrasHTML()}
     ${S.obras.length || carga.obras !== 'ok' ? '' : `<div class="card"><div class="h2">Todavía no hay obras</div><div class="sub" style="margin-top:6px">Se pueden crear más adelante: para fichar no hacen falta.</div>
       ${puedeCrear() ? '<button class="btn btn-verde" data-a="nuevaObra" style="margin-top:14px">Crear obra</button>' : ''}</div>`}
 
@@ -6056,6 +6125,7 @@ function vObra() {
   </div>
   <div class="scroll pad pb-nav">
     ${puedeObras() ? comentariosObraHTML(o) : ''}
+    ${accesoObraHTML(o)}
     <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin-bottom:8px">Horas por empleado</div>
     <div class="ag-seg" style="margin-bottom:10px">${OBRA_RANGOS.map(([r, l]) => `<span class="${r === rango ? 'on' : ''}" data-a="obraRango" data-r="${r}">${l}</span>`).join('')}</div>
     <div class="card" style="padding:6px 15px 13px">
@@ -7378,6 +7448,11 @@ function vAjustes() {
       </div>`).join('')}
     </div>` : ''}
 
+    ${esAdmin() ? `<div class="card row" data-a="abrirAccesoObras" style="margin-top:14px;cursor:pointer">
+      <div class="grow"><div style="font:600 15px var(--sans)">Acceso a obras</div>
+      <div class="sub" style="font-size:12px;margin-top:4px">Qué obras ve cada jefe y operario.</div></div>
+      <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
+    </div>` : ''}
     ${esAdmin() ? `<div class="card row" data-a="abrirPlantillas" style="margin-top:14px;cursor:pointer">
       <div class="grow"><div style="font:600 15px var(--sans)">Fases por categoría</div>
       <div class="sub" style="font-size:12px;margin-top:4px">Las fases que lleva cada obra nueva: preparación, montaje, puesta en marcha, legalización, cobro.</div></div>
@@ -14435,7 +14510,7 @@ function nav(v) {
     || (id === 'obras' && v === 'obra')
     || (id === 'horas' && ['imputar', 'revisarImp', 'resumenImp'].includes(v))
     || (id === 'ajustes' && !esPresupuestos() && ['errores', 'legalizaciones', 'legalizacion'].includes(v))
-    || (id === 'ajustes' && ['costesPersonal', 'fasesPlantillas', 'basesPrecios'].includes(v))
+    || (id === 'ajustes' && ['costesPersonal', 'fasesPlantillas', 'accesoObras', 'basesPrecios'].includes(v))
     || (id === 'obras' && ['alta', 'planificacion'].includes(v))
     || (id === 'legalizaciones' && v === 'legalizacion')
     || (id === 'empleados' && (v === 'empleado' || v === 'planilla'))
@@ -14942,8 +15017,9 @@ function sheet() {
   if (s.tipo === 'nuevoParteObra') {
     // Con muchas obras la hoja se salía de la pantalla y no dejaba elegir las
     // de arriba: ahora es una lista que se desliza, con buscador. Primero las
-    // que tengo planificadas hoy; después las demás, las más nuevas arriba.
-    const abiertas = S.obras.filter((o) => !obraCerrada(o)).sort((a, b) => (planificadoHoyEn(b.id) ? 1 : 0) - (planificadoHoyEn(a.id) ? 1 : 0) || porNumeroDesc(a, b));
+    // que tengo planificadas hoy; luego las mías (asignadas); después las demás,
+    // las más nuevas arriba.
+    const abiertas = S.obras.filter((o) => !obraCerrada(o)).sort((a, b) => (planificadoHoyEn(b.id) ? 1 : 0) - (planificadoHoyEn(a.id) ? 1 : 0) || (esObraMia(b.id) ? 1 : 0) - (esObraMia(a.id) ? 1 : 0) || porNumeroDesc(a, b));
     const q = sinTildes(s.buscar || '');
     const num = numeroBuscado(q);
     const lista = q ? abiertas.filter((o) => (num != null && o.numero === num) || sinTildes([codigoObra(o), o.titulo, o.cliente, o.dir, o.poblacion].join(' ')).includes(q)) : abiertas;
@@ -16066,6 +16142,8 @@ document.addEventListener('click', (e) => {
   if (a === 'subfaseCrear') return A.subfaseCrear();
   if (a === 'faseGenerar') return A.faseGenerar(d.id);
   if (a === 'abrirPlantillas') return A.abrirPlantillas();
+  if (a === 'abrirAccesoObras') { if (!esAdmin()) return; V.view = 'accesoObras'; return render(); }
+  if (a === 'accesoObra') { e.preventDefault(); return A.accesoObra(d.o, d.e); }
   if (a === 'plantillaActiva') return A.plantillaActiva(d.id);
   if (a === 'plantillaNueva') return A.plantillaNueva(d.c || null);
   if (a === 'plantillaCrear') return A.plantillaCrear();
