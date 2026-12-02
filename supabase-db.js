@@ -290,7 +290,7 @@ export async function borrarObra(id, destinoId) {
   await supabase.from('obra_empleados').delete().eq('obra_id', id);
   const r = await supabase.from('obras').delete().eq('id', id).select('id');
   if (r.error) throw r.error;
-  if (!r.data || !r.data.length) throw new Error('No se ha borrado: puede que no tengas permiso (falta la etapa 57) o que ya no exista.');
+  if (!r.data || !r.data.length) throw new Error('No se ha borrado: puede que no tengas permiso o que ya no exista.');
   return true;
 }
 
