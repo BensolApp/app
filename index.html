@@ -10938,6 +10938,39 @@ A.facturasLista = async (estado) => {
   catch (e) { s.filas = []; s.error = (e && e.message) || 'error'; }
   if (V.sheet === s) render();
 };
+// Importar del correo (solo Administración): Edge Function `facturas-correo`
+// por tandas; se repite mientras queden adjuntos o hasta pulsar «Parar».
+A.facturasCorreo = () => {
+  const s = V.sheet; if (!s || s.tipo !== 'facturasLista' || !esAdmin()) return;
+  s.correo = s.correo || { desde: '2025-07-01', hasta: '2025-12-31', modelo: '', max: '25', busy: false, parar: false, res: null, error: null };
+  render();
+};
+A.facturasCorreoLanzar = async () => {
+  const s = V.sheet; const c = s && s.correo; if (!c || c.busy || !esAdmin()) return;
+  if (!c.desde || !c.hasta || c.desde > c.hasta) { avisar('Revisa las fechas.'); return; }
+  Object.assign(c, { busy: true, parar: false, error: null, res: { importadas: 0, omitidas: 0, errores: [], tandas: 0, mensajes: 0 } });
+  render();
+  let sinAvance = 0;
+  try {
+    while (!c.parar && c.res.tandas < 200) {
+      const r = await facturasRec.importarCorreo(supabase, { marca: FACTURA_MARCA, desde: c.desde, hasta: c.hasta, modelo: c.modelo || null, max: Number(c.max) || 25 });
+      c.res.tandas++; c.res.importadas += r.importadas || 0; c.res.omitidas += r.omitidas || 0; c.res.mensajes = r.mensajes || 0;
+      c.res.errores = c.res.errores.concat(r.errores || []).slice(-10);
+      if (V.sheet === s) render();
+      if (!r.quedan) break;
+      sinAvance = (r.importadas || r.omitidas) ? 0 : sinAvance + 1;
+      if (sinAvance >= 3) { c.error = 'Se ha parado: quedan correos que no avanzan (mira los errores).'; break; }
+    }
+  } catch (e) { c.error = (e && e.message) || 'error'; }
+  c.busy = false;
+  if (V.sheet === s) { s.estado = 'pendiente_revision'; s.filas = null; render(); A.facturasListaRecargar(); }
+};
+A.facturasListaRecargar = async () => {
+  const s = V.sheet; if (!s || s.tipo !== 'facturasLista') return;
+  try { s.filas = await facturasRec.listar(supabase, { marca: FACTURA_MARCA, estado: s.estado }); }
+  catch (e) { s.filas = []; s.error = (e && e.message) || 'error'; }
+  if (V.sheet === s) render();
+};
 A.facturaAbrir = (id) => {
   const s = V.sheet; const f = s && s.filas && s.filas.find((x) => x.id === id); if (!f) return;
   V.sheet = { tipo: 'factura', paso: f.estado === 'pendiente_revision' || !f.drive_id ? 'revisar' : 'hecho', factura: f, campos: facturaCamposDe(f), archivos: [], busy: false, avisos: f.drive_error ? [f.drive_error] : [] };
@@ -11038,12 +11071,33 @@ function facturasListaHTML(s) {
         : !filas.length ? `<div class="sub" style="padding:14px 4px">${s.error ? esc(s.error) : 'No hay ninguna.'}</div>`
         : filas.map((f) => {
           const o = f.obra_id ? S.obras.find((x) => x.id === f.obra_id) : null;
-          return `<div class="row g8" style="align-items:center"><button class="fila-obra grow" data-a="facturaAbrir" data-id="${f.id}">${esc(f.proveedor || 'Sin leer')}${f.total != null ? ' · ' + eur(f.total) : ''}<small>${esc([f.fecha ? fechaCorta(f.fecha) : '', f.numero, o ? nombreObra(o) : 'Sin obra'].filter(Boolean).join(' · '))}${f.drive_error ? ' · ⚠ Drive' : ''}</small></button>
+          const conf = f.estado === 'pendiente_revision' && f.datos_ia && f.datos_ia.confianza ? 'confianza ' + f.datos_ia.confianza : '';
+          return `<div class="row g8" style="align-items:center"><button class="fila-obra grow" data-a="facturaAbrir" data-id="${f.id}">${esc(f.proveedor || 'Sin leer')}${f.total != null ? ' · ' + eur(f.total) : ''}<small>${esc([f.fecha ? fechaCorta(f.fecha) : '', f.numero, o ? nombreObra(o) : 'Sin obra', conf].filter(Boolean).join(' · '))}${f.origen === 'correo' ? ' · <b>del correo</b>' : ''}${f.drive_error ? ' · ⚠ Drive' : ''}</small></button>
           ${veCostes() && f.estado === 'revisada' ? `<button class="pill pill-borde" data-a="facturaEstado" data-id="${f.id}" data-e="pagada">Marcar pagada</button>` : ''}</div>`;
         }).join('')}
     </div>
+    ${s.correo && esAdmin() ? (() => { const c = s.correo, r = c.res; return `<div class="card" style="margin-top:12px;padding:12px">
+      <div class="lbl">Importar del correo</div>
+      <div class="row g8" style="margin-top:8px">
+        <label class="col grow" style="gap:4px"><span class="tiny">Desde</span><input class="inp" data-f="facturasCorreoCampo" data-k="desde" type="date" value="${esc(c.desde)}" ${c.busy ? 'disabled' : ''}></label>
+        <label class="col grow" style="gap:4px"><span class="tiny">Hasta</span><input class="inp" data-f="facturasCorreoCampo" data-k="hasta" type="date" value="${esc(c.hasta)}" ${c.busy ? 'disabled' : ''}></label>
+      </div>
+      <div class="row g8" style="margin-top:8px">
+        <label class="col grow" style="gap:4px"><span class="tiny">Lectura (IA)</span><select class="inp" data-f="facturasCorreoCampo" data-k="modelo" ${c.busy ? 'disabled' : ''}>
+          ${[['', 'Normal (Opus)'], ['claude-sonnet-5-5', 'Más barata (Sonnet)'], ['claude-haiku-5-5', 'La más barata (Haiku)']].map(([v, t]) => `<option value="${v}"${c.modelo === v ? ' selected' : ''}>${t}</option>`).join('')}
+        </select></label>
+        <label class="col" style="gap:4px;width:90px"><span class="tiny">Por tanda</span><input class="inp" data-f="facturasCorreoCampo" data-k="max" type="number" min="1" max="25" value="${esc(c.max)}" ${c.busy ? 'disabled' : ''}></label>
+      </div>
+      ${r ? `<div class="sub" style="margin-top:10px">${c.busy ? 'Importando… ' : ''}${r.importadas} importadas · ${r.omitidas} omitidas · ${r.tandas} tanda${r.tandas === 1 ? '' : 's'}${r.mensajes ? ' · ' + r.mensajes + ' correos en el rango' : ''}</div>` : ''}
+      ${r && r.errores.length ? `<div class="tiny" style="margin-top:6px;color:var(--ambar-o)">${esc(r.errores.join(' · '))}</div>` : ''}
+      ${c.error ? `<div class="sub" style="margin-top:8px;color:var(--rojo)">${esc(c.error)}</div>` : ''}
+      <div class="row g8" style="margin-top:10px">
+        ${c.busy ? `<button class="btn btn-gris" data-a="facturasCorreoParar" style="border-radius:14px">${c.parar ? 'Parando…' : 'Parar'}</button>` : `<button class="btn btn-verde" data-a="facturasCorreoLanzar" style="font-size:14px">Importar</button>`}
+      </div>
+    </div>`; })() : ''}
     <div class="row g8" style="margin-top:14px">
       <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cerrar</button>
+      ${esAdmin() && !s.correo ? '<button class="btn btn-gris" data-a="facturasCorreo" style="border-radius:99px">Importar del correo</button>' : ''}
       <button class="btn btn-verde" data-a="facturaNueva" style="font-size:14px">Subir factura</button>
     </div>
   </div></div>`;
@@ -16226,6 +16280,9 @@ document.addEventListener('click', (e) => {
   if (a === 'facturasLista') return A.facturasLista(d.e);
   if (a === 'facturaAbrir') return A.facturaAbrir(d.id);
   if (a === 'facturaEstado') return A.facturaEstado(d.id, d.e);
+  if (a === 'facturasCorreo') return A.facturasCorreo();
+  if (a === 'facturasCorreoLanzar') return A.facturasCorreoLanzar();
+  if (a === 'facturasCorreoParar') { const c = V.sheet && V.sheet.correo; if (c && c.busy) { c.parar = true; render(); } return; }
   if (a === 'compartirPlanilla') return A.compartirPlanilla();
   if (a === 'imprimirPlanilla') return A.imprimirPlanilla();
   if (a === 'exportarPlanillaCSV') return A.exportarPlanillaCSV();
@@ -16489,6 +16546,7 @@ document.addEventListener('input', (e) => {
   if (f === 'legBuscar') { if (V.sheet && V.sheet.tipo === 'legCliente') V.sheet.buscar = t.value; return; }
   if (f === 'buscarObraLeg') { if (V.sheet && V.sheet.tipo === 'legObra') { V.sheet.buscar = t.value; const caja = document.querySelector('.lista-obras'); if (caja) { const tmp = document.createElement('div'); tmp.innerHTML = sheet(); const nueva = tmp.querySelector('.lista-obras'); if (nueva) caja.innerHTML = nueva.innerHTML; } } return; }
   if (f === 'facturaCampo') { if (V.sheet && V.sheet.tipo === 'factura') V.sheet.campos[t.dataset.k] = t.value; return; }
+  if (f === 'facturasCorreoCampo') { const c = V.sheet && V.sheet.correo; if (c && !c.busy) c[t.dataset.k] = t.value; return; }
   if (f === 'buscarObraParte') {
     if (!V.sheet || V.sheet.tipo !== 'nuevoParteObra') return;
     V.sheet.buscar = t.value;

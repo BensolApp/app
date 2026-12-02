@@ -77,13 +77,13 @@ function aBase64(bytes) {
   return btoa(bin);
 }
 
-async function llamar(supabase, cuerpo) {
-  const { data, error } = await supabase.functions.invoke('factura-recibida', { body: cuerpo });
+async function llamar(supabase, cuerpo, funcion = 'factura-recibida') {
+  const { data, error } = await supabase.functions.invoke(funcion, { body: cuerpo });
   if (error) {
     let msg = error.message || 'error';
     const nombre = error.name || '';
     if (nombre === 'FunctionsFetchError' || nombre === 'FunctionsRelayError' || /failed to (send|fetch)/i.test(msg)) {
-      msg = 'la función factura-recibida no está subida todavía';
+      msg = `la función ${funcion} no está subida todavía`;
     } else {
       try {
         const ctx = error.context;
@@ -126,6 +126,12 @@ export async function listar(supabase, { marca = 'BENSOL', estado = null, limite
   const { data, error } = await q;
   if (error) throw new Error(error.message);
   return data || [];
+}
+
+/** Solo Administración: una tanda de la importación desde Gmail (Edge Function
+ *  `facturas-correo`). Devuelve { importadas, omitidas, errores, quedan, mensajes }. */
+export async function importarCorreo(supabase, { marca = 'BENSOL', desde, hasta, modelo = null, max = 25 }) {
+  return llamar(supabase, { marca, desde, hasta, max, ...(modelo ? { modelo } : {}) }, 'facturas-correo');
 }
 
 export const ESTADOS = { pendiente_revision: 'Pendiente de revisar', revisada: 'Revisada', pagada: 'Pagada' };
