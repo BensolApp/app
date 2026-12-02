@@ -48,8 +48,12 @@ export async function listarObras() {
   return unwrap(await supabase.from('obras').select('*').order('creado_en', { ascending: false }));
 }
 
+// Sin .select() en el insert: el jefe solo ve la obra cuando el disparador ya le
+// ha asignado (sql/etapa119), y el RETURNING se comprueba antes. Se relee aparte.
 export async function crearObra(obra) {
-  return unwrap(await supabase.from('obras').insert(obra).select().single());
+  const fila = Object.assign({ id: crypto.randomUUID() }, obra);
+  unwrap(await supabase.from('obras').insert(fila));
+  return unwrap(await supabase.from('obras').select().eq('id', fila.id).single());
 }
 
 export async function actualizarObra(id, cambios) {
