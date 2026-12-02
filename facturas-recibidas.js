@@ -128,6 +128,12 @@ export async function listar(supabase, { marca = 'BENSOL', estado = null, limite
   return data || [];
 }
 
+/** Paquete trimestral para la gestoría (Edge Function `paquete-gestoria`, solo admin y presupuestos).
+ *  trimestre 'AAAA-T#'. Devuelve { carpeta_url, excel_url, facturas, pdfs_nuevos, pendientes, avisos, ... }. */
+export async function paqueteGestoria(supabase, { marca = 'BENSOL', trimestre }) {
+  return llamar(supabase, { marca, trimestre }, 'paquete-gestoria');
+}
+
 /** Solo Administración: una tanda de la importación desde Gmail (Edge Function
  *  `facturas-correo`). Devuelve { importadas, omitidas, errores, quedan, mensajes }. */
 export async function importarCorreo(supabase, { marca = 'BENSOL', desde, hasta, modelo = null, max = 25 }) {

@@ -11407,6 +11407,53 @@ A.facturaEstado = async (id, estado) => {
   try { await facturasRec.marcarEstado(supabase, id, estado); toast(estado === 'pagada' ? 'Marcada como pagada.' : 'Hecho.'); A.facturasLista(V.sheet && V.sheet.estado); }
   catch (e) { avisar('No se pudo: ' + ((e && e.message) || 'error')); }
 };
+/* Paquete trimestral para la gestoría (Edge Function `paquete-gestoria`):
+ * Excel + PDF de las facturas revisadas/pagadas del trimestre en Drive. */
+const trimestreDe = (d) => `${d.getFullYear()}-T${Math.floor(d.getMonth() / 3) + 1}`;
+function trimestresRecientes() {
+  const hoy = new Date(); const lista = [];
+  for (let i = 0; i < 5; i++) lista.push(trimestreDe(new Date(hoy.getFullYear(), hoy.getMonth() - 3 * i, 1)));
+  return lista; // el actual (en curso) y los cuatro anteriores
+}
+A.paqueteGestoria = () => {
+  if (!veCostes()) return;
+  V.sheet = { tipo: 'paqueteGestoria', trim: trimestresRecientes()[1], res: null, busy: false, error: null };
+  render();
+};
+A.paqueteTrim = (t) => { const s = V.sheet; if (!s || s.tipo !== 'paqueteGestoria' || s.busy) return; s.trim = t; s.res = null; s.error = null; render(); };
+A.paqueteGenerar = async () => {
+  const s = V.sheet; if (!s || s.tipo !== 'paqueteGestoria' || s.busy) return;
+  s.busy = true; s.error = null; s.res = null; render();
+  try { s.res = await facturasRec.paqueteGestoria(supabase, { marca: FACTURA_MARCA, trimestre: s.trim }); }
+  catch (e) { s.error = (e && e.message) || 'error'; }
+  s.busy = false;
+  if (V.sheet === s) render();
+};
+function paqueteGestoriaHTML(s) {
+  const r = s.res;
+  const trims = trimestresRecientes().map((t, i) => `<span class="${s.trim === t ? 'on' : ''}" data-a="paqueteTrim" data-v="${esc(t)}">${esc(t.replace('-', ' '))}${i === 0 ? ' (en curso)' : ''}</span>`).join('');
+  const av = r ? (r.avisos || []).filter(Boolean) : [];
+  const pend = r ? (r.pendientes || []) : [];
+  return `<div class="sheet"><div>
+    <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Paquete para la gestoría</div>
+    <div class="sub" style="margin-top:6px">Excel y PDF de las facturas revisadas y pagadas del trimestre (por fecha de factura), en la carpeta de la gestoría en Drive. Si ya existe, se actualiza el Excel y se añaden los PDF que falten.</div>
+    <div class="ag-seg" style="margin-top:12px;flex-wrap:wrap">${trims}</div>
+    ${s.error ? `<div class="sub" style="margin-top:12px;color:var(--rojo)">${esc(s.error)}</div>` : ''}
+    ${r ? `<div class="card" style="margin-top:12px;padding:12px">
+      <div style="font:600 15px/1.35 var(--sans)">${esc(r.trimestre || s.trim)} · ${Number(r.facturas) || 0} factura${Number(r.facturas) === 1 ? '' : 's'} · TOTAL ${eur(r.total)}</div>
+      <div class="tiny" style="margin-top:4px">Base ${eur(r.base)} · IVA ${eur(r.iva)} · PDF nuevos: ${Number(r.pdfs_nuevos) || 0}, ya estaban: ${Number(r.pdfs_ya) || 0}</div>
+      ${r.carpeta_url ? `<a class="pill" href="${esc(r.carpeta_url)}" target="_blank" rel="noopener" style="display:inline-block;margin-top:10px;padding:9px 12px;text-decoration:none">Abrir carpeta en Drive</a>` : ''}
+      ${r.excel_url ? `<a class="pill" href="${esc(r.excel_url)}" target="_blank" rel="noopener" style="display:inline-block;margin:10px 0 0 6px;padding:9px 12px;text-decoration:none">Abrir Excel</a>` : ''}
+    </div>` : ''}
+    ${av.length ? `<div class="tiny" style="margin-top:12px;color:var(--ambar-o)">${av.map((a) => esc(a)).join('<br>')}</div>` : ''}
+    ${pend.length ? `<div class="lbl" style="margin-top:12px">Pendientes de revisar (no van en el paquete)</div>
+      <div class="tiny" style="margin-top:4px">${pend.map((p) => esc([p.fecha ? fechaCorta(p.fecha) : '', p.proveedor || 'Sin leer', p.numero, p.total != null ? eur(p.total) : ''].filter(Boolean).join(' · '))).join('<br>')}</div>` : ''}
+    <div class="row g8" style="margin-top:16px">
+      <button class="btn btn-gris" data-a="facturasLista" style="border-radius:99px;width:auto;flex:none;padding:15px 22px">‹ Facturas</button>
+      <button class="btn btn-verde" data-a="paqueteGenerar" ${s.busy ? 'disabled' : ''} style="font-size:14px">${s.busy ? 'Preparando… (puede tardar)' : r ? 'Volver a generar' : 'Generar paquete'}</button>
+    </div>
+  </div></div>`;
+}
 function facturaObraSelect(valor) {
   const obras = S.obras.filter((o) => !obraCerrada(o) || o.id === valor).sort(porNumeroDesc);
   return `<select class="inp" data-f="facturaCampo" data-k="obra_id" style="margin-top:6px">
@@ -11493,6 +11540,7 @@ function facturasListaHTML(s) {
   return `<div class="sheet"><div>
     <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Facturas recibidas</div>
     <div class="ag-seg" style="margin-top:12px">${pest}</div>
+    ${veCostes() ? '<button class="btn btn-gris" data-a="paqueteGestoria" style="margin-top:10px;border-radius:14px">Paquete para la gestoría</button>' : ''}
     <div class="lista-obras" style="margin-top:12px">
       ${filas === null ? '<div class="sub" style="padding:14px 4px">Cargando…</div>'
         : !filas.length ? `<div class="sub" style="padding:14px 4px">${s.error ? esc(s.error) : 'No hay ninguna.'}</div>`
@@ -15031,6 +15079,7 @@ function sheet() {
   const s = V.sheet;
   if (s.tipo === 'factura') return facturaSheetHTML(s);
   if (s.tipo === 'facturasLista') return facturasListaHTML(s);
+  if (s.tipo === 'paqueteGestoria') return paqueteGestoriaHTML(s);
   if (s.tipo === 'navMas') {
     return `<div class="sheet"><div>
       <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Más</div>
@@ -16749,6 +16798,9 @@ document.addEventListener('click', (e) => {
   if (a === 'facturasLista') return A.facturasLista(d.e);
   if (a === 'facturaAbrir') return A.facturaAbrir(d.id);
   if (a === 'facturaEstado') return A.facturaEstado(d.id, d.e);
+  if (a === 'paqueteGestoria') return A.paqueteGestoria();
+  if (a === 'paqueteTrim') return A.paqueteTrim(d.v);
+  if (a === 'paqueteGenerar') return A.paqueteGenerar();
   if (a === 'facturasCorreo') return A.facturasCorreo();
   if (a === 'facturasCorreoLanzar') return A.facturasCorreoLanzar();
   if (a === 'facturasCorreoParar') { const c = V.sheet && V.sheet.correo; if (c && c.busy) { c.parar = true; render(); } return; }
