@@ -267,11 +267,13 @@ Deno.serve(async (req) => {
   const claveSistema = Deno.env.get('AVISOS_CLAVE') || '';
   const esSistema = claveSistema.length >= 16 && mismoTexto(req.headers.get('x-clave') || '', claveSistema);
   let yo: { id: string | null; rol: string; activo?: boolean } | null = null;
+  // deno-lint-ignore no-explicit-any
+  let comoUsuario: any = null;   // cliente con la sesión de la persona (null en la llamada del sistema)
   if (esSistema) yo = { id: null, rol: 'sistema' };
   else {
     const autorizacion = req.headers.get('Authorization') || '';
     if (!autorizacion) return json({ error: 'Falta la sesión.' }, 401);
-    const comoUsuario = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+    comoUsuario = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
       global: { headers: { Authorization: autorizacion } },
     });
     const { data: { user } } = await comoUsuario.auth.getUser();
@@ -309,7 +311,8 @@ Deno.serve(async (req) => {
     const { error: errSube } = await admin.storage.from(BUCKET).upload(ruta, bytes, { contentType: 'application/pdf' });
     if (errSube) return json({ error: 'No se pudo guardar el PDF: ' + errSube.message }, 500);
 
-    const { data: obras } = await admin.from('obras')
+    // Solo las obras que esta persona ve (etapa119): quien no ve costes, con su sesión (RLS).
+    const { data: obras } = await (veCostes || esSistema ? admin : comoUsuario).from('obras')
       .select('id, numero, nombre, cliente, direccion, poblacion, estado')
       .neq('estado', 'cerrada')
       .order('numero', { ascending: false }).limit(300);
@@ -405,6 +408,11 @@ Deno.serve(async (req) => {
   };
   if (!cambios.proveedor || !cambios.fecha || cambios.total === null) {
     return json({ error: 'Faltan proveedor, fecha o total.' }, 400);
+  }
+  // La obra tiene que ser una que esta persona ve (etapa119).
+  if (cambios.obra_id && !veCostes) {
+    const { data: vis } = await comoUsuario.from('obras').select('id').eq('id', cambios.obra_id).maybeSingle();
+    if (!vis) return json({ error: 'No tienes acceso a esa obra.' }, 403);
   }
   // Repetida (por si se corrigieron CIF o número a mano): no se guarda ni se
   // copia a Drive hasta que la persona elige «Subir igualmente».
