@@ -126,7 +126,7 @@ export async function guardarOCrearVisita(fila) {
     // es de otra persona y Supabase no deja tocarla. Antes salía un "duplicate
     // key" que no se entendía.
     if (e && (e.code === '23505' || /duplicate key/i.test(e.message || ''))) {
-      throw new Error('Esta visita la empezó otra persona y todavía no tienes permiso para cambiarla. Hay que ejecutar sql/etapa37_visitas_equipo.sql en Supabase.');
+      throw new Error('Esta visita la empezó otra persona y todavía no tienes permiso para cambiarla. Pide a Administración que te dé acceso.');
     }
     throw e;
   }

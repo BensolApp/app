@@ -24,7 +24,7 @@ Las migraciones SQL y el código de las Edge Functions **no están en este repos
   - Escapar todo dato que se pinte con `esc()`.
   - No usar `alert`, `confirm` ni `prompt`: confirmaciones en pantalla.
   - Los `<input type="file">` deben estar añadidos al DOM (si no, fallan en iPhone).
-- `sw.js`: service worker. **Subir la versión de caché en cada cambio web** (`bensol-vN` → `N+1`; ahora `bensol-v28`). El código se sirve red-primero; imágenes y `vendor/` desde caché. Todo archivo listado en el precaché tiene que existir (un 404 rompe la instalación).
+- `sw.js`: service worker. **Subir la versión de caché en cada cambio web** (`bensol-vN` → `N+1`; ahora `bensol-v29`). El código se sirve red-primero; imágenes y `vendor/` desde caché. Todo archivo listado en el precaché tiene que existir (un 404 rompe la instalación).
 - `supabase-client.js` (cliente, supabase-js fijado a una versión exacta), `supabase-auth.js` (login por perfil y PIN), `supabase-db.js` (acceso a datos, exporta `Bensol.db`).
 - `visitas-schemas.js` (tipos de visita y esquemas de toma de datos, con `loQueFalta`, condiciones `si: {campo, incluye}`, `capitulosDeFicha`), `visitas-form.js`, `visitas-db.js`.
 - `presu-idiomas.js`: textos del presupuesto en es / en / ca / de.
@@ -65,6 +65,7 @@ Negro `#1A1A1A`; amarillo `#FABF10` solo en acentos y TOTAL; gris de etiquetas `
 - Precios solo para quien ve costes: etapa116 aplicada. Pendiente de decidir: el colaborador sigue viendo importes de sus presupuestos.
 - Arreglos de la revisión (rama `arreglos-fable-a`): aplicar `sql/etapa117_crear_parte.sql` (guardado del parte en una llamada) y `sql/etapa118_presupuesto_iva.sql` (IVA 21/10/0), y desplegar `presupuesto-cliente` con la propuesta de `supabase/functions/presupuesto-cliente/index.ts` (copiada a mano del código desplegado: comparar antes con `get_edge_function`). `enviar-parte` aún pone «cliente no presente» cuando no hay firma: usar `datos.conformidad`. Fichaje sin red de operarios: el servidor pone la hora de envío, no la del móvil (decidir).
 - `sql/etapa110_tope_horas_dia.sql`: escrita, sin aplicar.
+- Margen por obra (rama `margen-por-obra`): `sql/etapa120_margen_por_obra.sql` (vista `v_obra_margen` + función `margen_obra_partidas`) escrita y probada en transacción revertida, sin aplicar. Aplicar el SQL antes de publicar la web.
 - Visibilidad de obras por persona (rama `visibilidad-obras`): `sql/etapa119_visibilidad_obras.sql` escrita y probada en transacción revertida, sin aplicar. Antes de aplicarla, Administración asigna obras a cada jefe en Ajustes → Acceso a obras (sin asignación, el jefe no ve ninguna obra). Publicar la web antes que el SQL.
 - Drive: las carpetas por obra que crean `parte-drive`/`factura-recibida` quedan sueltas en la raíz de partes (p. ej. «Finca limonada»); decidir estructura.
 
