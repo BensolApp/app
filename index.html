@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>BENSOL · Control de obra</title>
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1a1a1a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icon-180.png?v=5">
 <link rel="icon" href="icon-192.png?v=5">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{
   --tinta:#1a1a1a; --acento:#fabf10; --papel:#f5f4ef; --blanco:#fff;
@@ -323,8 +323,8 @@ body.con-captcha #captcha{display:block}
 @supports not (background:color-mix(in srgb,red 9%,white)){.tb-col{background:rgba(20,23,15,.04)}}
 /* Título de columna grande y en el color de la fase (16-10-2026). */
 .tb-cab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;position:sticky;top:0;z-index:2;background:inherit;margin:-10px -10px 10px;padding:12px 10px 8px;border-radius:16px 16px 0 0}
-.tb-tit{font:600 17px/1.15 var(--cond);color:var(--col,var(--tinta));letter-spacing:.01em}
-.tb-n{display:inline-block;min-width:22px;padding:1px 7px;border-radius:99px;background:var(--col,var(--tinta));color:#fff;font:600 12px/18px var(--mono);text-align:center;vertical-align:2px}
+.tb-tit{font:600 17px/1.15 var(--cond);color:var(--col-t,var(--col,var(--tinta)));letter-spacing:.01em}
+.tb-n{display:inline-block;min-width:22px;padding:1px 7px;border-radius:99px;background:var(--col-t,var(--col,var(--tinta)));color:#fff;font:600 12px/18px var(--mono);text-align:center;vertical-align:2px}
 .tb-card{background:#fff;border-radius:12px;padding:10px 12px;margin-bottom:8px;box-shadow:var(--sh);cursor:pointer;border-left:3px solid var(--l2)}
 /* El último cliente abierto, resaltado al volver a la lista o al tablero: para saber dónde se quedó uno. */
 .card.ultimo,.tb-card.ultimo{background:#eaf3ec;box-shadow:var(--sh),inset 0 0 0 2px var(--verde)}
@@ -454,12 +454,12 @@ body.con-captcha #captcha{display:block}
 /* Tablero: fecha de ingreso en la tarjeta y botón de orden en la cabecera (20-10-2026). */
 .tb-card .ing{font:500 10.5px/1 var(--mono);letter-spacing:.04em;color:var(--t3);margin-bottom:5px}
 .tb-ord{flex:none;cursor:pointer;font:600 11px/1 var(--sans);padding:4px 8px;border-radius:99px;background:rgba(20,23,15,.07);color:var(--t2);white-space:nowrap}
-.tb-ord.on{background:var(--col,var(--tinta));color:#fff}
+.tb-ord.on{background:var(--col-t,var(--col,var(--tinta)));color:#fff}
 /* Agenda (20-10-2026): títulos de sección grandes y la etiqueta de cuándo es la cita. */
 .ag-sec{font:600 22px/1.1 var(--cond);letter-spacing:-.01em;min-width:0}
 .ag-sec-n{font:500 13px/1 var(--sans);color:var(--t2);flex:none}
 .ag-cuando{font:600 13px/1 var(--sans);padding:7px 12px;border-radius:99px;background:rgba(20,23,15,.07);color:var(--tinta);flex:none}
-.ag-cuando.hoy{background:var(--ambar);color:#fff}
+.ag-cuando.hoy{background:var(--ambar);color:var(--tinta)}
 /* La casita de la obra (V31.3, 3-11-2026): la furgoneta lleva el material del
    almacén a la casa según el avance de las fases; al 100 % se enciende y, con la
    obra finalizada, se queda de noche. Solo se mueve cuando cambia el avance. */
@@ -494,6 +494,11 @@ body.con-captcha #captcha{display:block}
 @media (prefers-reduced-motion: reduce){.eo,.eo-carga,.eo-ventana,.eo-halo,.eo-rayo,.eo-sol,.eo-luna,.eo-estrella,.eo-puesto{transition:none}.eo-rayo,.eo-estrella,.eo-rueda,.eo-humo{animation:none}}
 /* Botones de lo heredado (Teamleader, legalizaciones, lista de la compra…): sus funciones no están desplegadas. Se ven solo con el interruptor HEREDADO. */
 body:not(.heredado) :is([data-a="enviarVisita"],[data-a="tlTraerCliente"],[data-a="tlSincronizar"],[data-a="presuCliBuscarCRM"],[data-a="legBuscarCRM"],[data-a="presuATeamleader"],[data-a="presuGuardadoATL"],[data-a="crmBuscarYa"],[data-a="crmTraer"],[data-a="leadsBuscar"],[data-a="listaCompraVer"],[data-a="listaCompraObra"],[data-a="listaCompraRegenerar"],[data-a="listaCompraCorreosGuardar"],[data-a="legEnviar"],[data-a="presuCatAbrir"],[data-a="cliCRMReintentar"],[data-a="legNueva"]){display:none!important}
+/* Tarjeta de la lista de presupuestos: en móvil las insignias y la fecha saltan de línea en vez de salirse. */
+[data-a="presuAbrir"]>.row.g8{flex-wrap:wrap;row-gap:6px}
+[data-a="presuAbrir"]>.row.g8>.grow{display:none}
+[data-a="presuAbrir"]>.row.g8>.tiny{margin-left:auto;white-space:nowrap}
+[data-a="presuAbrir"]>.row.g8>.badge{max-width:100%;white-space:normal;line-height:1.25}
 /* ---- Mejoras visuales (dic-2026) ---------------------------------------- */
 /* Datos del panel de Administración */
 .card.dato{cursor:pointer;text-align:center}
@@ -511,10 +516,13 @@ span[data-a="instalar"]{display:inline-block;padding:14px 8px}
 .login-tuerca{width:44px;height:44px}
 /* Acento de marca: el amarillo lleva texto negro encima */
 .acento{background:var(--acento);color:#1a1a1a}
-/* Escritorio: el contenido no se estira más de 760 px */
+/* Foco visible con teclado; en las cabeceras oscuras, en amarillo */
+:focus-visible{outline:3px solid #1a1a1a;outline-offset:2px}
+:is(.hdr-dark,.semaforo,.marca-clara,.login-fondo) :focus-visible{outline-color:#fabf10;box-shadow:0 0 0 5px #1a1a1a}
+/* Escritorio: el contenido no pasa de 760 px con relleno del contenedor (todo alineado); los tableros, a todo el ancho */
 @media (min-width:900px){
-  .hdr>*,.hdr-dark>*,.semaforo>*,.hoja>*,.scroll>*{max-width:760px;margin-left:auto;margin-right:auto}
-  .hdr>.inp{display:block}
+  .hdr,.hdr-dark,.semaforo,.hoja,.scroll{padding-left:max(20px,calc(50% - 380px));padding-right:max(20px,calc(50% - 380px))}
+  .scroll:has(.tb-wrap),.scroll:has(.pl-wrap){padding-left:32px;padding-right:32px}
   .nav{justify-content:center}
   .nav div{max-width:130px}
   .sheet{justify-content:center}
@@ -640,6 +648,7 @@ async function restaurarSesion() {
   } catch (e) { /* sin token y sin red: se queda en login */ }
   render();
   refrescarDatos().then(() => { if (V.user && !/^p[123]$/.test(V.view) && V.view !== 'presupuestoVer') restaurarBorradorParte(); render(); comprobarFirmaPendiente(); });
+  if (V.user) cargarEmpresaLeg();   // nombre, CIF y correo de copia del servidor
 }
 
 /* ---------- comprobación antirrobots (Cloudflare Turnstile) -----------------
@@ -863,6 +872,18 @@ function mapFichajeDeDB(row) {
   };
 }
 
+// Primera carga de cada lista (fichajes, obras, partes): sin clave = cargando,
+// 'ok' = ya llegó una vez, 'error' = aún no ha llegado y falló. Así un fallo
+// del servidor no se pinta como «vacío» ni como «Estás fuera».
+const carga = {};
+const marcarCarga = (k, ok) => { if (ok) carga[k] = 'ok'; else if (carga[k] !== 'ok') carga[k] = 'error'; };
+function estadoCargaHTML(k) {
+  if (carga[k] === 'error') return `<div class="card" style="box-shadow:0 0 0 1.5px var(--rojo),var(--sh)"><div class="h2">No se pudo cargar</div>
+    <div class="sub" style="margin-top:6px">Puede ser la conexión o el servidor. Lo que hay no se ha borrado.</div>
+    <button class="btn" data-a="reintentarCarga" style="margin-top:12px;background:var(--tinta);color:#fff">Reintentar</button></div>`;
+  return '<div class="card"><div class="sub">Cargando…</div></div>';
+}
+
 // Recarga S.fichajes desde Supabase. No usa localStorage. Si falla (p. ej. sin
 // conexión) deja lo que hubiera y no rompe la vista.
 async function sincronizarFichajes() {
@@ -872,8 +893,10 @@ async function sincronizarFichajes() {
     if (!Object.keys(empIdPorNombre).length) await cargarMapaEmpleados();
     const filas = await Bensol.db.listarFichajes(new Date(desdeCargado() + 'T00:00:00').toISOString());
     S.fichajes = filas.map(mapFichajeDeDB).filter((f) => f.userId);
-  } catch (e) { registrarError('sincronizarFichajes', e); /* se mantiene lo que haya */ }
-  finally { sincronizando = false; }
+    marcarCarga('fichajes', true);
+    if (colaFichajes().length) enviarColaFichajes();
+  } catch (e) { registrarError('sincronizarFichajes', e); marcarCarga('fichajes', false); /* se mantiene lo que haya */ }
+  finally { sincronizando = false; aplicarColaFichajes(); }
 }
 
 /* ---------- obras + asignaciones: espejo en memoria de Supabase ---------- */
@@ -945,7 +968,8 @@ async function sincronizarObras() {
     const filas = await Bensol.db.listarObras();
     if (filas && filas.length) obraColumnas = filas[0];
     S.obras = (filas || []).map(mapObraDeDB).sort(porTitulo); // alfabético en todas partes
-  } catch (e) { registrarError('sincronizarObras', e); /* se mantiene lo que haya */ }
+    marcarCarga('obras', true);
+  } catch (e) { registrarError('sincronizarObras', e); marcarCarga('obras', false); /* se mantiene lo que haya */ }
   finally { sincObras = false; }
 }
 
@@ -1059,9 +1083,18 @@ function mapParteDeDB(row, horasFilas, matsFilas, adjFilas) {
     firma: row.firma || null,
     email: row.email_cliente || '',
     estado: row.estado || 'firmado',
+    // Cliente no presente (etapa 117). Sin esa columna: un parte «firmado» sin
+    // firma es el de cliente ausente; uno ya enviado no se puede distinguir.
+    ausente: !row.firma && (row.cliente_ausente === true || (row.estado || 'firmado') === 'firmado'),
     creado: row.creado_en,
   };
 }
+// Conformidad del cliente en un parte: 'firmado', 'ausente' (se pidió la firma y
+// no estaba) o 'sin' (no se pidió firma).
+const firmaParte = (p) => p.firma ? 'firmado' : (p.ausente || p.clienteAusente) ? 'ausente' : 'sin';
+// Rol del autor tal como sale en los documentos. Solo jefe y Administración validan.
+const rolDoc = (r) => !r ? '' : r === 'admin' ? 'Administración' : r === 'jefe' ? 'Encargado de obra' : rolNombre(r);
+const validaDoc = (r) => r === 'admin' || r === 'jefe';
 
 // Espejo de partes visibles (RLS acota: jefe/admin todos; operario, los suyos).
 async function sincronizarPartes() {
@@ -1087,7 +1120,8 @@ async function sincronizarPartes() {
     S.partes = (filas || [])
       .map((row) => mapParteDeDB(row, horasPorParte[row.id], matsPorParte[row.id], adjPorParte[row.id]))
       .sort((a, b) => String(b.creado || '').localeCompare(String(a.creado || '')));
-  } catch (e) { registrarError('sincronizarPartes', e); /* se mantiene lo que haya */ }
+    marcarCarga('partes', true);
+  } catch (e) { registrarError('sincronizarPartes', e); marcarCarga('partes', false); /* se mantiene lo que haya */ }
   finally { sincPartes = false; }
 }
 
@@ -1448,6 +1482,7 @@ A.pinTecla = (k) => {
       abrirEnlaceInicial();
       render();
       refrescarDatos().then(() => { render(); comprobarFirmaPendiente(); });
+      cargarEmpresaLeg();   // nombre, CIF y correo de copia del servidor
     }).catch((err) => {
       V.pinBusy = false; V.err = true; V.pin = '';
       if (err && err.message && !/PIN incorrecto/.test(err.message)) avisar(err.message);
@@ -1460,6 +1495,7 @@ A.pinTecla = (k) => {
 };
 A.salir = () => {
   V.user = null;
+  Object.keys(carga).forEach((k) => delete carga[k]);
   V.sheet = null; // si se sale desde el menú del avatar, ese sheet usa yo()
   // (depende de V.user); sin cerrarlo, el render de después revienta al
   // intentar leer los datos de un usuario que ya no existe.
@@ -1985,7 +2021,7 @@ async function correoDeAcceso(empleadoId, pin, tipo) {
 }
 
 A.empGuardar = async () => {
-  if (!esAdmin()) return;
+  if (!esAdmin() || V.empBusy) return;   // dos toques no crean dos empleados
   const d = V.empDraft; if (!d) return;
   if (!d.nombre.trim()) { avisar('Pon el nombre.'); return; }
   if (!navigator.onLine) { avisar('Sin conexión — no se ha guardado.'); return; }
@@ -2062,8 +2098,9 @@ A.adminFichar = (userId) => {
 };
 A.adminConfirmarFichaje = async () => {
   const { userId, salida } = V.sheet;
+  const hora = new Date().toISOString();
   V.sheet = null; render();
-  if (!navigator.onLine) { avisar('Sin conexión.'); return; }
+  if (!navigator.onLine) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora);
   const empId = empIdDeUser(userId);
   if (!empId) { avisar('Empleado no vinculado.'); return; }
   try {
@@ -2082,6 +2119,7 @@ A.adminConfirmarFichaje = async () => {
     }
     render();
   } catch (e) {
+    if (esErrorDeRed(e)) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora);
     avisar('No se pudo registrar el fichaje: ' + (e && e.message ? e.message : 'error'));
     await refrescarDatos(); render();
   }
@@ -2623,12 +2661,73 @@ async function empIdParaFichar(nombre) {
   return empIdPorNombre[nombre];
 }
 
+/* --- Cola de fichajes sin conexión ---
+   Si no hay red, el fichaje se guarda en el móvil con su hora y se enseña en
+   Hoy como «pendiente de enviar». Se manda en orden al volver la red, al
+   arrancar con sesión y al volver la app al frente. Si el servidor lo rechaza,
+   se descarta y se avisa. --- */
+const KEY_COLA_FICH = 'bensol.colaFichajes';
+function colaFichajes() { try { return JSON.parse(localStorage.getItem(KEY_COLA_FICH) || '[]'); } catch (e) { return []; } }
+function guardarColaFichajes(c) { try { localStorage.setItem(KEY_COLA_FICH, JSON.stringify(c)); } catch (e) {} }
+const pendienteDeEnviar = (userId) => colaFichajes().some((c) => c.userId === userId);
+const esErrorDeRed = (e) => !navigator.onLine || /failed to fetch|load failed|networkerror|network request failed|fetcherror/i.test((e && e.message) || '');
+// Refleja en S.fichajes lo que está en la cola (sin duplicar si ya está puesto).
+function aplicarColaFichajes() {
+  for (const c of colaFichajes()) {
+    if (S.fichajes.some((f) => f.cola === c.id || f.colaSalida === c.id)) continue;
+    if (c.tipo === 'entrada') {
+      if (!S.fichajes.some((f) => f.userId === c.userId && !f.salida)) S.fichajes.push({ id: c.id, cola: c.id, userId: c.userId, obraId: null, entrada: c.hora, salida: null });
+    } else {
+      const f = S.fichajes.find((x) => x.userId === c.userId && !x.salida);
+      if (f) { f.salida = c.hora; f.colaSalida = c.id; }
+    }
+  }
+}
+function encolarFichaje(tipo, userId, hora) {
+  const c = colaFichajes();
+  c.push({ id: 'cola-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7), tipo, userId, nombre: (userById(userId) || {}).nombre || '', hora, estado: 'pendiente de enviar' });
+  guardarColaFichajes(c);
+  aplicarColaFichajes();
+  toast('Sin conexión: fichaje guardado en el móvil (' + hhmm(hora) + '), pendiente de enviar');
+  render();
+}
+let enviandoCola = false;
+async function enviarColaFichajes() {
+  if (enviandoCola || !V.user || !navigator.onLine || !colaFichajes().length) return;
+  enviandoCola = true;
+  let hecho = 0;
+  try {
+    for (let c = colaFichajes()[0]; c; c = colaFichajes()[0]) {
+      try {
+        const empId = await empIdParaFichar(c.nombre);
+        if (!empId) throw new Error('Empleado no vinculado.');
+        if (c.tipo === 'entrada') {
+          await Bensol.db.ficharEntrada(empId, null, { entrada: c.hora });
+        } else {
+          const abierto = await Bensol.db.fichajeAbierto(empId);
+          if (!abierto) throw new Error('no hay ningún fichaje abierto.');
+          await Bensol.db.ficharSalida(abierto.id, { hora: c.hora });
+        }
+      } catch (e) {
+        if (esErrorDeRed(e)) break;
+        avisar('Fichaje de ' + (c.nombre || '') + ' (' + c.tipo + ' ' + hhmm(c.hora) + ') descartado: ' + ((e && e.message) || 'error'));
+      }
+      guardarColaFichajes(colaFichajes().filter((x) => x.id !== c.id));
+      hecho++;
+    }
+  } finally { enviandoCola = false; }
+  if (hecho) { await sincronizarFichajes(); render(); }
+}
+window.addEventListener('online', () => enviarColaFichajes());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') enviarColaFichajes(); });
+
 // Entrada o salida. NUNCA pide obra.
 A.confirmarFichaje = async () => {
   const { userId, salida } = V.sheet;
   const nombre = userById(userId).nombre;
+  const hora = new Date().toISOString();
   V.sheet = null; render();
-  if (!navigator.onLine) { avisar('Sin conexión — el fichaje no se ha guardado'); return; }
+  if (!navigator.onLine) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora);
   const empId = await empIdParaFichar(nombre);
   if (!empId) { avisar('Ese empleado no está vinculado en Supabase.'); return; }
   try {
@@ -2647,6 +2746,7 @@ A.confirmarFichaje = async () => {
     }
     render();
   } catch (e) {
+    if (esErrorDeRed(e)) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora);
     avisar('No se pudo fichar: ' + (e && e.message ? e.message : 'error'));
     await refrescarDatos(); render();
   }
@@ -2702,6 +2802,7 @@ async function ajustarFasesAlCambiarCategorias(obraId, categorias) {
 }
 A.guardarObra = async () => {
   const d = V.draft;
+  if (!d || d.busy) return;   // dos toques no crean dos obras
   if (!(d.nombre || '').trim() && !(d.cliente || '').trim()) { avisar('Pon al menos el cliente o el nombre de la obra.'); return; }
   if (columnaObra('categorias') && !(d.categorias || []).length) { avisar('Marca qué lleva la obra (si es una reforma, «Otro» y escribe qué es).'); return; }
   if (!navigator.onLine) { avisar('Sin conexión — la obra no se ha guardado'); return; }
@@ -2718,6 +2819,7 @@ A.guardarObra = async () => {
   if (columnaObra('categorias')) { campos.categorias = d.categorias || []; campos.poblacion = (d.poblacion || '').trim() || null; }
   if (columnaObra('categoria_otra')) campos.categoria_otra = (d.categorias || []).includes('OT') ? ((d.categoriaOtra || '').trim() || null) : null;
   if ((d.categorias || []).includes('OT') && !(d.categoriaOtra || '').trim()) { avisar('Has marcado «Otro»: escribe qué es.'); return; }
+  d.busy = true; render();
   try {
     let fila;
     if (d.id) {
@@ -2730,6 +2832,7 @@ A.guardarObra = async () => {
     const nueva = fila && fila.numero != null && !d.id ? codigoObra({ numero: fila.numero }) : '';
     V.draft = null; V.view = 'obras'; toast(nueva ? 'Obra guardada: ' + nueva : 'Obra guardada'); render();
   } catch (e) {
+    d.busy = false; render();
     avisar('No se pudo guardar la obra: ' + (e && e.message ? e.message : 'error'));
   }
 };
@@ -4228,6 +4331,9 @@ A.guardarEnviar = async (enviar) => {
   if (V.parteBusy) return;
   const eh = errorHorasParte(d) || errorRepartoParte(d); if (eh) { avisar(eh); return; }
   if (!navigator.onLine) { avisar('Sin conexión — el parte no se ha guardado'); return; }
+  // Id del parte generado en el móvil (etapa 117): se guarda con el borrador,
+  // así reintentar tras un corte de red no crea un segundo parte.
+  if (!d.idCliente) d.idCliente = crypto.randomUUID();
   V.parteBusy = true; render();
   const empId = empIdDeUser(V.user.id);
   const ahora = new Date().toISOString();
@@ -4256,37 +4362,54 @@ A.guardarEnviar = async (enviar) => {
   const matsFilas = d.mats.filter((m) => m.nombre.trim()).map((m) => ({
     nombre: m.nombre.trim(), cantidad: m.cant || null, importe: null, compra: !!m.compra,
   }));
+  const avance = avanceFilasDe(d);
+  const extra = {};
+  if (String(d.zona || '').trim()) extra.zona_ejecucion = String(d.zona).trim().slice(0, 80);
+  if (String(d.obsTrabajo || '').trim()) extra.observaciones_trabajo = String(d.obsTrabajo).trim();
+  const reparto = repartoFilasDe(d);
+  // A partir de aquí el parte ya está en el servidor: un fallo al repintar o
+  // sincronizar no debe decir «No se pudo guardar» (lo repetirían).
+  let nuevo = null, okPintado = false;
   try {
+    // Todo en una llamada y una transacción (etapa 117). Si la función aún no
+    // está en el servidor, devuelve null y se sigue por el camino de siempre.
+    const r = await Bensol.db.crearParteCompleto(Object.assign({}, campos, extra, {
+      id: d.idCliente, planificacion_id: d.planificacionId || null,
+      cliente_ausente: !!(d.pedirFirma && d.clienteAusente),
+      horas: horasFilas, materiales: matsFilas, fases: avance, reparto,
+    }));
+    if (r && r.parte) {
+      nuevo = r.parte;
+      if (avance.length) { try { await sincronizarFases(); } catch (_) {} }
+      if (reparto.length) delete V.ppto[d.obraId];
+    } else {
     // De qué asignación del tablero nace el parte (etapa 61). Si esa columna
     // aún no existe, se guarda sin ella en vez de perder el parte.
-    let nuevo;
+    let creado;
     if (d.planificacionId) {
-      try { nuevo = await Bensol.db.crearParte(Object.assign({ planificacion_id: d.planificacionId }, campos)); }
-      catch (e1) { if (/planificacion_id/i.test(msgError(e1))) nuevo = await Bensol.db.crearParte(campos); else throw e1; }
-    } else nuevo = await Bensol.db.crearParte(campos);
-    if (horasFilas.length) await Bensol.db.guardarHorasParte(nuevo.id, horasFilas);
-    if (matsFilas.length) await Bensol.db.guardarMaterialesParte(nuevo.id, matsFilas);
+      try { creado = await Bensol.db.crearParte(Object.assign({ planificacion_id: d.planificacionId }, campos)); }
+      catch (e1) { if (/planificacion_id/i.test(msgError(e1))) creado = await Bensol.db.crearParte(campos); else throw e1; }
+    } else creado = await Bensol.db.crearParte(campos);
+    if (horasFilas.length) await Bensol.db.guardarHorasParte(creado.id, horasFilas);
+    if (matsFilas.length) await Bensol.db.guardarMaterialesParte(creado.id, matsFilas);
+    nuevo = creado;
     // El avance de las fases que se apuntó en este parte (etapa 63). Si falla
     // no se tira el parte: se avisa.
-    const avance = avanceFilasDe(d);
     if (avance.length) {
       try { await Bensol.db.guardarAvanceParte(nuevo.id, avance); await sincronizarFases(); }
       catch (eA) { avisar('El parte se guardó, pero el avance de las fases no: ' + msgError(eA)); }
     }
     // Zona, observaciones y reparto por partidas (etapa 111): aparte, para que
     // si fallan no se pierda el parte.
-    const extra = {};
-    if (String(d.zona || '').trim()) extra.zona_ejecucion = String(d.zona).trim().slice(0, 80);
-    if (String(d.obsTrabajo || '').trim()) extra.observaciones_trabajo = String(d.obsTrabajo).trim();
     if (Object.keys(extra).length) {
       try { await Bensol.db.actualizarParte(nuevo.id, extra); }
       catch (eZ) { avisar('El parte se guardó, pero la zona y las observaciones no: ' + msgError(eZ)); }
     }
-    const reparto = repartoFilasDe(d);
     if (reparto.length) {
       try { await Bensol.db.guardarRepartoParte(nuevo.id, reparto); }
       catch (eR) { avisar('El parte se guardó, pero la partida del presupuesto no: ' + msgError(eR)); }
       delete V.ppto[d.obraId];
+    }
     }
     // Las fotos van a Supabase Storage. Si alguna falla no se tira el parte
     // entero a la basura: se guarda igual y se dice cuántas no subieron, que
@@ -4297,7 +4420,7 @@ A.guardarEnviar = async (enviar) => {
       try { await Bensol.db.subirAdjunto(nuevo.id, adj); }
       catch (err) { fallos.push(adj.nombre || 'archivo'); motivo = motivo || (err && err.message) || ''; }
     }
-    await sincronizarPartes();
+    try { await sincronizarPartes(); } catch (_) {}
     if (fallos.length) {
       // Decir POR QUÉ. Y no prometer "vuelve a adjuntarla desde el parte": en un
       // parte ya guardado todavía no se pueden añadir fotos.
@@ -4306,7 +4429,10 @@ A.guardarEnviar = async (enviar) => {
         ? 'El parte se guardó, pero las fotos no tienen dónde guardarse: falta una actualización del servidor (avisa a Administración).'
         : 'El parte se guardó, pero no subió ' + fallos.length + (fallos.length === 1 ? ' foto' : ' fotos') + (motivo ? ': ' + motivo : '.'));
     }
-    const p = S.partes.find((x) => x.id === nuevo.id);
+    // Si la sincronización no lo ha traído (otra en curso, red), se pinta con
+    // lo que devolvió el guardado.
+    let p = S.partes.find((x) => x.id === nuevo.id);
+    if (!p) { try { p = mapParteDeDB(nuevo, horasFilas, matsFilas, []); S.partes.unshift(p); } catch (_) { p = null; } }
     V.verParte = nuevo.id; V.draft = null; V.okEnvio = null; V.okDrive = null; limpiarBorradorParte();
     // Si la obra no tenía correo del cliente y el parte sí, se le guarda: así el
     // próximo parte de esa obra ya sale con el correo puesto.
@@ -4315,7 +4441,7 @@ A.guardarEnviar = async (enviar) => {
       try { await Bensol.db.actualizarObra(obra.id, { email_cliente: campos.email_cliente }); obra.email = campos.email_cliente; } catch (_) {}
     }
     V.parteBusy = false;
-    V.view = 'ok'; render();
+    V.view = 'ok'; render(); okPintado = true;
     if (p) subirParteDrive(p);
     if (!enviar || !p) return;
 
@@ -4340,6 +4466,15 @@ A.guardarEnviar = async (enviar) => {
     render();
   } catch (e) {
     V.parteBusy = false;
+    if (nuevo) {
+      // Guardado bien; lo que falló fue después (repintar, sincronizar, enviar).
+      registrarError('guardarEnviar tras guardar', e);
+      V.draft = null; limpiarBorradorParte();
+      if (!okPintado) V.view = 'partes';
+      try { render(); } catch (_) {}
+      avisar('El parte se guardó. Revísalo en la lista de partes' + (enviar ? ' y envíalo desde allí.' : '.'));
+      return;
+    }
     avisar('No se pudo guardar el parte: ' + (e && e.message ? e.message : 'error'));
     render();
   }
@@ -4371,7 +4506,7 @@ function enviarEmail(p) {
   // app de correo del móvil y NO puede llevar archivos. Decir "se adjunta el
   // PDF" hacía que el cliente recibiera un correo prometiendo algo que no iba.
   // Cuando la app genere el PDF y lo envíe desde el servidor, irá de verdad.
-  lineas.push('', p.firma ? 'Firmado por ' + (p.firmante || 'el cliente') + ' el ' + fechaLarga(p.fecha) + '.' : p.estado === 'firmado' ? 'Cliente no presente: parte emitido sin firma del cliente.' : 'Parte emitido sin firma del cliente.', '', 'Si necesita el PDF, respóndanos a este correo y se lo hacemos llegar.');
+  lineas.push('', p.firma ? 'Firmado por ' + (p.firmante || 'el cliente') + ' el ' + fechaLarga(p.fecha) + '.' : firmaParte(p) === 'ausente' ? 'Cliente no presente: parte emitido sin firma del cliente.' : 'Parte emitido sin firma del cliente.', '', 'Si necesita el PDF, respóndanos a este correo y se lo hacemos llegar.');
   const dest = [p.email, S.emailCopia].filter(Boolean).join(',');
   const url = 'mailto:' + encodeURIComponent(dest) + '?subject=' + encodeURIComponent('Parte de trabajo ' + p.ref + ' — ' + nombreObra(o)) + '&body=' + encodeURIComponent(lineas.join('\n'));
   location.href = url;
@@ -4563,7 +4698,9 @@ async function enviarParteAhora(p, para, copia) {
       'Hola,', '',
       'Adjuntamos el parte de trabajo ' + p.ref + (o.titulo ? ' de la obra ' + nombreObra(o) : '') + ', del ' + fechaLarga(p.fecha) + (p.firma
         ? ', firmado' + (p.firmante ? ' por ' + p.firmante : '') + '.'
-        : '. El cliente no estaba presente al finalizar los trabajos, por lo que el parte se emite sin su firma.'),
+        : firmaParte(p) === 'ausente'
+          ? '. El cliente no estaba presente al finalizar los trabajos, por lo que el parte se emite sin su firma.'
+          : '. El parte se emite sin firma del cliente.'),
       '', 'Un saludo,', S.empresa,
     ].join('\n'),
     pdfBlob,
@@ -4578,6 +4715,7 @@ async function enviarParteAhora(p, para, copia) {
       direccion: o.dir || '',
       tecnico: userById(p.autorId).nombre,
       firmado: !!p.firma,
+      conformidad: firmaParte(p),
       firmante: p.firmante || '',
       nivel: p.nivel || '',
       incidencia: p.inc || '',
@@ -4733,7 +4871,11 @@ const externosDelParte = (d) => [...new Set([...(d.extras || []), ...d.incluidos
 const totalMats = (p) => p.mats.reduce((t, m) => t + (parseFloat(String(m.importe).replace(',', '.')) || 0), 0);
 
 /* ajustes admin */
-A.toggleOpt = (k) => { S.opts[k] = !S.opts[k]; save(); render(); };
+A.toggleOpt = (k) => {
+  S.opts[k] = !S.opts[k]; save(); render();
+  // Va a la tabla empresa para que valga en los móviles de los operarios.
+  if (k === 'importesOperario' && esAdmin()) visitasDB.guardarEmpresa({ importes_operario: S.opts[k] }).then((e) => { S.leg = e; save(); }).catch((e) => avisar('No se pudo guardar en el servidor: ' + msgError(e)));
+};
 A.cambiarRol = (id) => { const u = S.users.find((x) => x.id === id); u.rol = u.rol === 'jefe' ? 'operario' : 'jefe'; save(); render(); };
 // El PIN real es la contraseña de Supabase Auth. Con la clave pública solo se
 // puede cambiar el PIN PROPIO; el de otra persona exige la clave service_role,
@@ -5707,19 +5849,22 @@ function vHoy() {
   const dentro = !!f;
   const mins = minutosDia(u.id, hoyISO());
   const dentroN = equipo().filter((x) => fichajeAbierto(x.id)).length;
+  // Hasta que lleguen los fichajes no se sabe si está dentro: ni «Estás fuera» ni botón de fichar.
+  const sabido = carga.fichajes === 'ok';
   return `<div class="semaforo" style="background:${dentro ? 'var(--verde)' : 'var(--tinta)'}">
     ${marcaBensol(true)}
     <div class="row" style="justify-content:space-between">
-      <div class="row g8"><span class="dot" style="background:${dentro ? '#fff' : 'var(--ambar)'}"></span><div class="lbl" style="color:${dentro ? 'rgba(255,255,255,.72)' : 'var(--ambar)'}">${dentro ? 'Estás dentro' : 'Estás fuera'}</div></div>
+      <div class="row g8"><span class="dot" style="background:${dentro ? '#fff' : sabido ? 'var(--ambar)' : 'rgba(255,255,255,.4)'}"></span><div class="lbl" style="color:${dentro ? 'rgba(255,255,255,.72)' : sabido ? 'var(--ambar)' : 'rgba(255,255,255,.72)'}">${dentro ? 'Estás dentro' : sabido ? 'Estás fuera' : carga.fichajes === 'error' ? 'No se pudo comprobar' : 'Comprobando…'}</div></div>
       <div class="row g8">
         ${u.rol === 'admin' ? '<span class="badge" style="background:rgba(20,23,15,.85);color:var(--ambar)">Admin</span>' : ''}
         ${avatarHTML(u.id, 'width:32px;height:32px;font-size:13px;background:rgba(255,255,255,.16);color:#fff;cursor:pointer', 'data-a="menuUsuario"')}
       </div>
     </div>
     <div style="font:600 60px/1 var(--cond);margin-top:10px;color:#fff">${dentro ? durMin(minEntre(f.entrada, new Date().toISOString())) : hhmm(new Date().toISOString())}</div>
-    <div style="font:400 14px/1.35 var(--sans);margin-top:7px;color:rgba(255,255,255,.55)">${dentro ? 'Entrada a las ' + hhmm(f.entrada) : 'Sin fichar'}</div>
-    <button class="btn" data-a="pedirFichaje" data-id="${u.id}" style="margin-top:20px;background:${dentro ? '#fff' : 'var(--verde)'};color:${dentro ? 'var(--rojo)' : '#fff'};box-shadow:0 6px 16px rgba(20,23,15,.2)">${dentro ? 'Fichar salida' : 'Fichar entrada'}</button>
-    ${S.opts.gps ? `<div class="row" style="justify-content:center;gap:7px;margin-top:12px"><span class="dot" style="width:6px;height:6px;background:rgba(255,255,255,.6)"></span><span class="tiny" style="color:rgba(255,255,255,.5)">Ubicación registrada al fichar</span></div>` : ''}
+    <div style="font:400 14px/1.35 var(--sans);margin-top:7px;color:rgba(255,255,255,.55)">${dentro ? 'Entrada a las ' + hhmm(f.entrada) : sabido ? 'Sin fichar' : carga.fichajes === 'error' ? 'Sin conexión con el servidor' : 'Comprobando tu fichaje…'}</div>
+    ${pendienteDeEnviar(u.id) ? '<div class="badge" style="margin-top:10px;background:var(--ambar);color:#1A1A1A">Pendiente de enviar</div>' : ''}
+    ${!dentro && carga.fichajes === 'error' ? '<button class="btn" data-a="reintentarCarga" style="margin-top:20px;background:#fff;color:var(--tinta)">Reintentar</button>' : ''}
+    <button class="btn" data-a="pedirFichaje" data-id="${u.id}" ${dentro || sabido || carga.fichajes === 'error' ? '' : 'disabled'} style="margin-top:${!dentro && carga.fichajes === 'error' ? '10px' : '20px'};background:${dentro ? '#fff' : sabido || carga.fichajes === 'error' ? 'var(--verde)' : 'rgba(255,255,255,.16)'};color:${dentro ? 'var(--rojo)' : sabido || carga.fichajes === 'error' ? '#fff' : 'rgba(255,255,255,.6)'};box-shadow:0 6px 16px rgba(20,23,15,.2)">${dentro ? 'Fichar salida' : 'Fichar entrada'}</button>
   </div>
   <div class="hoja"><div class="hoja-contenido">
     ${V.firmaPendiente ? `<div class="card" data-a="firmarMesPendiente" style="margin-bottom:12px;cursor:pointer;box-shadow:0 0 0 1.5px var(--ambar),var(--sh)">
@@ -5730,7 +5875,7 @@ function vHoy() {
     </div>` : ''}
     ${planHoyHTML()}
     ${sinPlanHoyHTML()}
-    ${S.obras.length ? '' : `<div class="card"><div class="h2">Todavía no hay obras</div><div class="sub" style="margin-top:6px">Se pueden crear más adelante: para fichar no hacen falta.</div>
+    ${S.obras.length || carga.obras !== 'ok' ? '' : `<div class="card"><div class="h2">Todavía no hay obras</div><div class="sub" style="margin-top:6px">Se pueden crear más adelante: para fichar no hacen falta.</div>
       ${puedeCrear() ? '<button class="btn btn-verde" data-a="nuevaObra" style="margin-top:14px">Crear obra</button>' : ''}</div>`}
 
     <div class="row g10" style="margin-top:12px">
@@ -5741,9 +5886,9 @@ function vHoy() {
 
     ${puedeCrear() ? `<div class="row" style="justify-content:space-between;margin:22px 0 10px">
       <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2)">Equipo hoy</div>
-      <div class="tiny">${dentroN} de ${equipo().length} fichados</div>
+      <div class="tiny">${sabido ? dentroN + ' de ' + equipo().length + ' fichados' : '…'}</div>
     </div>
-    <div class="col g8">${equipo().map((x) => {
+    <div class="col g8">${!sabido ? estadoCargaHTML('fichajes') : equipo().map((x) => {
       const fx = fichajeAbierto(x.id);
       return `<div class="card row" style="padding:12px 14px">
         <span class="dot" style="background:${fx ? 'var(--verde)' : 'rgba(20,23,15,.22)'}"></span>
@@ -5771,17 +5916,17 @@ function vHoyAdmin(u) {
       <div class="lbl" style="color:var(--ambar)">Administración</div>
       ${avatarHTML(u.id, 'width:32px;height:32px;font-size:13px;background:rgba(255,255,255,.16);color:#fff;cursor:pointer', 'data-a="menuUsuario"')}
     </div>
-    <div style="font:600 44px/1.05 var(--cond);margin-top:14px;color:#fff">${dentroN} <span style="font:400 16px var(--sans);color:rgba(255,255,255,.5)">de ${equipo().length} fichados ahora</span></div>
+    <div style="font:600 44px/1.05 var(--cond);margin-top:14px;color:#fff">${carga.fichajes === 'ok' ? dentroN : '—'} <span style="font:400 16px var(--sans);color:rgba(255,255,255,.5)">${carga.fichajes === 'ok' ? 'de ' + equipo().length + ' fichados ahora' : carga.fichajes === 'error' ? 'no se pudo comprobar' : 'comprobando…'}</span></div>
     <div style="font:400 13px/1.4 var(--sans);margin-top:8px;color:rgba(255,255,255,.55)">Gestión. No necesitas fichar. Puedes consultar y corregir los fichajes del equipo.</div>
   </div>
   <div class="hoja"><div class="hoja-contenido">
     <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin-bottom:10px">Equipo ahora</div>
-    <div class="col g8">${equipo().map((x) => {
+    <div class="col g8">${carga.fichajes !== 'ok' ? estadoCargaHTML('fichajes') : equipo().map((x) => {
       const fx = fichajeAbierto(x.id);
       return `<div class="card row" data-a="abrirEmpleado" data-id="${x.id}" style="padding:12px 14px;cursor:pointer">
         <span class="dot" style="background:${fx ? 'var(--verde)' : 'rgba(20,23,15,.22)'}"></span>
         <div class="grow"><div style="font:500 15px/1.1 var(--sans)">${esc(x.nombre)}</div>
-        <div class="tiny" style="margin-top:4px">${fx ? 'Dentro · entrada ' + hhmm(fx.entrada) : (minutosDia(x.id, hoyISO()) ? 'Hoy ' + durMin(minutosDia(x.id, hoyISO())) + ' · fuera' : 'Sin fichar hoy')}</div></div>
+        <div class="tiny" style="margin-top:4px">${fx ? 'Dentro · entrada ' + hhmm(fx.entrada) : (minutosDia(x.id, hoyISO()) ? 'Hoy ' + durMin(minutosDia(x.id, hoyISO())) + ' · fuera' : 'Sin fichar hoy')}${pendienteDeEnviar(x.id) ? ' · <b style="color:var(--rojo)">pendiente de enviar</b>' : ''}</div></div>
         <button class="pill ${fx ? 'pill-rojo' : 'pill-verde'}" data-a="adminFichar" data-id="${x.id}">${fx ? 'Fichar salida' : 'Fichar entrada'}</button>
       </div>`; }).join('')}</div>
     ${(() => {
@@ -5863,7 +6008,7 @@ function obrasListaHTML() {
   if (q) lista = lista.filter(casa);
   if (!lista.length && q) return `<div class="card"><div class="sub">Ninguna obra ${cerradas ? 'cerrada' : 'en curso'} con «${esc(q)}».${cerradas ? '' : (S.obras.some((o) => obraCerrada(o) && casa(o)) ? ' Mira en «Cerradas».' : '')}</div></div>`;
   return `
-    ${!lista.length && cerradas ? '<div class="card"><div class="h2">Ninguna obra cerrada</div><div class="sub" style="margin-top:6px">Cuando una obra se da por terminada, desde su ficha se marca como cerrada y pasa aquí.</div></div>' : ''}
+    ${!lista.length && cerradas && carga.obras === 'ok' ? '<div class="card"><div class="h2">Ninguna obra cerrada</div><div class="sub" style="margin-top:6px">Cuando una obra se da por terminada, desde su ficha se marca como cerrada y pasa aquí.</div></div>' : ''}
     ${lista.length ? lista.map((o) => `<div class="card" data-a="verObra" data-id="${o.id}" style="margin-bottom:11px;cursor:pointer">
       ${cabeceraObraHTML(o)}
       <div class="row" style="align-items:flex-end;gap:18px;margin-top:13px;padding-top:12px;border-top:1px solid var(--l1)">
@@ -5873,7 +6018,7 @@ function obrasListaHTML() {
         <div class="tiny ell" style="max-width:140px">${empleadosDeObra(o.id).map((x) => esc(x.nombre)).join(' · ')}</div>
       </div>
       ${(() => { const a = avanceObra(o.id); if (!a) return ''; return `<div style="margin-top:12px">${escenaObraHTML(o)}<div class="row" style="justify-content:space-between;align-items:baseline;margin-top:6px"><span class="lbl">Avance ${a.pct} %</span><span class="tiny">${a.hechas} de ${a.total} subfases</span></div></div>`; })()}
-    </div>`).join('') : (cerradas ? '' : `<div class="card"><div class="h2">Sin obras todavía</div><div class="sub" style="margin-top:6px">${puedeCrear() ? 'Dale a “+ Nueva” para crear la primera.' : 'Todavía no hay obras dadas de alta.'}</div></div>`)}
+    </div>`).join('') : carga.obras !== 'ok' ? estadoCargaHTML('obras') : (cerradas ? '' : `<div class="card"><div class="h2">Sin obras todavía</div><div class="sub" style="margin-top:6px">${puedeCrear() ? 'Dale a “+ Nueva” para crear la primera.' : 'Todavía no hay obras dadas de alta.'}</div></div>`)}
   `;
 }
 const OBRA_RANGOS = [['hoy', 'Hoy'], ['semana', 'Semana'], ['mes', 'Mes'], ['total', 'Total']];
@@ -6170,7 +6315,7 @@ function vAlta() {
   return `<div class="hdr row g12">
     <div data-a="ir" data-v="obras" class="volver">Cancelar</div>
     <div class="grow" style="text-align:center;font:600 16px var(--sans)">${d.id ? 'Editar obra' : 'Nueva obra'}</div>
-    <div data-a="guardarObra" style="font:600 13px var(--sans);color:var(--verde-o);cursor:pointer">Guardar</div>
+    <button data-a="guardarObra" style="font:600 13px var(--sans);color:var(--verde-o);cursor:pointer;padding:0" ${d.busy ? 'disabled' : ''}>${d.busy ? 'Guardando…' : 'Guardar'}</button>
   </div>
   <div class="scroll pad" style="padding-bottom:40px">
     ${conCodigo ? `<div class="card" style="padding:12px 15px;margin-bottom:16px;background:rgba(20,23,15,.03)">
@@ -6256,10 +6401,10 @@ function vPartes() {
       <div class="h1">Partes</div>
       ${puedeCrear() ? '<button class="pill" data-a="nuevoParteElegir" style="background:var(--tinta);color:#fff">+ Nuevo parte</button>' : ''}
     </div>
-    <div class="sub" style="margin-top:8px">${lista.length} en total${inc ? ' · ' + inc + ' con incidencia' : ''}</div>
+    <div class="sub" style="margin-top:8px">${carga.partes !== 'ok' && !lista.length ? (carga.partes === 'error' ? 'Sin datos' : 'Cargando…') : lista.length + ' en total'}${inc ? ' · ' + inc + ' con incidencia' : ''}</div>
   </div>
   <div class="scroll pad pb-nav">
-    ${lista.length ? lista.map(cardParte).join('') : `<div class="card"><div class="h2">Sin partes todavía</div><div class="sub" style="margin-top:6px">Los partes que crees aparecerán aquí, con su firma y sus adjuntos.</div>
+    ${lista.length ? lista.map(cardParte).join('') : carga.partes !== 'ok' ? estadoCargaHTML('partes') : `<div class="card"><div class="h2">Sin partes todavía</div><div class="sub" style="margin-top:6px">Los partes que crees aparecerán aquí, con su firma y sus adjuntos.</div>
       ${puedeCrear() ? '<button class="btn btn-verde" data-a="nuevoParteElegir" style="margin-top:14px">Crear el primero</button>' : ''}</div>`}
   </div>`;
 }
@@ -6877,7 +7022,7 @@ function vEmpleado() {
   return `<div class="hdr row g12">
     <div data-a="volverEmpleados" class="volver">‹ Empleados</div>
     <div class="grow" style="text-align:center;font:600 16px var(--sans)">${d.nuevo ? 'Nuevo empleado' : esc(d.nombre)}</div>
-    <div data-a="empGuardar" style="font:600 13px var(--sans);color:var(--verde-o);cursor:pointer">${V.empBusy ? '…' : 'Guardar'}</div>
+    <button data-a="empGuardar" style="font:600 13px var(--sans);color:var(--verde-o);cursor:pointer;padding:0" ${V.empBusy ? 'disabled' : ''}>${V.empBusy ? 'Guardando…' : 'Guardar'}</button>
   </div>
   <div class="scroll pad pb-nav">
     ${!d.nuevo && V.empEmp && !['admin', 'presupuestos'].includes(d.rol) ? `<div class="card" style="margin-bottom:14px;background:${fx ? 'var(--verde-o)' : 'var(--tinta)'};color:#fff">
@@ -7131,8 +7276,8 @@ function pintarPlanilla(userId, mesBase) {
     ${docDatos([['Empleado', nombreLegal(userId)], ['Periodo', tituloRango.charAt(0).toUpperCase() + tituloRango.slice(1)], ['Fecha de alta', altaEmp(row) ? fechaConAnio(altaEmp(row)) : ''], ['Fecha de baja', row && row.fecha_baja ? fechaConAnio(row.fecha_baja + 'T12:00') : ''], ['Empresa', (S.empresa || '') + (S.cif ? ' · ' + S.cif : '')]])}
     ${bloques.map((b) => `
     <div class="sec" style="text-transform:uppercase">${mesLargo(b.mes)}</div>
-    <table class="grd"><tr><th style="width:22mm">Fecha</th><th style="width:22mm">Entrada</th><th style="width:22mm">Salida</th><th style="width:28mm;text-align:right">Horas reales</th><th>Estado</th></tr>
-      ${b.pl.dias.map((x) => `<tr><td>${String(x.dd).padStart(2, '0')}/${b.mes.slice(5)}</td><td>${x.entrada ? hhmm(x.entrada) : '—'}</td><td>${x.salida ? hhmm(x.salida) : '—'}</td><td class="num">${x.min != null ? horasLargas(x.min) : '—'}</td><td>${x.estado}</td></tr>`).join('')}
+    <table class="grd cmp"><tr><th style="width:22mm">Fecha</th><th style="width:22mm">Entrada</th><th style="width:22mm">Salida</th><th style="width:28mm;text-align:right">Horas reales</th><th>Estado</th></tr>
+      ${b.pl.dias.map((x) => { const fds = x.min == null && !x.entrada && !x.ausencia && [0, 6].includes(new Date(x.fecha + 'T12:00').getDay()); return `<tr${fds ? ' class="fds"' : ''}><td>${String(x.dd).padStart(2, '0')}/${b.mes.slice(5)}</td><td>${x.entrada ? hhmm(x.entrada) : '—'}</td><td>${x.salida ? hhmm(x.salida) : '—'}</td><td class="num">${x.min != null ? horasLargas(x.min) : '—'}</td><td>${fds ? 'Fin de semana' : x.estado}</td></tr>`; }).join('')}
       <tr class="sub"><td colspan="3">Total del mes</td><td class="num">${horasLargas(b.pl.totalMin)}</td><td>${b.pl.diasTrab} días${resumenAusencias(b.pl.ausencias)}</td></tr>
     </table>`).join('')}
     ${bloques.length > 1 ? `<table style="margin-top:3mm"><tr class="tot"><td>TOTAL DEL PERIODO (${bloques.length} meses)</td><td class="num">${horasLargas(totalGeneral)} · ${diasGeneral} días${resumenAusencias(ausTotal)}</td></tr></table>` : ''}
@@ -7177,9 +7322,10 @@ function imprimirHorasObra(obraId, rango) {
 /* --- ajustes --- */
 function vAjustes() {
   const u = yo();
-  const opts = esPresupuestos() ? [] : esAdmin()
-    ? [['gps', 'Registrar ubicación al fichar', 'Se guarda la posición junto al fichaje'], ['recordatorio', 'Aviso de fichaje', 'Recordatorio si siguen dentro por la tarde'], ['importesOperario', 'Operarios ven importes', 'Por defecto solo los jefes ven precios']]
-    : [['gps', 'Registrar ubicación al fichar', 'Se guarda la posición junto al fichaje'], ['recordatorio', 'Aviso de fichaje', 'Recordatorio si sigues dentro por la tarde']];
+  // Sin «Registrar ubicación» ni «Aviso de fichaje»: no hacían nada (dic-2026).
+  const opts = esAdmin()
+    ? [['importesOperario', 'Operarios ven importes', 'Por defecto solo los jefes ven precios']]
+    : [];
   return `<div class="hdr"><div class="h1">${esAdmin() ? 'Ajustes' : 'Perfil'}</div></div>
   <div class="scroll pad pb-nav">
     <div class="row g10" style="align-items:center;margin-bottom:16px">
@@ -7211,6 +7357,10 @@ function vAjustes() {
       <input class="inp" data-f="empresa" value="${esc(S.empresa)}" placeholder="Nombre de la empresa">
       <input class="inp" data-f="cif" value="${esc(S.cif)}" style="margin-top:8px" placeholder="CIF (sale en el PDF)">
       <input class="inp" data-f="emailCopia" value="${esc(S.emailCopia)}" style="margin-top:8px" type="email" inputmode="email" autocapitalize="off" placeholder="Email de copia (gestoría)">
+      <div class="row" style="gap:10px;margin-top:10px;align-items:center">
+        <div class="tiny grow">Se guarda en el servidor: sale igual en los PDF y correos de todos los móviles.</div>
+        <button class="btn" data-a="empresaGuardar" style="width:auto;padding:11px 16px" ${V.empresaBusy ? 'disabled' : ''}>${V.empresaBusy ? 'Guardando…' : 'Guardar'}</button>
+      </div>
     </div>
     <div class="card" style="margin-bottom:12px">
       <div style="font:600 15px var(--sans)">Tope de horas por persona y día</div>
@@ -7386,6 +7536,15 @@ function vImportar() {
   </div>`;
 }
 
+// Contador y puntos de los pasos del parte, con el total real (2 sin firma, 3 con firma).
+function pasosParte(d, vista) {
+  const pasos = d.pedirFirma ? ['p1', 'p2', 'p3'] : ['p1', 'p3'];
+  const n = pasos.indexOf(vista) + 1;
+  return {
+    cont: `<div class="tiny" style="color:rgba(255,255,255,.45)">${n}/${pasos.length}</div>`,
+    puntos: `<div class="pasos">${pasos.map((_, i) => i < n ? '<i class="on"></i>' : '<i></i>').join('')}</div>`,
+  };
+}
 /* --- parte, paso 1 --- */
 function vP1() {
   const d = V.draft, o = obraById(d.obraId);
@@ -7396,9 +7555,9 @@ function vP1() {
     <div class="row g12">
       <div data-a="parteCancelar" class="volver">Cancelar</div>
       <div class="grow" style="text-align:center;font:600 15px var(--sans)">Parte de trabajo</div>
-      <div class="tiny" style="color:rgba(255,255,255,.45)">1/${d.pedirFirma ? 3 : 2}</div>
+      ${pasosParte(d, 'p1').cont}
     </div>
-    <div class="pasos"><i class="on"></i>${d.pedirFirma ? '<i></i>' : ''}<i></i></div>
+    ${pasosParte(d, 'p1').puntos}
     <div style="font:600 21px/1.15 var(--cond);margin-top:16px">${esc(nombreObra(o))}</div>
     <div class="tiny" style="color:rgba(255,255,255,.5);margin-top:5px">${esc(o.dir || '')} · ${fechaLarga(d.fecha)}</div>
   </div>
@@ -7415,13 +7574,11 @@ function vP1() {
     ${zonaParteHTML(d)}
     ${avanceParteHTML(d)}
 
-    <div class="row" style="justify-content:space-between;margin:22px 0 8px;align-items:baseline">
+    <div class="row" style="justify-content:space-between;margin:22px 0 6px;align-items:baseline">
       <div class="lbl">Personal y horas</div>
-      <div class="row g8">
-        <div data-a="abrirHorasGrupo" style="font:500 12px var(--sans);color:var(--verde-o);cursor:pointer">Mismas horas a varios</div>
-        <div class="tiny">pasos de 15 min</div>
-      </div>
+      <div class="tiny" style="white-space:nowrap">pasos de 15 min</div>
     </div>
+    <div data-a="abrirHorasGrupo" style="font:500 13px var(--sans);color:var(--verde-o);cursor:pointer;margin-bottom:8px;display:inline-block">Mismas horas a varios</div>
     ${d.precargaDe ? `<div class="tiny" style="margin:-2px 0 8px;color:var(--ambar-o)">Cuadrilla y horas copiadas del último parte de esta obra (${fechaCorta(d.precargaDe + 'T12:00')}). Revísalas.</div>` : ''}
     <div class="card" style="padding:0;overflow:hidden">
       ${(puedeCrear() ? equipo() : equipo().filter((uu) => uu.id === V.user.id)).map((uu, i) => { const id = uu.id; const on = d.incluidos.includes(id); return `<div style="padding:12px 13px;${i ? 'border-top:1px solid var(--l1)' : ''}">
@@ -7443,7 +7600,7 @@ function vP1() {
       ${abierto ? lista.map((id) => { const on = d.incluidos.includes(id); return `<div style="padding:12px 13px;border-top:1px solid var(--l1)">
         <div class="row" style="gap:10px;padding:4px 0;align-items:center">
           <div class="row grow" data-a="togglePersona" data-id="${esc(id)}" style="gap:10px;cursor:pointer;align-items:center">
-            <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:#fff;background:${on ? 'var(--ambar)' : 'transparent'};border:1.5px solid ${on ? 'var(--ambar)' : 'rgba(20,23,15,.25)'}">${on ? '✓' : ''}</div>
+            <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:var(--tinta);background:${on ? 'var(--ambar)' : 'transparent'};border:1.5px solid ${on ? 'var(--ambar)' : 'rgba(20,23,15,.25)'}">${on ? '✓' : ''}</div>
             <div class="grow" style="font:500 15px/1.1 var(--sans);color:${on ? 'var(--tinta)' : 'rgba(20,23,15,.35)'}">${esc(etiquetaExterno(id))}</div>
             <div class="num" data-num="parteHoras" data-id="${esc(id)}" style="font-size:16px;color:${on ? 'var(--tinta)' : 'rgba(20,23,15,.3)'}">${on ? fmtH(d.horas[id] || 0) + ' h' : 'tocar para incluir'}</div>
           </div>
@@ -7525,9 +7682,9 @@ function vP2() {
     <div class="row g12">
       <div data-a="aPaso" data-p="p1" class="volver">‹ Atrás</div>
       <div class="grow" style="text-align:center;font:600 15px var(--sans)">Firma del cliente</div>
-      <div class="tiny" style="color:rgba(255,255,255,.45)">2/3</div>
+      ${pasosParte(d, 'p2').cont}
     </div>
-    <div class="pasos"><i class="on"></i><i class="on"></i><i></i></div>
+    ${pasosParte(d, 'p2').puntos}
   </div>
   <div class="scroll pad" style="padding-bottom:110px">
     <div class="lbl" style="margin-bottom:8px">Observaciones del cliente</div>
@@ -7639,9 +7796,9 @@ function vP3() {
     <div class="row g12">
       <div data-a="aPaso" data-p="${d.pedirFirma ? 'p2' : 'p1'}" class="volver">‹ Atrás</div>
       <div class="grow" style="text-align:center;font:600 15px var(--sans)">Enviar informe</div>
-      <div class="tiny" style="color:rgba(255,255,255,.45)">${d.pedirFirma ? '3/3' : '2/2'}</div>
+      ${pasosParte(d, 'p3').cont}
     </div>
-    <div class="pasos"><i class="on"></i>${d.pedirFirma ? '<i class="on"></i>' : ''}<i class="on"></i></div>
+    ${pasosParte(d, 'p3').puntos}
   </div>
   <div class="scroll pad" style="padding-bottom:120px">
     ${docParteHTML(d, false)}
@@ -7660,7 +7817,7 @@ function vOk() {
     <img src="logo-blanco.png?v=5" alt="" style="width:150px;max-width:52%;margin-bottom:26px">
     <div class="av" style="width:78px;height:78px;background:#fff;color:var(--verde-o);font-size:34px">✓</div>
     <div style="font:600 30px/1.1 var(--cond);color:#fff;margin-top:22px">Parte guardado</div>
-    <div style="font:400 15px/1.5 var(--sans);color:rgba(255,255,255,.85);margin-top:10px;max-width:260px">${esc(p.ref)} ${p.firma ? 'firmado por el cliente.' : p.estado === 'firmado' ? 'guardado sin firma: cliente no presente.' : 'guardado.'}${
+    <div style="font:400 15px/1.5 var(--sans);color:rgba(255,255,255,.85);margin-top:10px;max-width:260px">${esc(p.ref)} ${p.firma ? 'firmado por el cliente.' : firmaParte(p) === 'ausente' ? 'guardado sin firma: cliente no presente.' : 'guardado.'}${
       V.okEnvio && V.okEnvio.enviando ? '<br>Enviando a ' + esc(V.okEnvio.a) + '…'
       : V.okEnvio && V.okEnvio.ok ? '<br><b>Enviado a ' + esc(V.okEnvio.a) + '.</b>'
       : V.okEnvio && V.okEnvio.ok === false ? '<br><b>No se pudo enviar:</b> ' + esc(V.okEnvio.err) + '<br>Pulsa «Enviar el parte» para reintentar.'
@@ -9092,7 +9249,8 @@ function presuPanelHTML() {
       </div>
 
       <button class="btn btn-verde" data-a="presuGuardar" style="margin-top:16px" ${p.guardando ? 'disabled' : ''}>${p.guardando ? 'Guardando…' : p.guardado ? 'Guardar otra versión' : 'Guardar este presupuesto'}</button>
-      ${p.guardado ? `<div class="tiny" style="margin-top:8px;text-align:center">✓ Guardado en la app.${p.enTL ? '' : p.enviando ? ' Subiéndolo a Teamleader…' : ' Todavía no está en Teamleader.'}</div>
+      ${p.guardado && !HEREDADO ? '<div class="tiny" style="margin-top:8px;text-align:center">✓ Guardado en la app.</div>' : ''}
+      ${p.guardado && HEREDADO ? `<div class="tiny" style="margin-top:8px;text-align:center">✓ Guardado en la app.${p.enTL ? '' : p.enviando ? ' Subiéndolo a Teamleader…' : ' Todavía no está en Teamleader.'}</div>
         ${p.enTL ? '<div class="tiny" style="margin-top:10px;text-align:center;color:var(--verde-o)">✓ Está en Teamleader, con su PDF</div>'
           : p.enviando ? '' : `${p.errTL ? `<div class="aviso-rojo" style="margin-top:10px"><span class="ex">!</span><span style="font:400 13px/1.4 var(--sans)">${esc(p.errTL)}</span></div>` : ''}
         <button class="btn btn-verde" data-a="presuGuardadoATL" style="margin-top:10px">${p.errTL ? 'Reintentar' : 'Mandar a Teamleader'}</button>
@@ -9480,13 +9638,13 @@ A.presuGuardar = async () => {
       try { await presuPostGuardarPartidas(p, p.guardado); }
       catch (err) { registrarError('presupuesto partidas guardado', err); avisar('Guardado, pero no se pudo completar el detalle de las partidas de la base: ' + msgError(err)); }
     }
-    toast('Presupuesto guardado. Subiéndolo a Teamleader…');
+    toast(HEREDADO ? 'Presupuesto guardado. Subiéndolo a Teamleader…' : 'Presupuesto guardado.');
     V.presuLista.cargado = false; A.cargarPresupuestos();
     anotar(suelto ? V.suelto.clienteId : (vv.visita && vv.visita.cliente_id), 'presupuesto', 'Presupuesto de ' + nombreCat(p.cat) + sufijoOpcion() + ' creado' + (r && r.total_venta != null ? ' · ' + eur(r.total_venta) : ''));
   } catch (e) { avisar('No se pudo guardar: ' + msgError(e)); p.guardando = false; render(); return; }
   p.guardando = false; render();
   // Guardado = a Teamleader, sin más botones.
-  if (p.guardado) A.presuGuardadoATL();
+  if (p.guardado && HEREDADO) A.presuGuardadoATL();
 };
 
 /**
@@ -10467,9 +10625,39 @@ async function cargarEmpresaLeg() {
   if (!navigator.onLine) return;
   try {
     const e = await visitasDB.obtenerEmpresa();
-    if (e) S.leg = e; save();
-  } catch (_) { /* sin etapa 55: se avisa al enviar */ }
+    if (e) { S.leg = e; await datosEmpresaDeServidor(e); }
+    save();
+  } catch (_) { /* sin etapa 55: se avisa al enviar; se sigue con lo guardado en el móvil */ }
 }
+// Nombre, CIF, correo de copia e «importes a operarios» viven en la tabla
+// empresa (antes solo en el móvil donde se escribían). Manda el servidor; un
+// campo que allí sigue vacío (null) se queda con lo del móvil y, si quien entra
+// es Administración, se sube una vez para que lo vean todos.
+const EMPRESA_CAMPOS = [['empresa', 'empresa'], ['cif', 'cif'], ['emailCopia', 'email_copia']];
+async function datosEmpresaDeServidor(e) {
+  const subir = {};
+  EMPRESA_CAMPOS.forEach(([k, col]) => {
+    if (!(col in e)) return;
+    if (e[col] != null) S[k] = e[col];
+    else if (String(S[k] || '').trim()) subir[col] = String(S[k]).trim();
+  });
+  if ('importes_operario' in e && e.importes_operario != null) S.opts.importesOperario = !!e.importes_operario;
+  if (esAdmin() && Object.keys(subir).length) {
+    try { S.leg = await visitasDB.guardarEmpresa(subir); } catch (_) { /* se reintenta en la próxima carga */ }
+  }
+}
+A.empresaGuardar = async () => {
+  if (!esAdmin() || V.empresaBusy) return;
+  const copia = String(S.emailCopia || '').trim();
+  if (copia && !correosDe(copia).every(esCorreo)) { avisar('El email de copia no es válido.'); return; }
+  if (!navigator.onLine) { avisar('Sin conexión — no se ha guardado.'); return; }
+  V.empresaBusy = true; render();
+  try {
+    S.leg = await visitasDB.guardarEmpresa({ empresa: String(S.empresa || '').trim() || null, cif: String(S.cif || '').trim(), email_copia: copia });
+    datosEmpresaDeServidor(S.leg); save(); toast('Guardado para todos');
+  } catch (e) { avisar('No se pudo guardar: ' + msgError(e)); }
+  V.empresaBusy = false; render();
+};
 
 A.guardarTopeHoras = async () => {
   if (!esAdmin()) return;
@@ -11023,14 +11211,14 @@ function vPresupuestos() {
         <button class="pill" data-a="presuNuevo" style="background:var(--tinta);color:#fff">+ Nuevo</button>
       </div>
     </div>
-    <div class="sub" style="margin-top:8px">Los de las visitas y los sueltos, juntos. Lo que pasa en Teamleader (enviado, aceptado, ofertas hechas allí) entra solo cada cinco minutos (y al volver a la app se refresca), o al momento con ↻.</div>
+    <div class="sub" style="margin-top:8px">Los de las visitas y los sueltos, juntos.${HEREDADO ? ' Lo que pasa en Teamleader (enviado, aceptado, ofertas hechas allí) entra solo cada cinco minutos (y al volver a la app se refresca), o al momento con ↻.' : ''}</div>
   </div>
   <div class="scroll pad pb-nav">
     ${l.error ? `<div class="card" style="background:var(--rojo-cl)"><div class="sub" style="color:var(--rojo)">${esc(l.error)}</div></div>` : ''}
     ${!l.cargado && l.cargando ? '<div class="tiny">Cargando…</div>' : ''}
     ${l.filas.map((x) => `<div class="card" data-a="presuAbrir" data-id="${x.id}" style="margin-bottom:10px;cursor:pointer">
       <div class="row g8"><span class="badge" style="background:rgba(20,23,15,.06);color:var(--tinta)">${esc(nombreCat(x.categoria) || x.categoria)}</span>
-        ${(() => { const sg = seguimientoPresu(x); return `<span class="badge" style="background:${sg.k === 'aceptado' ? '#e3efe5' : sg.k === 'rechazado' ? 'var(--rojo-cl)' : sg.k === 'esperando' ? '#f8efdc' : 'rgba(20,23,15,.06)'};color:${sg.color}">${esc(sg.txt)}</span>`; })()}
+        ${(() => { const sg = seguimientoPresu(x); return `<span class="badge" style="background:${sg.k === 'aceptado' ? '#e3efe5' : sg.k === 'rechazado' ? 'var(--rojo-cl)' : sg.k === 'esperando' ? '#f8efdc' : 'rgba(20,23,15,.06)'};color:${colorTexto(sg.color)}">${esc(sg.txt)}</span>`; })()}
         <div class="grow"></div><span class="tiny">${fechaCorta(x.created_at)}</span></div>
       <div class="h2" style="margin-top:9px">${x.tl_numero ? '<span class="tiny" style="font-weight:600;margin-right:6px">Nº ' + esc(x.tl_numero) + '</span>' : ''}${esc(x.titulo || (x.cliente && x.cliente.nombre) || 'Sin título')}</div>
       <div class="row" style="align-items:baseline;justify-content:space-between;margin-top:8px">
@@ -11064,7 +11252,7 @@ function vPresuNuevo() {
       <div class="lbl">Para quién (opcional)</div>
       <input class="inp" data-f="presuCliente" value="${esc(f.cliente)}" placeholder="Nombre del cliente" autocomplete="off" style="margin-top:8px">
       <div id="presu-sugerencias">${presuSugerenciasHTML(f)}</div>
-      <div class="tiny" style="margin-top:7px"><span data-a="presuCliAbrir" data-modo="suelto" style="color:var(--verde-o);cursor:pointer;text-decoration:underline">Buscar el cliente en la app o en Teamleader</span> (también empresas)</div>
+      <div class="tiny" style="margin-top:7px"><span data-a="presuCliAbrir" data-modo="suelto" style="color:var(--verde-o);cursor:pointer;text-decoration:underline">Buscar el cliente en la app${HEREDADO ? ' o en Teamleader' : ''}</span>${HEREDADO ? ' (también empresas)' : ''}</div>
 
       <div class="lbl" style="margin:16px 0 8px">Qué se presupuesta</div>
       <div class="wrap">${vSchemas.CATEGORIAS.filter((c) => !c.oculto).map((c) => `<div class="chip ${f.cat === c.key ? 'sel' : ''}" data-a="presuSueltoChip" data-k="cat" data-v="${c.key}">${esc(nombreCatPresu(c.key))}</div>`).join('')}</div>
@@ -11659,7 +11847,7 @@ function textosDelPresu(d) {
     t.push(l.descripcion, l.detalle_tecnico, partesSeccion(l.seccion)[1]);
     if (l.origen_inputs && l.origen_inputs.fv2) t.push(l.origen_inputs.nota, l.origen_inputs.condiciones);
   });
-  t.push(d.titulo);
+  t.push(d.titulo, d.iva_nota);
   return [...new Set(t.map((x) => String(x == null ? '' : x).trim()).filter(Boolean))];
 }
 /** Trae (y guarda) las traducciones del presupuesto; devuelve la función que traduce un texto. */
@@ -11687,11 +11875,17 @@ async function traduccionesPresu(d, idioma) {
 /** Una copia del presupuesto con las líneas traducidas, lista para el PDF. */
 function presuTraducido(d, tr) {
   const trSec = (n) => { const [pre, nombre] = partesSeccion(n); return nombre ? pre + tr(nombre) : n; };
-  return Object.assign({}, d, { titulo: d.titulo ? tr(d.titulo) : d.titulo, lineas: (d.lineas || []).map((l) => Object.assign({}, l, {
+  return Object.assign({}, d, { titulo: d.titulo ? tr(d.titulo) : d.titulo, iva_nota: d.iva_nota ? tr(d.iva_nota) : d.iva_nota, lineas: (d.lineas || []).map((l) => Object.assign({}, l, {
     descripcion: tr(l.descripcion), detalle_tecnico: l.detalle_tecnico ? tr(l.detalle_tecnico) : l.detalle_tecnico, seccion: trSec(l.seccion), _cap: pcalc.indiceCapitulo(l.seccion, V.bp.grupos),
     origen_inputs: l.origen_inputs && l.origen_inputs.fv2 ? Object.assign({}, l.origen_inputs, { nota: l.origen_inputs.nota ? tr(l.origen_inputs.nota) : l.origen_inputs.nota, condiciones: l.origen_inputs.condiciones ? tr(l.origen_inputs.condiciones) : l.origen_inputs.condiciones }) : l.origen_inputs,
   })) });
 }
+// IVA del presupuesto (etapa118): 21, 10 o 0 por presupuesto; sin la columna, 21.
+const IVA_TIPOS = [21, 10, 0];
+const ivaPresu = (d) => { const n = d && d.iva_pct != null && d.iva_pct !== '' ? Number(d.iva_pct) : 21; return IVA_TIPOS.includes(n) ? n : 21; };
+const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+/** Base, cuota y total con IVA: la cuota se redondea y el total es base + cuota (cuadran al céntimo). */
+const totalesIva = (base, iva) => { const b = r2(base || 0), cuota = r2(b * iva / 100); return { base: b, cuota, total: r2(b + cuota) }; };
 function imprimirPresupuestoHTML(d, idioma, tr) {
   idioma = idiomas.idiomaValido(idioma);
   if (idioma !== 'es') d = presuTraducido(d, tr || ((x) => x));
@@ -11704,8 +11898,8 @@ function imprimirPresupuestoHTML(d, idioma, tr) {
   const secciones = pcalc.agruparPorCapitulos(lineas, (l) => l.seccion || T.otros, V.bp.grupos, (l) => (l._cap != null ? l._cap : pcalc.indiceCapitulo(l.seccion, V.bp.grupos)));
   const resumenCap = d.categoria !== 'solar' && secciones.length > 1 && secciones.some((x) => x.ord < 1e6 && x.ord !== pcalc.indiceCapitulo('Otros', V.bp.grupos));
   const subCap = (ls) => ls.reduce((t, l) => t + Number(l.precio_venta || 0), 0);
-  const iva = lineas.length ? Number(lineas[0].iva == null ? 21 : lineas[0].iva) : 21;
-  const total = Number(d.total_venta || 0);
+  const iva = ivaPresu(d);
+  const tot = totalesIva(d.total_venta, iva), total = tot.base;
 
   // Rótulos de la rejilla por idioma (los textos del pie y totales siguen en idiomas.textosPDF).
   const COL = { es: ['Descripción', 'Cant.', 'Ud', 'Precio', 'Importe', 'Fecha', 'Asunto'], en: ['Description', 'Qty', 'Unit', 'Price', 'Amount', 'Date', 'Subject'], ca: ['Descripció', 'Quant.', 'Ut', 'Preu', 'Import', 'Data', 'Assumpte'], de: ['Beschreibung', 'Menge', 'Einh.', 'Preis', 'Betrag', 'Datum', 'Betreff'] }[idioma] || ['Descripción', 'Cant.', 'Ud', 'Precio', 'Importe', 'Fecha', 'Asunto'];
@@ -11733,8 +11927,9 @@ function imprimirPresupuestoHTML(d, idioma, tr) {
     <table class="dat corte" style="margin-top:5mm;width:95mm;margin-left:auto">
       ${d.dto_global_pct ? `<tr><td colspan="2" style="font-size:7.5pt;color:#5c5c5c">${esc(idiomas.rellena(T.incluye_dto, { n: d.dto_global_pct }))}</td></tr>` : ''}
       <tr><td class="lb">${esc(T.total_sin_iva)}</td><td class="num" style="font-weight:700">${eur(total)}</td></tr>
-      <tr><td class="lb">${esc(T.iva)} ${iva} %</td><td class="num">${eur(total * iva / 100)}</td></tr>
-      <tr class="tot"><td>${esc(T.total_con_iva)}</td><td class="num">${eur(total * (1 + iva / 100))}</td></tr>
+      <tr><td class="lb">${esc(T.iva)} ${iva} %</td><td class="num">${eur(tot.cuota)}</td></tr>
+      <tr class="tot"><td>${esc(T.total_con_iva)}</td><td class="num">${eur(tot.total)}</td></tr>
+      ${d.iva_nota && iva !== 21 ? `<tr><td colspan="2" style="font-size:7.5pt;color:#5c5c5c">${esc(d.iva_nota)}</td></tr>` : ''}
     </table>
     <div class="nota" style="margin-top:4mm">${esc(idiomas.rellena(T.pie, { n: Number(d.validez_dias || 15) + Number(d.prorroga_dias || 0) }))}</div>
     ${docPie()}
@@ -11891,6 +12086,7 @@ function vPresupuestoVer() {
         <span class="num" style="font-size:22px">${eur(d.total_venta)}</span>
       </div>
       ${d.dto_global_pct ? `<div class="tiny" style="margin-top:6px;text-align:right">Incluye −${d.dto_global_pct} % al pie</div>` : ''}
+      ${ivaPresuHTML(d)}
       ${costeMargenHTML(d.total_coste, d.total_venta, lineas.filter((l) => l.precio_coste == null).length, Number(d.total_bruto || 0) + Number(d.total_dto_linea || 0), d.categoria)}
       ${avisoTeslaHTML(lineas, d.categoria)}
       ${d.motor_version === 'teamleader'
@@ -11899,7 +12095,7 @@ function vPresupuestoVer() {
       ${presuIdiomaChipsHTML()}
       <div class="row g8" style="margin-top:10px"><button class="btn btn-gris" data-a="presuPdf" style="border-radius:99px">PDF</button><button class="btn btn-gris" data-a="presuPdfDescargar" style="border-radius:99px" ${V.presuVer.bajandoPdf ? 'disabled' : ''}>Descargar PDF</button>${presuModificarBtn(d)}${listaCompraBtn(d)}${abrirAparteBtn()}</div>`
           : '<div class="tiny" style="margin-top:12px">Hecho en Teamleader: las líneas aún no se han traído. Pulsa ↻ Actualizar desde Teamleader en Presupuestos.</div>')
-        : `<div class="tiny" style="margin-top:12px">Calculado con las reglas ${esc(d.motor_version || '')}. Queda congelado con la tarifa de ese día.${d.tl_quotation_id ? ' Lo que se cambie en Teamleader llega solo cada cinco minutos; lo que se cambie aquí con «Modificar» se actualiza allí.' : ''}</div>
+        : `<div class="tiny" style="margin-top:12px">Calculado con las reglas ${esc(d.motor_version || '')}. Queda congelado con la tarifa de ese día.${HEREDADO && d.tl_quotation_id ? ' Lo que se cambie en Teamleader llega solo cada cinco minutos; lo que se cambie aquí con «Modificar» se actualiza allí.' : ''}</div>
       ${presuIdiomaChipsHTML()}
       <div class="row g8" style="margin-top:10px">
         <button class="btn btn-gris" data-a="presuPdf" style="border-radius:99px">PDF</button>
@@ -11908,7 +12104,7 @@ function vPresupuestoVer() {
         ${listaCompraBtn(d)}
         ${abrirAparteBtn()}
       </div>`}
-      ${d.motor_version === 'teamleader' ? '' : d.tl_quotation_id
+      ${d.motor_version === 'teamleader' || !HEREDADO ? '' : d.tl_quotation_id
         ? '<div class="tiny" style="margin-top:10px;text-align:center;color:var(--verde-o)">✓ Está en Teamleader</div>'
         : `<button class="btn btn-verde" data-a="presuATeamleader" style="margin-top:8px" ${v.enviando ? 'disabled' : ''}>${v.enviando ? 'Subiendo…' : 'Mandar a Teamleader'}</button>
            <div class="tiny" style="margin-top:6px;text-align:center">Se crea la oferta en el CRM. Al cliente se la mandas tú desde allí.</div>`}
@@ -11916,7 +12112,7 @@ function vPresupuestoVer() {
     </div>
     ${seguimientoHTML(d)}
     <button class="btn" data-a="presuBorrar" data-id="${d.id}" style="margin-top:14px;border-radius:99px;background:none;color:var(--rojo);box-shadow:inset 0 0 0 1.5px var(--rojo)">Borrar presupuesto</button>
-    <div class="tiny" style="text-align:center;margin-top:8px">Para pruebas y duplicados. Si ya está en Teamleader, la oferta de allí se queda: quítala desde el CRM.</div>` : ''}
+    <div class="tiny" style="text-align:center;margin-top:8px">Para pruebas y duplicados.${HEREDADO ? ' Si ya está en Teamleader, la oferta de allí se queda: quítala desde el CRM.' : ''}</div>` : ''}
   </div>`;
 }
 // El seguimiento del presupuesto, en su ficha: los pasos de crearlo a la
@@ -12042,12 +12238,58 @@ A.presuTlNumero = async (v) => {
   try { Object.assign(d, await visitasDB.seguimientoPresupuesto(d.id, { tl_numero: num })); toast(num ? 'Nº de Teamleader apuntado.' : 'Nº de Teamleader quitado.'); }
   catch (e) { avisar(/tl_numero|schema cache/i.test(msgError(e)) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo guardar: ' + msgError(e)); }
 };
+// El IVA del presupuesto en su ficha (etapa118): 21 / 10 / 0; con 0 % el motivo es obligatorio.
+function ivaPresuHTML(d) {
+  const v = V.presuVer || {}, bloq = presuBloqueado(d), sel = v.ivaSel != null ? v.ivaSel : ivaPresu(d);
+  const t = totalesIva(d.total_venta, sel);
+  const fila = (txt, n, b) => `<div class="row tiny" style="justify-content:space-between;gap:10px;margin-top:6px${b ? ';font-weight:700' : ''}"><span>${txt}</span><span>${eur(n)}</span></div>`;
+  return `<div style="margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(20,23,15,.045)">
+    <div class="row g8" style="align-items:center;flex-wrap:wrap"><span class="lbl" style="font-size:11px;flex:none">IVA</span>
+      ${bloq ? `<b>${sel} %</b>` : IVA_TIPOS.map((n) => `<div class="chip ${sel === n ? 'sel' : ''}" data-a="presuIva" data-v="${n}">${n} %</div>`).join('')}</div>
+    ${v.ivaSel != null && !bloq ? `<input class="inp" data-f="presuIvaNota" value="${esc(v.ivaNota || '')}" placeholder="${sel === 0 ? 'Motivo (obligatorio): p. ej. inversión del sujeto pasivo' : 'Nota para el PDF (opcional): p. ej. reforma de vivienda'}" style="margin-top:8px">
+      <button class="pill" data-a="presuIvaGuardar" style="margin-top:8px;padding:9px 12px;background:var(--tinta);color:#fff" ${v.ivaBusy ? 'disabled' : ''}>${v.ivaBusy ? 'Guardando…' : 'Guardar IVA ' + sel + ' %'}</button>`
+      : d.iva_nota && sel !== 21 ? `<div class="tiny" style="margin-top:6px">${esc(d.iva_nota)}</div>` : ''}
+    ${fila('IVA ' + sel + ' %', t.cuota)}${fila('Total con IVA', t.total, true)}
+  </div>`;
+}
+// Guarda el IVA. Si falta una columna en el servidor (etapa118 sin aplicar), se reintenta sin ella; sin ninguna, queda solo en esta pantalla (el PDF de ahora la usa).
+async function guardarIvaPresu(d, pct, nota) {
+  const cambios = { iva_pct: pct, iva_nota: nota || null };
+  for (;;) {
+    try { Object.assign(d, cambios, await visitasDB.seguimientoPresupuesto(d.id, cambios)); return true; }
+    catch (e) {
+      const m = msgError(e), falta = Object.keys(cambios).find((k) => m.includes(k));
+      if (!falta || !/column|schema cache/i.test(m)) throw e;
+      delete cambios[falta];
+      if (!Object.keys(cambios).length) { Object.assign(d, { iva_pct: pct, iva_nota: nota || null }); return false; }
+    }
+  }
+}
+A.presuIva = async (n) => {
+  const v = V.presuVer, d = v && v.datos; n = Number(n);
+  if (!d || v.ivaBusy || !IVA_TIPOS.includes(n) || presuBloqueado(d)) return;
+  if (n !== 21) { v.ivaSel = n; v.ivaNota = d.iva_nota || ''; render(); return; }
+  return A.presuIvaGuardar(21);
+};
+A.presuIvaGuardar = async (forzado) => {
+  const v = V.presuVer, d = v && v.datos; if (!d || v.ivaBusy) return;
+  const pct = forzado != null ? forzado : v.ivaSel, nota = pct === 21 ? '' : String(v.ivaNota || '').trim();
+  if (pct == null) return;
+  if (pct === 0 && !nota) { avisar('Con IVA 0 % hay que escribir el motivo (p. ej. inversión del sujeto pasivo).'); return; }
+  v.ivaBusy = true; render();
+  try {
+    const ok = await guardarIvaPresu(d, pct, nota);
+    v.ivaSel = null; v.ivaNota = '';
+    if (ok) toast('IVA ' + pct + ' % guardado.'); else avisar('IVA ' + pct + ' % solo para este PDF: falta una actualización del servidor (avisa a Administración).');
+  } catch (e) { avisar('No se pudo guardar el IVA: ' + msgError(e)); }
+  v.ivaBusy = false; render();
+};
 function seguimientoHTML(d) {
   const sg = seguimientoPresu(d);
   const ob = d.obra_id ? obraById(d.obra_id) : null;
   const pasos = [
     ['Creado', fechaCorta(d.created_at), true],
-    ['En Teamleader', d.tl_quotation_id ? 'subido' : 'sin subir', !!d.tl_quotation_id],
+    ...(HEREDADO ? [['En Teamleader', d.tl_quotation_id ? 'subido' : 'sin subir', !!d.tl_quotation_id]] : []),
     ['Revisado', d.revisado_at ? fechaCorta(d.revisado_at) + (d.revisado_por ? ' · ' + agNombreEmp(d.revisado_por) : '') : 'pendiente de revisar', !!d.revisado_at],
     ['Enviado al cliente', d.enviado_cliente_at ? fechaCorta(d.enviado_cliente_at) + (d.enviado_cliente_por ? ' · ' + agNombreEmp(d.enviado_cliente_por) : '') : 'pendiente', !!d.enviado_cliente_at],
     ['Validez', (() => { const v = vencePresu(d); if (!v) return (d.validez_dias || 15) + ' días desde el envío'; const vencido = v < hoyISO() && (d.respuesta_cliente || 'pendiente') === 'pendiente';
@@ -12064,7 +12306,7 @@ function seguimientoHTML(d) {
       <span class="dot" style="width:9px;height:9px;background:${ok ? 'var(--verde)' : 'rgba(20,23,15,.15)'}"></span>
       <span class="grow" style="font:500 14px var(--sans);${ok ? '' : 'color:var(--t2)'}">${t}</span><span class="tiny">${esc(sub)}</span></div>`).join('')}</div>
     ${!d.revisado_at && !d.enviado_cliente_at ? `<button class="btn btn-verde" data-a="presuRevisado" style="margin-top:12px" ${busy ? 'disabled' : ''}>Ya lo revisé</button>
-      <div class="tiny" style="margin-top:6px;text-align:center">${d.tl_quotation_id ? 'Repásalo en Teamleader (precios, textos, descuento) y márcalo aquí.' : 'Lo normal: subirlo a Teamleader, repasarlo allí y marcarlo aquí.'}</div>`
+      <div class="tiny" style="margin-top:6px;text-align:center">${!HEREDADO ? 'Repásalo (precios, textos, descuento) y márcalo aquí.' : d.tl_quotation_id ? 'Repásalo en Teamleader (precios, textos, descuento) y márcalo aquí.' : 'Lo normal: subirlo a Teamleader, repasarlo allí y marcarlo aquí.'}</div>`
     : !d.enviado_cliente_at ? `<button class="btn btn-verde btn-enviar" data-a="presuEnviarAbrir" style="margin-top:14px" ${busy ? 'disabled' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg><span>Enviar al cliente</span></button>
       <div class="tiny" style="margin-top:6px;text-align:center">Con el PDF, un mensaje tuyo y el enlace para que lo acepte y firme. Antes de mandarlo se pide confirmación.</div>
       <button class="btn btn-gris" data-a="presuEnviadoCliente" style="margin-top:8px;border-radius:99px" ${busy ? 'disabled' : ''}>Ya se lo envié por otro lado</button>`
@@ -12226,6 +12468,8 @@ const agCita = (id) => V.agenda.citas.find((c) => c.id === id) || null;
 const agPresupuestos = () => S.users.filter((u) => u.rol === 'presupuestos' && u.activo !== false && u.empId);
 const agNombreEmp = (empId) => { const u = S.users.find((x) => x.empId === empId); return u ? u.nombre : ''; };
 const agTipoNombre = (c) => (AG_TIPOS.find((x) => x[0] === c.tipo) || [null, c.tl_tipo === 'company' ? 'Empresa' : 'Particular'])[1];
+// El ámbar no se lee como texto sobre fondo claro: para letras, el ámbar oscuro.
+const colorTexto = (c) => c === 'var(--ambar)' ? 'var(--ambar-o)' : c;
 const agBadge = (txt) => `<span class="badge" style="background:rgba(20,23,15,.06);color:var(--tinta)">${esc(txt)}</span>`;
 
 // «Contactado · 1 oct · presupuestos» / «No cogió el teléfono · 1 oct · presupuestos · 2 intentos», o vacío si nadie lo ha llamado.
@@ -12415,7 +12659,7 @@ A.tbMover = async (id, k) => {
   if (k === 'otros' || k === 'finalizado' || k === 'no_responde' || (k === 'rechazado' && !presuQueManda(c))) { V.sheet = { tipo: 'tbColocar', id, k, motivo: '', busy: false }; render(); return; }
   if (k === 'sin_cita_ok') return A.ag_sinCitaAbrir(id);
   if (k === 'aplazado') return A.segAplazarAbrir(id);
-  if (k === 'citado') return A.ag_nuevaCita(id);
+  if (k === 'citado') return agNuevaCita(id, false);
   if (k === 'visitado') { V.sheet = { tipo: 'sinCita', id, motivo: SIN_VISITA, otro: '', busy: false }; render(); return; }
   if (k === 'sin_cita') {
     if (c.contacto_estado === 'no_contesta' && actual === 'no_responde') return A.agContactado(id, 'quitar');   // vuelve a la cola de llamar
@@ -12579,7 +12823,7 @@ function tableroHTML() {
   if (q) lista = lista.filter((c) => clienteCasa(c, q));
   const cols = tableroColumnas(lista);   // todas las columnas, también vacías (16-10-2026)
   const importe = (c) => { const i = importeCliente(c); return i ? eur(i.total) + (i.n > 1 ? ' <small style="opacity:.6">(' + i.n + ')</small>' : '') : ''; };
-  return `<div class="tb-wrap"><div class="tb-cols">${cols.map((col) => `<div class="tb-col" data-col="${col.k}" style="--col:${col.color}">
+  return `<div class="tb-wrap"><div class="tb-cols">${cols.map((col) => `<div class="tb-col" data-col="${col.k}" style="--col:${col.color};--col-t:${colorTexto(col.color)}">
     <div class="tb-cab"><span class="tb-tit">${esc(col.titulo)} <span class="tb-n">${col.clientes.length}</span></span><span class="row" style="gap:6px;align-items:baseline"><span class="tiny">${(() => { const t = col.clientes.reduce((s, x) => { const i = importeCliente(x.c); return s + (i ? i.total : 0); }, 0); return t ? eur(t) : ''; })()}</span><span class="tb-ord ${(ag.tbOrden || {})[col.k] ? 'on' : ''}" data-a="tbOrden" data-col="${col.k}" title="Ordenar la columna por fecha de ingreso (pulsa otra vez para invertir o volver al orden a mano)">${TB_ORDEN_TXT[(ag.tbOrden || {})[col.k]] || '⇅ Fecha'}</span></span></div>
     ${col.clientes.map(({ c, e }) => { const un = ultimaNota(c); const vencida = c.proxima_accion_at && c.proxima_accion_at < hoy; return `<div class="tb-card ${c.id === V.agenda.ultimoCliente ? 'ultimo' : ''}" data-a="ag_abrirCliente" data-id="${c.id}" ${c.id === V.agenda.ultimoCliente ? 'data-ultimo="1"' : ''} draggable="true" data-cli="${c.id}" style="border-left-color:${e.color}">
       ${fechaIngreso(c) ? `<div class="ing" title="Fecha de ingreso${c.lead_at ? ' (formulario de la web)' : ' (alta en la app)'}">Ingreso ${esc(fechaCorta(fechaIngreso(c) + 'T12:00'))}</div>` : ''}
@@ -12609,7 +12853,7 @@ function seguimientoPresu(p) {
   if (p.enviado_cliente_at) return { k: 'esperando', color: 'var(--ambar)', txt: 'Enviado al cliente · esperando', paso: 5 };
   if (p.revisado_at) return { k: 'presupuestado', color: 'var(--verde-c)', txt: 'Revisado · por enviar al cliente', paso: 4 };
   if (p.tl_quotation_id) return { k: 'presupuestado', color: 'var(--rojo)', txt: 'En Teamleader · pendiente de revisar', paso: 3 };
-  if (p.estado === 'revisar') return { k: 'presupuestado', color: 'var(--rojo)', txt: 'Pendiente de revisar · sin subir', paso: 2 };
+  if (p.estado === 'revisar') return { k: 'presupuestado', color: 'var(--rojo)', txt: HEREDADO ? 'Pendiente de revisar · sin subir' : 'Pendiente de revisar', paso: 2 };
   return { k: 'presupuestado', color: 'var(--tinta)', txt: 'Hecho · pendiente de revisar', paso: 2 };
 }
 // El presupuesto que manda para el estado del cliente: el aceptado si lo hay;
@@ -13553,12 +13797,12 @@ function vAgenda() {
         esc(v.codigo || '') + (v.sync_estado === 'error' ? ' · falló la subida' : ''), 'Subir', `data-a="abrirVisita" data-id="${v.id}"`);
     }));
     const pl = V.presuLista;
-    if (pl.cargado) {
+    if (HEREDADO && pl.cargado) {   // «sin subir a Teamleader»: solo con lo heredado
       pl.filas.filter((p) => !p.tl_quotation_id && p.sync_estado !== 'sincronizado').slice(0, 3).forEach((p) => {
         tarea('var(--ambar)', 'Presupuesto de ' + esc(nombreCat(p.categoria) || p.categoria).toLowerCase() + (p.cliente && p.cliente.nombre ? ' · ' + esc(p.cliente.nombre) : ''),
           p.sync_estado === 'error' ? 'No se pudo subir a Teamleader' : 'Guardado, sin subir a Teamleader', 'Subir', `data-a="presuAbrir" data-id="${p.id}"`);
       });
-    } else if (!pl.cargando) { A.cargarPresupuestos(); }
+    } else if (HEREDADO && !pl.cargando) { A.cargarPresupuestos(); }
   }
   if (sinCita) tarea('var(--rojo)', sinCita === 1 ? '1 cliente sin cita' : sinCita + ' clientes sin cita', 'Falta ponerles día', 'Ver', 'data-a="ag_sinCita"');
   // Seguimiento (etapa 71): acciones de hoy o vencidas, y aplazados que vuelven esta semana.
@@ -13622,7 +13866,7 @@ function vAgenda() {
     ${tareas.length && !ag.dia ? `<div class="row" style="justify-content:space-between;align-items:baseline;margin:26px 0 10px"><div class="ag-sec">Pendiente</div><span class="ag-sec-n">${tareas.length}</span></div>${tareas.join('')}` : ''}
     ${puedeCitar() ? `<div class="card row" data-a="ag_visitas" style="margin-top:18px;cursor:pointer">
       <div class="grow"><div style="font:600 15px var(--sans)">Todas las visitas</div>
-      <div class="sub" style="font-size:12px;margin-top:4px">Las fichas tomadas: sin cerrar, por enviar y en Teamleader.</div></div>
+      <div class="sub" style="font-size:12px;margin-top:4px">Las fichas tomadas: sin cerrar, por enviar${HEREDADO ? ' y en Teamleader' : ''}.</div></div>
       <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
     </div>` : ''}
   </div>`;
@@ -14091,7 +14335,7 @@ function vClienteVer() {
         const bl = leerBorradorVisita(); const local = !!(bl && bl.draft && bl.draft._cliente && bl.draft._cliente.id === c.id);
         const ia = local ? -1 : aparcadaDeCliente(c.id);
         const uv = visitasCli.slice().sort((a, b) => String(b.fecha_visita || '').localeCompare(String(a.fecha_visita || '')))[0];
-        const ambar = 'padding:13px;background:var(--ambar);color:#fff';
+        const ambar = 'padding:13px;background:var(--ambar);color:var(--tinta)';
         if (local) return `<button class="pill grow" data-a="seguirBorrador" style="${ambar}" title="Está a medias en este móvil">Seguir la visita</button>`;
         if (ia >= 0) return `<button class="pill grow" data-a="seguirAparcada" data-i="${ia}" style="${ambar}" title="Está aparcada en este móvil">Seguir la visita</button>`;
         if (uv && uv.estado === 'borrador') return `<button class="pill grow" data-a="abrirVisita" data-id="${uv.id}" style="${ambar}" title="Sin cerrar: hay que terminarla">Cerrar la visita</button>`;
@@ -14112,7 +14356,7 @@ function vClienteVer() {
         <div class="row g8" style="align-items:baseline">
           <span style="font:700 18px/1 var(--cond)">${esc(codigoObra(o) || o.titulo)}</span>
           <span class="grow" style="font:500 14px var(--sans)">${esc((o.categorias || []).map((k) => catObraNombre(k, o)).join(' · '))}</span>
-          <span class="badge" style="background:${o.estado === 'finalizada' || o.estado === 'cerrada' ? 'var(--verde)' : o.estado === 'en_curso' ? 'var(--ambar)' : 'rgba(20,23,15,.1)'};color:${o.estado === 'planificada' ? 'var(--tinta)' : '#fff'}">${esc(estadoObraTxt(o))}</span>
+          <span class="badge" style="background:${o.estado === 'finalizada' || o.estado === 'cerrada' ? 'var(--verde)' : o.estado === 'en_curso' ? 'var(--ambar)' : 'rgba(20,23,15,.1)'};color:${o.estado === 'planificada' || o.estado === 'en_curso' ? 'var(--tinta)' : '#fff'}">${esc(estadoObraTxt(o))}</span>
         </div>
         ${direccionObra(o) ? `<div class="sub" style="margin-top:4px">${esc(direccionObra(o))}</div>` : ''}
         ${av ? `<div class="row" style="justify-content:space-between;margin-top:8px"><span class="tiny">Avance · ${av.hechas} de ${av.total} fases</span><span class="num" style="font-size:13px">${av.pct} %</span></div><div class="prog"><i style="width:${av.pct}%"></i></div>` : ''}
@@ -15329,6 +15573,9 @@ const DOC_CSS = `<style>
 .bd .grd th.num{text-align:right}
 .bd .grd td{border-left:.5pt solid #1a1a1a;border-right:.5pt solid #1a1a1a;border-bottom:.5pt solid #bfbfbf;padding:1.1mm 2mm}
 .bd .grd tr:last-child td{border-bottom:.5pt solid #1a1a1a}
+.bd .grd.cmp th{padding:.8mm 2mm}
+.bd .grd.cmp td{padding:.35mm 2mm;font-size:8pt;line-height:1.2}
+.bd .grd.cmp tr.fds td{background:#f2f2f2;color:#8c8c8c}
 .bd .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .bd .sub td{background:#fff4cc;font-weight:700;border:.5pt solid #1a1a1a}
 .bd .tot td{background:#fabf10;font-weight:700;font-size:10.5pt;border:.5pt solid #1a1a1a;padding:1.8mm 2mm;white-space:nowrap;text-transform:uppercase}
@@ -15349,10 +15596,12 @@ const DOC_CSS = `<style>
 .bd .val .k{display:inline-block;background:#fabf10;color:#1a1a1a;font-weight:700;padding:0 1mm;margin-right:1mm}
 </style>`;
 // Cabecera de control. `ref` es el número del documento (PT-0012, mes…).
+// «Nº» solo delante de un número o un código (PT-0012); no delante de «Noviembre de 2026».
+const refEsNumero = (ref) => /^\d/.test(String(ref)) || /^[A-Z]{1,5}-[A-Z0-9]*\d/.test(String(ref));
 function docCabecera(titulo, codigo, ref, fecha, rev) {
   return `<table class="ctl"><tr>
     <td rowspan="2" style="width:46mm;text-align:center;padding:2mm"><img src="logo-trans.png?v=5" alt="BENSOL" style="height:15mm;max-width:42mm"></td>
-    <td rowspan="2" class="tt" style="font-size:15pt;text-align:center">${esc(titulo)}${ref ? `<div style="font:400 9pt Arial,sans-serif;letter-spacing:0;text-transform:none;margin-top:1mm">Nº ${esc(ref)}</div>` : ''}</td>
+    <td rowspan="2" class="tt" style="font-size:15pt;text-align:center">${esc(titulo)}${ref ? `<div style="font:400 9pt Arial,sans-serif;letter-spacing:0;text-transform:none;margin-top:1mm">${refEsNumero(ref) ? 'Nº ' : ''}${esc(ref)}</div>` : ''}</td>
     <td class="lb">Documento</td><td class="vl">${esc(codigo)}</td></tr>
     <tr><td class="lb">Rev. / Fecha</td><td class="vl">${esc(rev || '00')} · ${esc(fecha || '')}</td></tr>
   </table><div class="acc"></div>`;
@@ -15372,11 +15621,13 @@ function docDatos(pares) {
 const docFoto = (src) => `<div style="width:55mm;height:41mm;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#f2f2f2"><img src="${esc(src)}" alt="" style="display:block;max-width:100%;max-height:100%;width:auto;height:auto"></div>`;
 // Validación digital (sustituye a la firma manuscrita): nombre, rol y una
 // línea en mono con fecha/hora y referencia del documento.
-function docValidado(nombre, rol, cuando, ref) {
+// Con `soloEmitido` (autor que no es jefe ni Administración) no se afirma que
+// esté validado: pone «Emitido por».
+function docValidado(nombre, rol, cuando, ref, soloEmitido) {
   const d = cuando ? new Date(cuando) : new Date();
   const ts = isNaN(d) ? '' : fechaDoc(d.toISOString()) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-  return `<div class="val"><div class="n">${esc(nombre || '—')}</div><div class="r">${esc(rol)}</div>
-    <div class="l"><span><span class="k">✓</span>VALIDADO DIGITALMENTE</span><span>${esc(ts)}${ref ? ' · Nº ' + esc(ref) : ''}</span></div></div>`;
+  return `<div class="val">${soloEmitido ? '<div class="r" style="margin:0 0 .6mm">Emitido por</div>' : ''}<div class="n">${esc(nombre || '—')}</div><div class="r">${esc(rol)}</div>
+    <div class="l"><span>${soloEmitido ? 'REGISTRO DIGITAL' : '<span class="k">✓</span>VALIDADO DIGITALMENTE'}</span><span>${esc(ts)}${ref ? ' · Nº ' + esc(ref) : ''}</span></div></div>`;
 }
 function docPie() {
   return `<div class="pie"><div>${esc(S.empresa || 'BENSOL Ingeniería, S.R.L.')}${S.cif ? ' · CIF ' + esc(S.cif) : ''} · C/ Can Calafat 21, Nave 1, Pol. Ind. Son Oms · 07199 Palma (Illes Balears)</div><div style="white-space:nowrap">info@bensolic.es · www.bensolic.es</div></div>`;
@@ -15403,7 +15654,12 @@ function imprimirParte(p) {
 }
 function imprimirParteHTML(p) {
   const o = obraById(p.obraId) || { titulo: '—', cliente: '' };
-  const autor = userById(p.autorId).nombre;
+  const autorU = userById(p.autorId);
+  const autor = autorU.nombre;
+  const valida = validaDoc(autorU.rol);
+  const conf = firmaParte(p);
+  // Vista previa: «pendiente» solo si se va a pedir la firma.
+  const pendiente = p._previa && !p.firma && p.pedirFirma && !p.clienteAusente;
   const mats = p.mats.filter((m) => m.nombre && m.nombre.trim());
   const el = $('#print');
   el.innerHTML = DOC_CSS + `<div class="bd">
@@ -15424,11 +15680,11 @@ function imprimirParteHTML(p) {
     ${p.obs ? `<div class="sec">Observaciones del cliente</div><div class="box">${esc(p.obs)}</div>` : ''}
     <div class="fir">
       <div><div class="lb">Conforme cliente</div>
-        <div class="zn">${p._previa && !p.firma ? '<span style="font-weight:700;font-size:8pt;color:#5c5c5c;letter-spacing:.5pt">FIRMA PENDIENTE</span>' : imgFirma(p.firma) ? `<img src="${esc(imgFirma(p.firma))}" style="max-width:100%;max-height:22mm">` : '<span style="font-style:italic;font-size:8pt;color:#5c5c5c;text-align:center">Cliente no presente en la finalización de los trabajos. Parte emitido sin firma del cliente.</span>'}</div>
-        <div class="nm">${p.firma ? esc(p.firmante || '') : p._previa ? 'Pendiente de firma' : 'Sin firma'}</div></div>
-      <div><div class="lb">Encargado · ${esc(S.empresa || 'BENSOL')}</div>
+        <div class="zn">${pendiente ? '<span style="font-weight:700;font-size:8pt;color:#5c5c5c;letter-spacing:.5pt">FIRMA PENDIENTE</span>' : imgFirma(p.firma) ? `<img src="${esc(imgFirma(p.firma))}" style="max-width:100%;max-height:22mm">` : `<span style="font-style:italic;font-size:8pt;color:#5c5c5c;text-align:center">${conf === 'ausente' ? 'Cliente no presente en la finalización de los trabajos. Parte emitido sin firma del cliente.' : 'Parte emitido sin firma del cliente.'}</span>`}</div>
+        <div class="nm">${p.firma ? esc(p.firmante || '') : pendiente ? 'Pendiente de firma' : conf === 'ausente' ? 'Cliente no presente' : 'Sin firma'}</div></div>
+      <div><div class="lb">Responsable · ${esc(S.empresa || 'BENSOL')}</div>
         <div class="zn" style="flex-direction:column;gap:1mm">
-          ${p._previa ? '<span style="font-weight:700;font-size:8pt;color:#5c5c5c;letter-spacing:.5pt">PENDIENTE DE VALIDAR</span>' : docValidado(autor, 'Encargado de obra', p.creado || (p.fecha ? p.fecha + 'T12:00' : null), p.ref)}</div>
+          ${p._previa ? `<span style="font-weight:700;font-size:8pt;color:#5c5c5c;letter-spacing:.5pt">${valida ? 'PENDIENTE DE VALIDAR' : 'PENDIENTE DE EMITIR'}</span>` : docValidado(autor, rolDoc(autorU.rol), p.creado || (p.fecha ? p.fecha + 'T12:00' : null), p.ref, !valida)}</div>
         <div class="nm">${esc(autor)}</div></div>
     </div>
     ${p.adjuntos.filter((a) => a.img && a.data).length ? `<div class="sec corte">Reportaje fotográfico</div>
@@ -15634,6 +15890,8 @@ document.addEventListener('click', (e) => {
   if (a === 'presuNuevo') return A.presuNuevo();
   if (a === 'presuAbrir') return A.presuAbrir(d.id);
   if (a === 'presuEditar') return A.presuEditar();
+  if (a === 'presuIva') return A.presuIva(d.v);
+  if (a === 'presuIvaGuardar') return A.presuIvaGuardar();
   if (a === 'presuAbrirAparte') return A.presuAbrirAparte();
   if (a === 'abrirAparte') return A.abrirAparte();
   if (a === 'presuPdf') return A.presuPdf();
@@ -15668,6 +15926,7 @@ document.addEventListener('click', (e) => {
   if (a === 'nuevaObra') return A.nuevaObra();
   if (a === 'editarObra') { e.stopPropagation(); return A.editarObra(d.id); }
   if (a === 'guardarObra') return A.guardarObra();
+  if (a === 'reintentarCarga') { Object.keys(carga).forEach((k) => { if (carga[k] === 'error') delete carga[k]; }); render(); return refrescarDatos().then(render); }
   if (a === 'cerrarObra') return A.cerrarObra(d.id);
   if (a === 'obraRango') return A.obraRango(d.r);
   if (a === 'imprimirHorasObra') return A.imprimirHorasObra();
@@ -15699,6 +15958,7 @@ document.addEventListener('click', (e) => {
   if (a === 'parteCancelar') return A.parteCancelar();
   if (a === 'togglePedirFirma') return A.togglePedirFirma();
   if (a === 'guardarTopeHoras') return A.guardarTopeHoras();
+  if (a === 'empresaGuardar') return A.empresaGuardar();
   if (a === 'parteCancelarSi') return A.parteCancelarSi();
   if (a === 'borrarFirma') return A.borrarFirma();
   if (a === 'guardarEnviar') return A.guardarEnviar(!!d.enviar);
@@ -16023,6 +16283,7 @@ document.addEventListener('input', (e) => {
   }
   if (!f) return;
   if (f.startsWith('vf')) return A.vf(f, t.dataset, t.value);
+  if (f === 'presuIvaNota') { if (V.presuVer) V.presuVer.ivaNota = t.value; return; }
   if (f === 'presuTlNumero') { clearTimeout(presuTlNumT); presuTlNumT = setTimeout(() => A.presuTlNumero(t.value), 900); return; }
   if (f === 'presuMotivoRechazo') { clearTimeout(V._tRech); V._tRech = setTimeout(() => A.presuMotivoRechazo(t.value), 800); return; }
   if (f === 'listaCompraCorreosTxt') return A.listaCompraCorreosTxt(t.value);   // sin repintar, para no perder el foco

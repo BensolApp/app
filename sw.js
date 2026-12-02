@@ -1,5 +1,5 @@
-const CACHE = 'bensol-v26';
-const ASSETS = ['./', './index.html', './manifest.webmanifest', './supabase-client.js', './supabase-auth.js', './supabase-db.js', './visitas-schemas.js', './visitas-form.js', './visitas-db.js', './presu-idiomas.js', './bc3-import.js', './partidas-calc.js', './facturas-recibidas.js', './icon-192.png?v=5', './icon-512.png?v=5', './icon-maskable.png?v=5', './logo-trans.png?v=5', './logo-blanco.png?v=5', './logo-s-blanco.png?v=5', './fondo-login.jpg', './icon-180.png?v=5', './vendor/html2canvas.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js'];
+const CACHE = 'bensol-v27';
+const ASSETS = ['./', './index.html', './manifest.webmanifest', './supabase-client.js', './supabase-auth.js', './supabase-db.js', './visitas-schemas.js', './visitas-form.js', './visitas-db.js', './presu-idiomas.js', './bc3-import.js', './partidas-calc.js', './facturas-recibidas.js', './icon-192.png?v=5', './icon-512.png?v=5', './icon-maskable.png?v=5', './logo-trans.png?v=5', './logo-blanco.png?v=5', './logo-s-blanco.png?v=5', './fondo-login.jpg', './icon-180.png?v=5', './vendor/html2canvas.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js', './vendor/supabase-js-2.119.0.esm.js'];
 
 // Al instalarse una versión nueva NO se activa sola: se queda esperando y la
 // app enseña el cartel de «Actualizar». Antes se activaba y recargaba por su
@@ -58,12 +58,25 @@ self.addEventListener('fetch', (e) => {
       // manda `max-age=600` y el navegador devolvía su copia de hasta 10
       // minutos sin preguntar: la app nueva estaba publicada y el móvil seguía
       // con la anterior.
-      fetch(req, { cache: 'no-cache' })
-        .then((res) => {
-          if (res && res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone()));
-          return res;
-        })
-        .catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html')))
+      // Si la red tarda más de 3,5 s (poca cobertura) se sirve la copia del
+      // caché; la respuesta de red, si llega después, la actualiza igual. Sin
+      // copia en caché se espera a la red. El respaldo a index.html es solo
+      // para navegaciones: a un .js nunca se le devuelve una página.
+      (async () => {
+        const red = fetch(req, { cache: 'no-cache' });
+        e.waitUntil(red.then((res) => {
+          if (!res || !res.ok) return;
+          const copia = res.clone();
+          return caches.open(CACHE).then((c) => c.put(req, copia));
+        }).catch(() => {}));
+        const tarde = new Promise((r) => setTimeout(r, 3500)).then(() => caches.match(req)).then((hit) => hit || red);
+        try { return await Promise.race([red, tarde]); } catch (err) {
+          const hit = await caches.match(req);
+          if (hit) return hit;
+          if (req.mode === 'navigate') { const idx = await caches.match('./index.html'); if (idx) return idx; }
+          throw err;
+        }
+      })()
     );
     return;
   }
@@ -77,7 +90,7 @@ self.addEventListener('fetch', (e) => {
       return fetch(req).then((res) => {
         if (res && res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone()));
         return res;
-      }).catch(() => caches.match('./index.html'));
+      }).catch((err) => (req.mode === 'navigate' ? caches.match('./index.html') : Promise.reject(err)));
     })
   );
 });

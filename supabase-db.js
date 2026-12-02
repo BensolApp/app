@@ -331,7 +331,7 @@ export async function ficharSalida(fichajeId, donde) {
   const d = donde || {};
   return unwrap(await supabase
     .from('fichajes')
-    .update(Object.assign({ salida: new Date().toISOString() }, // el trigger reescribe con now() del servidor
+    .update(Object.assign({ salida: d.hora || new Date().toISOString() }, // el trigger reescribe con now() del servidor (salvo jefe/admin)
       d.lat != null ? { salida_lat: d.lat, salida_lng: d.lng, salida_distancia_m: d.distancia_m, salida_lugar: d.lugar } : {},
       d.lugar === 'administracion' ? { salida_lugar: 'administracion' } : {}))
     .eq('id', fichajeId)
@@ -463,6 +463,18 @@ function acotarPorParte(q, parteId) {
 
 export async function crearParte(parte) {
   return unwrap(await supabase.from('partes').insert(parte).select().single());
+}
+
+// El parte con sus horas, materiales, fases y reparto en una sola llamada y una
+// sola transacción (sql/etapa117). Idempotente por `p.id`. Devuelve null si la
+// función aún no está en el servidor: entonces se guarda por el camino de siempre.
+export async function crearParteCompleto(p) {
+  const { data, error } = await supabase.rpc('crear_parte', { p });
+  if (error) {
+    if (error.code === 'PGRST202' || (/crear_parte/.test(error.message || '') && /schema cache|could not find|does not exist/i.test(error.message || ''))) return null;
+    throw new Error(error.message);
+  }
+  return data;
 }
 
 export async function actualizarParte(id, cambios) {
@@ -931,7 +943,7 @@ export default {
   fichajeAbierto, ficharEntrada, ficharSalida, corregirFichaje, crearFichajeManual, importarFichajes, borrarFichaje,
   fichajesDelDia, listarFichajes, escucharFichajes,
   listarPartes, crearParte, actualizarParte, guardarHorasParte, guardarMaterialesParte,
-  listarHorasPartes, listarMaterialesPartes, borrarParte, enviarParteCorreo,
+  listarHorasPartes, listarMaterialesPartes, borrarParte, enviarParteCorreo, crearParteCompleto,
   subirAdjunto, listarAdjuntosPartes, urlsFirmadas, descargarAdjunto, borrarAdjunto,
   subirAvatar, urlsFirmadasAvatar, guardarMiAvatar, guardarAvatarDe, borrarAvatar,
   guardarPlanillaFirmada,
