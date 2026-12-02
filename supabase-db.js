@@ -95,6 +95,13 @@ export async function enlazarPresupuesto(presupuestoId, obraId) {
     : { obra_id: null };
   return unwrap(await supabase.from('presupuestos').update(cambios).eq('id', presupuestoId).select('id, obra_id').single());
 }
+/* Margen por obra (sql/etapa120): todas las obras y el desglose por capítulo/partida. */
+export async function margenObras() {
+  return unwrap(await supabase.from('v_obra_margen').select('*')) || [];
+}
+export async function margenObraPartidas(obraId) {
+  return unwrap(await supabase.rpc('margen_obra_partidas', { p_obra: obraId })) || [];
+}
 /** Coste de la hora de cada empleado, con histórico. */
 export async function listarCostesEmpleados() {
   return unwrap(await supabase.from('empleado_costes').select('*').order('desde', { ascending: false })) || [];
@@ -940,7 +947,7 @@ export async function borrarImputacion(id) {
 export default {
   listarEmpleados, crearEmpleado, actualizarEmpleado,
   listarObras, crearObra, actualizarObra, borrarObra,
-  economiaObra, costesObra, anadirCosteObra, borrarCosteObra, enlazarPresupuesto, listarCostesEmpleados, guardarCosteEmpleado,
+  economiaObra, margenObras, margenObraPartidas, costesObra, anadirCosteObra, borrarCosteObra, enlazarPresupuesto, listarCostesEmpleados, guardarCosteEmpleado,
   listarPlanificacion, crearPlanificacion, actualizarPlanificacion, borrarPlanificacion, obrasSinPlanificar, partesFueraDePlan, revisarParteFueraDePlan,
   listarFases, actualizarFase, crearFase, borrarFase, guardarAvanceParte, avanceDeParte, generarFasesObra, listarPlantillasFases, guardarPlantillaFase,
   empleadosDeObra, listarAsignaciones, asignarEmpleadoAObra, quitarEmpleadoDeObra,
