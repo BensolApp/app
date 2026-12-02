@@ -5,15 +5,21 @@
 // un trimestre (por defecto, el trimestre natural anterior en Europe/Madrid)
 // deja en Drive, dentro de la carpeta «03 Gestoría (paquetes trimestrales)»:
 //
-//   <DRIVE_CARPETA_GESTORIA>/<AAAA-T#>/
-//     Facturas recibidas <MARCA> <AAAA-T#>.xlsx
-//        hoja «Facturas»:   una fila por factura REVISADA o PAGADA cuya fecha de
-//                           factura cae en el trimestre (fecha, proveedor, CIF,
-//                           nº, base, IVA, total, estado, obra, enlace Drive) y
-//                           fila de totales.
+//   <DRIVE_CARPETA_GESTORIA>/<AAAA>/<AAAA-T#>/     (año y trimestre naturales;
+//                                                   las subcarpetas se crean si faltan)
+//     <MARCA> <AAAA-T#> Facturas recibidas.xlsx
+//        hoja «Facturas»:   cabecera (marca, trimestre, fecha de generación,
+//                           «Incluye solo facturas revisadas/pagadas») y una fila
+//                           por factura REVISADA o PAGADA cuya fecha de factura
+//                           cae en el trimestre, por fecha y proveedor (fecha,
+//                           proveedor, CIF, nº, concepto, base, IVA, total,
+//                           estado, obra, enlace Drive), con totales al pie.
 //        hoja «Pendientes»: las pendientes de revisión del trimestre (por fecha
 //                           de factura o, si no la tienen, por fecha de subida).
-//     «AAMMDD Proveedor Nº.pdf» de cada factura (copiado desde Storage).
+//     «AAMMDD Proveedor Nº.pdf» de cada factura revisada/pagada (desde Storage).
+//     Las pendientes NO llevan PDF: solo la hoja «Pendientes» y el aviso.
+//
+// DRIVE_CARPETA_GESTORIA es una carpeta FIJA (no cambia cada año).
 //
 // IDEMPOTENTE: si la carpeta del trimestre ya existe se reutiliza, el Excel se
 // reemplaza (mismo archivo, mismo enlace) y solo se suben los PDF que falten.
@@ -122,7 +128,8 @@ async function tokenDeGoogle(id: string, secreto: string, refresh: string) {
 
 const comillas = (s: string) => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
-async function carpetaTrimestre(token: string, raiz: string, nombre: string, guardada: string | null) {
+// Subcarpeta «nombre» dentro de «raiz»: la guardada si sigue viva, la que ya exista o una nueva.
+async function carpetaHija(token: string, raiz: string, nombre: string, guardada: string | null) {
   const cab = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
   if (guardada) {
     const r = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(guardada)}?fields=id,trashed,webViewLink&supportsAllDrives=true`, { headers: cab });
@@ -130,7 +137,7 @@ async function carpetaTrimestre(token: string, raiz: string, nombre: string, gua
   }
   const q = encodeURIComponent(`'${comillas(raiz)}' in parents and name = '${comillas(nombre)}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`);
   const busca = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,webViewLink)&pageSize=1&supportsAllDrives=true&includeItemsFromAllDrives=true`, { headers: cab });
-  if (!busca.ok) throw new Error('no se pudo leer la carpeta de la gestoría (¿id de DRIVE_CARPETA_GESTORIA correcto?)');
+  if (!busca.ok) throw new Error(`no se pudo leer la carpeta de la gestoría para crear «${nombre}» (¿id de DRIVE_CARPETA_GESTORIA correcto?)`);
   const d = await busca.json().catch(() => ({}));
   if (d.files?.length) return { id: d.files[0].id as string, url: d.files[0].webViewLink as string };
   const crea = await fetch('https://www.googleapis.com/drive/v3/files?fields=id,webViewLink&supportsAllDrives=true', {
@@ -138,7 +145,7 @@ async function carpetaTrimestre(token: string, raiz: string, nombre: string, gua
     body: JSON.stringify({ name: nombre, mimeType: 'application/vnd.google-apps.folder', parents: [raiz] }),
   });
   const c = await crea.json().catch(() => ({}));
-  if (!crea.ok || !c.id) throw new Error('no se pudo crear la carpeta del trimestre: ' + (c.error?.message || crea.status));
+  if (!crea.ok || !c.id) throw new Error(`no se pudo crear la carpeta «${nombre}»: ` + (c.error?.message || crea.status));
   return { id: c.id as string, url: (c.webViewLink as string) || `https://drive.google.com/drive/folders/${c.id}` };
 }
 
@@ -214,26 +221,30 @@ const fec = (iso: string | null): Celda => { const s = serial(iso); return s == 
 
 export function excelDelTrimestre(marca: string, trim: string, facturas: Factura[], pendientes: Factura[], obras: Map<string, string>) {
   const empresa = MARCAS[marca]?.empresa || marca;
-  const cab = ['Fecha', 'Proveedor', 'CIF', 'Nº factura', 'Base', 'IVA', 'Total', 'Estado', 'Obra', 'Enlace Drive'];
+  const cab = ['Fecha', 'Proveedor', 'CIF', 'Nº factura', 'Concepto', 'Base', 'IVA', 'Total', 'Estado', 'Obra', 'Enlace Drive'];
+  const generado = new Date().toLocaleString('es-ES', { timeZone: 'Europe/Madrid', dateStyle: 'short', timeStyle: 'short' });
   const filas: Celda[][] = [
     [txt(`${empresa} · Facturas recibidas · ${trim}`)],
-    [txt(`Generado el ${new Date().toLocaleString('es-ES', { timeZone: 'Europe/Madrid' })} · revisadas y pagadas, por fecha de factura`)],
+    [txt(`Marca: ${marca} · Trimestre: ${trim} · Generado: ${generado} · Incluye solo facturas revisadas/pagadas (por fecha de factura)`)],
     [],
     cab.map(txt),
   ];
+  // Por fecha y, dentro del día, por proveedor.
+  facturas = [...facturas].sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || ''))
+    || String(a.proveedor || '').localeCompare(String(b.proveedor || ''), 'es', { sensitivity: 'base' }));
   let base = 0, iva = 0, total = 0;
   for (const f of facturas) {
     base += Number(f.base) || 0; iva += Number(f.iva) || 0; total += Number(f.total) || 0;
     const enlace: Celda = f.drive_url ? { t: 's', v: 'Abrir', l: { Target: f.drive_url } } : txt('');
-    filas.push([fec(f.fecha), txt(f.proveedor), txt(f.cif), txt(f.numero), num(f.base), num(f.iva), num(f.total),
+    filas.push([fec(f.fecha), txt(f.proveedor), txt(f.cif), txt(f.numero), txt(f.concepto), num(f.base), num(f.iva), num(f.total),
       txt(ESTADOS[f.estado] || f.estado), txt(f.obra_id ? obras.get(f.obra_id) || '' : ''), enlace]);
   }
   filas.push([]);
-  filas.push([txt('TOTAL'), txt(`${facturas.length} factura${facturas.length === 1 ? '' : 's'}`), txt(''), txt(''),
+  filas.push([txt('TOTAL'), txt(`${facturas.length} factura${facturas.length === 1 ? '' : 's'}`), txt(''), txt(''), txt(''),
     num(red(base)), num(red(iva)), num(red(total))]);
   const hoja = XLSX.utils.aoa_to_sheet(filas);
-  hoja['!cols'] = [{ wch: 11 }, { wch: 34 }, { wch: 12 }, { wch: 16 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 28 }, { wch: 10 }];
-  hoja['!autofilter'] = { ref: `A4:J${Math.max(4, 4 + facturas.length)}` };
+  hoja['!cols'] = [{ wch: 11 }, { wch: 34 }, { wch: 12 }, { wch: 16 }, { wch: 30 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 28 }, { wch: 10 }];
+  hoja['!autofilter'] = { ref: `A4:K${Math.max(4, 4 + facturas.length)}` };
 
   const pfilas: Celda[][] = [
     [txt(`Pendientes de revisar · ${trim}`)],
@@ -295,12 +306,14 @@ async function hacerPaquete(admin: any, marca: string, trim: string, origen: str
   const token = await tokenDeGoogle(CID, CSEC, REF);
 
   const { data: previo } = await admin.from('paquetes_gestoria').select('carpeta_id, excel_id').eq('marca', marca).eq('trimestre', trim).maybeSingle();
-  const carpeta = await carpetaTrimestre(token, RAIZ, trim, previo?.carpeta_id || null);
+  // <raíz fija>/<AAAA>/<AAAA-T#>/
+  const carpetaAnio = await carpetaHija(token, RAIZ, String(lim.anio), null);
+  const carpeta = await carpetaHija(token, carpetaAnio.id, trim, previo?.carpeta_id || null);
   const enCarpeta = await archivosDe(token, carpeta.id);
   const nombres = new Set(enCarpeta.map((x) => x.name));
 
   // Excel: reemplazar el que haya (por id guardado o por nombre) o crearlo.
-  const nombreExcel = `Facturas recibidas ${marca} ${trim}.xlsx`;
+  const nombreExcel = `${marca} ${trim} Facturas recibidas.xlsx`;
   const excelPrevio = enCarpeta.find((x) => x.id === previo?.excel_id) || enCarpeta.find((x) => x.name === nombreExcel);
   const excel = excelPrevio
     ? await reemplazarEnDrive(token, excelPrevio.id, xlsx.bytes, MIME_XLSX)
