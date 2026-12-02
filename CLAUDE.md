@@ -61,7 +61,7 @@ Negro `#1A1A1A`; amarillo `#FABF10` solo en acentos y TOTAL; gris de etiquetas `
 
 ## Pendiente
 
-- «Subir factura»: etapas 112 y 114 aplicadas y Edge Function `factura-recibida` desplegada. Probar con una factura real.
+- «Subir factura»: etapas 112 y 114 aplicadas, `factura-recibida` v6 desplegada (respeta la visibilidad por obra de la etapa119) y una factura real ya archivada en Drive. Falta probar con un encargado.
 - Precios solo para quien ve costes: etapa116 aplicada. Pendiente de decidir: el colaborador sigue viendo importes de sus presupuestos.
 - Arreglos de la revisión (rama `arreglos-fable-a`): aplicar `sql/etapa117_crear_parte.sql` (guardado del parte en una llamada) y `sql/etapa118_presupuesto_iva.sql` (IVA 21/10/0), y desplegar `presupuesto-cliente` con la propuesta de `supabase/functions/presupuesto-cliente/index.ts` (copiada a mano del código desplegado: comparar antes con `get_edge_function`). `enviar-parte` aún pone «cliente no presente» cuando no hay firma: usar `datos.conformidad`. Fichaje sin red de operarios: el servidor pone la hora de envío, no la del móvil (decidir).
 - `sql/etapa110_tope_horas_dia.sql`: escrita, sin aplicar.
