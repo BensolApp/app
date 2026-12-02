@@ -488,6 +488,28 @@ export async function crearParteCompleto(p) {
   return data;
 }
 
+// Corregir un parte ya guardado (sql/etapa121): texto, horas y materiales en una
+// transacción, con registro de quién y cuándo. Idempotente por `p.edicion_id`.
+// Devuelve null si la función aún no está en el servidor.
+export async function actualizarParteCompleto(p) {
+  const { data, error } = await supabase.rpc('actualizar_parte', { p });
+  if (error) {
+    if (error.code === 'PGRST202' || (/actualizar_parte/.test(error.message || '') && /schema cache|could not find|does not exist/i.test(error.message || ''))) return null;
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+// Fichas de trabajadores externos y subcontratas (sql/etapa122).
+export async function listarExternos() {
+  return unwrap(await supabase.from('externos').select('id, nombre, empresa, categoria, activo').order('nombre'));
+}
+export async function guardarExterno(fila) {
+  const { id, ...campos } = fila;
+  if (id) return unwrap(await supabase.from('externos').update(campos).eq('id', id).select().single());
+  return unwrap(await supabase.from('externos').insert(campos).select().single());
+}
+
 export async function actualizarParte(id, cambios) {
   return unwrap(await supabase.from('partes').update(cambios).eq('id', id).select().single());
 }
@@ -955,6 +977,7 @@ export default {
   fichajesDelDia, listarFichajes, escucharFichajes,
   listarPartes, crearParte, actualizarParte, guardarHorasParte, guardarMaterialesParte,
   listarHorasPartes, listarMaterialesPartes, borrarParte, enviarParteCorreo, crearParteCompleto,
+  actualizarParteCompleto, listarExternos, guardarExterno,
   subirAdjunto, listarAdjuntosPartes, urlsFirmadas, descargarAdjunto, borrarAdjunto,
   subirAvatar, urlsFirmadasAvatar, guardarMiAvatar, guardarAvatarDe, borrarAvatar,
   guardarPlanillaFirmada,
