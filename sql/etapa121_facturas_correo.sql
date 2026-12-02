@@ -19,13 +19,11 @@
 --      por comas). No pisa valores ya puestos.
 --   4. pg_cron `facturas-correo`: 06:10 y 06:40 UTC todos los días (07:10 y
 --      07:40 en Madrid en invierno, 08:10 y 08:40 en verano). Llama a la
---      función con pg_net; la URL y la clave se leen de Vault
---      (`facturas_correo_url`, `facturas_correo_clave`). Si no están en Vault
---      no hace nada. Aquí NO se escribe ningún secreto.
+--      función con pg_net, con la misma clave que los demás cron: Vault
+--      `avisos_clave` (= secreto AVISOS_CLAVE de Edge Functions), cabecera
+--      x-clave. Si no está en Vault no hace nada. Aquí NO se escribe ningún secreto.
 --
--- REQUIERE ANTES (pasos manuales, una vez):
---   select vault.create_secret('https://<proyecto>.supabase.co/functions/v1/facturas-correo', 'facturas_correo_url');
---   select vault.create_secret('<la misma clave que el secreto CRON_SECRET>', 'facturas_correo_clave');
+-- REQUIERE: nada nuevo (avisos_clave ya está en Vault y AVISOS_CLAVE en Edge Functions).
 --
 -- CÓMO REVERTIR:
 --   select cron.unschedule('facturas-correo');
@@ -34,7 +32,6 @@
 --     drop column if exists origen, drop column if exists gmail_msg_id,
 --     drop column if exists correo_de, drop column if exists correo_asunto;
 --   delete from public.ajustes where clave in ('facturas_correo_query', 'facturas_correo_excluir');
---   (y en Vault: delete from vault.secrets where name in ('facturas_correo_url', 'facturas_correo_clave');)
 -- =============================================================================
 
 -- 1. origen de la factura ------------------------------------------------------
@@ -99,11 +96,10 @@ on conflict (clave) do nothing;
 -- 4. cron diario --------------------------------------------------------------
 select cron.schedule('facturas-correo', '10,40 6 * * *', $cron$
   select net.http_post(
-    url     := (select decrypted_secret from vault.decrypted_secrets where name = 'facturas_correo_url'),
+    url     := 'https://qmlweijcckzdtnebhbdj.supabase.co/functions/v1/facturas-correo',
     headers := jsonb_build_object('Content-Type', 'application/json',
-                 'x-clave', (select decrypted_secret from vault.decrypted_secrets where name = 'facturas_correo_clave')),
+                 'x-clave', (select decrypted_secret from vault.decrypted_secrets where name = 'avisos_clave')),
     body    := '{"max": 10}'::jsonb,
     timeout_milliseconds := 150000)
-  where exists (select 1 from vault.decrypted_secrets where name = 'facturas_correo_url')
-    and exists (select 1 from vault.decrypted_secrets where name = 'facturas_correo_clave');
+  where exists (select 1 from vault.decrypted_secrets where name = 'avisos_clave');
 $cron$);

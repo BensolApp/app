@@ -7,7 +7,7 @@
 //      dentro de un rango de fechas, quitando los enviados a las direcciones de
 //      `facturas_correo_excluir` (p. ej. la gestoría; lista separada por comas);
 //   2. por cada adjunto PDF aún no procesado llama a `factura-recibida`
-//      (accion «extraer», cabecera x-clave = CRON_SECRET): MISMO flujo que
+//      (accion «extraer», cabecera x-clave = AVISOS_CLAVE): MISMO flujo que
 //      «Subir factura» (bucket, IA, fila en `facturas_recibidas` en
 //      «pendiente_revision» con la confianza de la IA), con origen «correo»;
 //   3. apunta cada adjunto en `facturas_correo_procesados` (idempotencia: un
@@ -15,7 +15,7 @@
 //      SHA-256 del PDF: el mismo PDF en otro buzón (copia, reenvío) se omite.
 //
 // QUIÉN LA LLAMA
-//   - pg_cron (etapa121), cabecera x-clave = CRON_SECRET. Sin fechas: últimos 3 días.
+//   - pg_cron (etapa121), cabecera x-clave = AVISOS_CLAVE. Sin fechas: últimos 3 días.
 //   - Administración desde la app («Importar del correo») con su sesión y
 //     { desde, hasta } (AAAA-MM-DD, ambos incluidos) para el atrasado; opcional
 //     { buzon: 'correo@…' } para leer solo uno, { modelo } y { max }.
@@ -27,8 +27,8 @@
 //   GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET        cliente OAuth de Google (uno por marca)
 //   GMAIL_REFRESH_TOKEN, GMAIL_REFRESH_TOKEN_2 … _5   un token por buzón
 //     (scope https://www.googleapis.com/auth/gmail.readonly)
-//   CRON_SECRET   clave compartida con pg_cron (Vault) y con `factura-recibida`
-//   (Marès: MARES_GMAIL_*; CRON_SECRET es común). Nunca en el código ni en Git.
+//   AVISOS_CLAVE   clave compartida con pg_cron (Vault) y con `factura-recibida`
+//   (Marès: MARES_GMAIL_*; AVISOS_CLAVE es común). Nunca en el código ni en Git.
 //
 // DESPLIEGUE: verify_jwt false; la clave o la sesión y el rol se validan aquí.
 // =============================================================================
@@ -119,7 +119,7 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Método no permitido.' }, 405);
   const inicio = Date.now();
 
-  const CRON = Deno.env.get('CRON_SECRET') || '';
+  const CRON = Deno.env.get('AVISOS_CLAVE') || '';
   const URL_SB = Deno.env.get('SUPABASE_URL')!;
   const admin = createClient(URL_SB, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 
@@ -134,7 +134,7 @@ Deno.serve(async (req) => {
     const { data: yo } = await comoUsuario.from('empleados').select('id, rol, activo').eq('user_id', user.id).maybeSingle();
     if (!yo || yo.activo === false || yo.rol !== 'admin') return json({ error: 'Solo Administración importa del correo.' }, 403);
   }
-  if (CRON.length < 16) return json({ error: 'Falta el secreto CRON_SECRET (mín. 16 caracteres) en Supabase.' }, 500);
+  if (CRON.length < 16) return json({ error: 'Falta el secreto AVISOS_CLAVE (mín. 16 caracteres) en Supabase.' }, 500);
 
   let b: Record<string, unknown> = {};
   try { b = await req.json(); } catch { /* cuerpo vacío: valores por defecto */ }
@@ -156,9 +156,11 @@ Deno.serve(async (req) => {
   const sufijo = marca === 'BENSOL' ? '' : '_' + marca.toLowerCase();
   const { data: aj } = await admin.from('ajustes').select('clave, valor').in('clave', ['facturas_correo_query' + sufijo, 'facturas_correo_excluir' + sufijo]);
   const ajuste = (k: string) => String((aj || []).find((x) => x.clave === k + sufijo)?.valor || '').trim();
-  const excluir = ajuste('facturas_correo_excluir').split(/[,;\s]+/).filter((x) => CORREO.test(x));
+  // Direcciones o dominios (p. ej. la gestoría): se excluye lo que venga de, vaya a o tenga en copia.
+  const excluir = ajuste('facturas_correo_excluir').split(/[,;\s]+/).map((x) => x.replace(/^@/, ''))
+    .filter((x) => CORREO.test(x) || /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(x));
   const consulta = [ajuste('facturas_correo_query') || QUERY_DEFECTO,
-    ...excluir.map((x) => `-to:${x} -cc:${x}`),
+    ...excluir.map((x) => `-from:${x} -to:${x} -cc:${x}`),
     `after:${epoch(desde) - 7200}`, `before:${epoch(sumaDia(hasta, 1)) + 7200}`].join(' ');
 
   let usados = 0, importadas = 0, omitidas = 0, cortado = false, porRevisar = 0, total = 0, yaHechos = 0;

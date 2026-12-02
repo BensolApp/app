@@ -23,13 +23,13 @@
 //   GOOGLE_CLIENT_ID / _SECRET / _REFRESH_TOKEN  los de parte-drive
 //   DRIVE_CARPETA_PARTES                      raíz de las carpetas por obra (la de parte-drive)
 //   DRIVE_CARPETA_FACTURAS_RECIBIDAS          id de «03 CONTABILIDAD/2026-27/02 Facturas recibidas»
-//   CRON_SECRET                               clave compartida con `facturas-correo` (etapa121)
+//   AVISOS_CLAVE                               clave compartida con `facturas-correo` (etapa121)
 //   (Marès: MARES_GOOGLE_*, MARES_DRIVE_CARPETA_PARTES, MARES_DRIVE_CARPETA_FACTURAS_RECIBIDAS;
 //    los GOOGLE_* caen a los de BENSOL si no existen)
 //
 // DESPLIEGUE: verify_jwt false; la sesión y el rol se validan aquí dentro.
 // SISTEMA (etapa121): la función `facturas-correo` llama a «extraer» con la
-// cabecera x-clave = secreto CRON_SECRET (sin sesión). Solo puede «extraer»;
+// cabecera x-clave = secreto AVISOS_CLAVE (sin sesión). Solo puede «extraer»;
 // la fila queda sin autor (creado_por null, la revisa quien ve costes) y con
 // origen «correo» y el id del mensaje de Gmail. Puede pedir un modelo más
 // barato (claude-sonnet-5-5 / claude-haiku-5-5) para el atrasado.
@@ -264,7 +264,7 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Método no permitido.' }, 405);
 
   // Llamada del sistema (facturas-correo) con el secreto compartido: solo «extraer».
-  const claveSistema = Deno.env.get('CRON_SECRET') || '';
+  const claveSistema = Deno.env.get('AVISOS_CLAVE') || '';
   const esSistema = claveSistema.length >= 16 && mismoTexto(req.headers.get('x-clave') || '', claveSistema);
   let yo: { id: string | null; rol: string; activo?: boolean } | null = null;
   if (esSistema) yo = { id: null, rol: 'sistema' };
