@@ -2874,7 +2874,10 @@ const veFasesComunes = () => veCostes();
 // Quién planifica (sql/etapa67): la oficina, presupuestos y Administración; el
 // jefe, en sus obras (sql/etapa119: la base solo le deja las que ve).
 // Los operarios van día a día: ven hoy y, desde las 14:00, mañana.
-const planifica = () => veCostes() || rol() === 'jefe';
+// Planificación semanal tras un interruptor de Ajustes («Mostrar planificación»),
+// apagado por defecto: no se usa todavía (dic-2026). Vale en este móvil.
+const puedePlanificar = () => veCostes() || rol() === 'jefe';
+const planifica = () => puedePlanificar() && !!S.opts.planificacion;
 const HORA_VER_MANANA = 14;
 const yaSeVeManana = () => new Date().getHours() >= HORA_VER_MANANA;
 const fasesDe = (obraId) => S.fases.filter((f) => f.obra_id === obraId && (veFasesComunes() || f.categoria || f.grupo)).sort((a, b) => a.orden - b.orden || String(a.nombre).localeCompare(String(b.nombre), 'es'));
@@ -3579,7 +3582,7 @@ async function sincronizarPlanMio() {
     // A jefes y operarios la base ya solo les da lo suyo (etapa 67): no se
     // filtra por el id del empleado, que depende de casar nombres. A la
     // oficina, que lo ve todo, sí.
-    V.planMio = planifica() ? filas.filter((f) => f.empleado_id === miEmpId()) : filas;
+    V.planMio = puedePlanificar() ? filas.filter((f) => f.empleado_id === miEmpId()) : filas;
     V.planCargado = true; V.planError = null;
   } catch (e) { V.planMio = []; V.planCargado = false; V.planError = msgError(e); }
 }
@@ -7393,9 +7396,10 @@ function imprimirHorasObra(obraId, rango) {
 function vAjustes() {
   const u = yo();
   // Sin «Registrar ubicación» ni «Aviso de fichaje»: no hacían nada (dic-2026).
-  const opts = esAdmin()
-    ? [['importesOperario', 'Operarios ven importes', 'Por defecto solo los jefes ven precios']]
-    : [];
+  const opts = [
+    ...(esAdmin() ? [['importesOperario', 'Operarios ven importes', 'Por defecto solo los jefes ven precios']] : []),
+    ...(puedePlanificar() ? [['planificacion', 'Mostrar planificación', 'Tablero semanal de quién va a cada obra. Apagado por defecto; vale solo en este móvil.']] : []),
+  ];
   return `<div class="hdr"><div class="h1">${esAdmin() ? 'Ajustes' : 'Perfil'}</div></div>
   <div class="scroll pad pb-nav">
     <div class="row g10" style="align-items:center;margin-bottom:16px">
@@ -11882,7 +11886,7 @@ function condicionesPresupuestoHTML(d, idioma) {
   idioma = idiomas.idiomaValido(idioma);
   const T = idiomas.textosPDF(idioma);
   const cli = (d.cliente && d.cliente.nombre) || '';
-  const validez = Number(d.validez_dias || 15) + Number(d.prorroga_dias || 0);
+  const validez = Number(d.validez_dias || VALIDEZ_DIAS_DEF) + Number(d.prorroga_dias || 0);
   const vence = typeof vencePresu === 'function' ? vencePresu(d) : null;
   const h = (t) => `<div class="sec corte" style="margin-top:4mm">${esc(t)}</div>`;
   const parrafo = (t) => `<div class="corte" style="font-size:8pt;line-height:1.4;color:#1a1a1a;margin-top:1mm">${esc(t)}</div>`;
@@ -12006,7 +12010,7 @@ function imprimirPresupuestoHTML(d, idioma, tr) {
       <tr class="tot"><td>${esc(T.total_con_iva)}</td><td class="num">${eur(tot.total)}</td></tr>
       ${d.iva_nota && iva !== 21 ? `<tr><td colspan="2" style="font-size:7.5pt;color:#5c5c5c">${esc(d.iva_nota)}</td></tr>` : ''}
     </table>
-    <div class="nota" style="margin-top:4mm">${esc(idiomas.rellena(T.pie, { n: Number(d.validez_dias || 15) + Number(d.prorroga_dias || 0) }))}</div>
+    <div class="nota" style="margin-top:4mm">${esc(idiomas.rellena(T.pie, { n: Number(d.validez_dias || VALIDEZ_DIAS_DEF) + Number(d.prorroga_dias || 0) }))}</div>
     ${docPie()}
     ${condicionesPresupuestoHTML(d, idioma)}
   </div>`;
@@ -12218,7 +12222,7 @@ A.presuEnviarRevisar = async () => {
   // En otro idioma, el asunto y el mensaje se traducen antes de confirmar,
   // para verlos tal como le llegarán al cliente (6-11-2026).
   s.trad = null;
-  if (s.v.idioma !== 'es') {
+  if (s.v.idioma !== 'es' && HEREDADO) {   // sin `traducir` desplegada: asunto y mensaje van como se escriben
     const textos = [String(s.v.asunto || '').trim(), String(s.v.mensaje || '').trim()].filter(Boolean);
     if (textos.length) {
       s.busy = true; s.paso = 'Traduciendo el mensaje…'; render();
@@ -12274,10 +12278,13 @@ A.presuFirmadoVer = async () => {
   catch (e) { avisar('No se pudo abrir el PDF firmado: ' + msgError(e)); }
 };
 
-/** Cuándo vence un presupuesto enviado: envío + validez (15 días) + prórroga. Null si no se ha enviado. */
+// Validez por defecto del presupuesto si la fila no trae validez_dias (la base
+// también pone 15 por defecto, y presupuesto-cliente). 15 días: decidido (dic-2026).
+const VALIDEZ_DIAS_DEF = 15;
+/** Cuándo vence un presupuesto enviado: envío + validez (VALIDEZ_DIAS_DEF) + prórroga. Null si no se ha enviado. */
 function vencePresu(d) {
   if (!d || !d.enviado_cliente_at) return null;
-  const t = new Date(d.enviado_cliente_at); t.setDate(t.getDate() + (Number(d.validez_dias) || 15) + (Number(d.prorroga_dias) || 0));
+  const t = new Date(d.enviado_cliente_at); t.setDate(t.getDate() + (Number(d.validez_dias) || VALIDEZ_DIAS_DEF) + (Number(d.prorroga_dias) || 0));
   return fechaLocal(t.toISOString());
 }
 /* Aviso de vencimiento al cliente, a mano (6-11-2026): antes salía solo. */
@@ -12367,7 +12374,7 @@ function seguimientoHTML(d) {
     ...(HEREDADO ? [['En Teamleader', d.tl_quotation_id ? 'subido' : 'sin subir', !!d.tl_quotation_id]] : []),
     ['Revisado', d.revisado_at ? fechaCorta(d.revisado_at) + (d.revisado_por ? ' · ' + agNombreEmp(d.revisado_por) : '') : 'pendiente de revisar', !!d.revisado_at],
     ['Enviado al cliente', d.enviado_cliente_at ? fechaCorta(d.enviado_cliente_at) + (d.enviado_cliente_por ? ' · ' + agNombreEmp(d.enviado_cliente_por) : '') : 'pendiente', !!d.enviado_cliente_at],
-    ['Validez', (() => { const v = vencePresu(d); if (!v) return (d.validez_dias || 15) + ' días desde el envío'; const vencido = v < hoyISO() && (d.respuesta_cliente || 'pendiente') === 'pendiente';
+    ['Validez', (() => { const v = vencePresu(d); if (!v) return (d.validez_dias || VALIDEZ_DIAS_DEF) + ' días desde el envío'; const vencido = v < hoyISO() && (d.respuesta_cliente || 'pendiente') === 'pendiente';
       return (vencido ? 'Vencido el ' : 'Hasta el ') + fechaCorta(v + 'T12:00') + (d.prorroga_dias ? ' · prórroga ' + d.prorroga_dias + ' días' : '') + (d.aviso_vencimiento_at ? ' · cliente avisado ' + fechaCorta(d.aviso_vencimiento_at) : ''); })(),
       !!d.enviado_cliente_at && !(vencePresu(d) < hoyISO() && (d.respuesta_cliente || 'pendiente') === 'pendiente')],
     ['Respuesta del cliente', d.respuesta_cliente && d.respuesta_cliente !== 'pendiente' ? { aceptado: 'Aceptado', rechazado: 'Rechazado', caducado: 'Caducado' }[d.respuesta_cliente] + (d.respondido_at ? ' · ' + fechaCorta(d.respondido_at) : '') : 'esperando', d.respuesta_cliente && d.respuesta_cliente !== 'pendiente'],
@@ -15537,7 +15544,7 @@ function sheet() {
         <div style="font:600 25px/1.15 var(--cond)">Falta activarlo</div>
         <div class="sub" style="margin-top:8px">${sinAcceso
           ? 'Crear accesos desde la app necesita la función <b>admin-usuarios</b> desplegada en Supabase (Edge Functions → Deploy → pegar <b>supabase/functions/admin-usuarios/index.ts</b>).'
-          : 'Para cambiar PINes desde aquí falta ejecutar <b>sql/etapa10_pin_admin.sql</b> en Supabase → SQL Editor. Se pega y ya está: no hay que desplegar nada.'}</div>
+          : 'No se pudo cambiar el PIN desde aquí (el servidor no respondió). Vuelve a intentarlo más tarde.'}</div>
         <div class="lbl" style="margin:14px 0 6px">Mientras tanto, a mano</div>
         <div class="card" style="background:rgba(20,23,15,.04)">
           <div class="tiny">1. Supabase → Authentication → Users</div>
