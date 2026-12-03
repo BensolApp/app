@@ -1,4 +1,4 @@
--- etapa121_editar_parte
+-- etapa125_editar_parte (antes etapa121_editar_parte: renumerada porque la 121 ya se usó)
 -- SIN APLICAR. Aplicar con apply_migration tras revisar. Publicar antes la web
 -- (la web solo enseña «Editar» si esta función existe; si no, avisa).
 --

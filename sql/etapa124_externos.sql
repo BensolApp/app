@@ -1,4 +1,4 @@
--- etapa122_externos
+-- etapa124_externos (antes etapa122_externos: renumerada porque la 122 ya se usó)
 -- SIN APLICAR. Aplicar con apply_migration tras revisar. Se puede aplicar antes
 -- o después de publicar la web: sin la tabla, el parte sigue con la mano extra
 -- escrita a mano de siempre.
