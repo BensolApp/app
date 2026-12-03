@@ -47,7 +47,7 @@ Negro `#1A1A1A`; amarillo `#FABF10` solo en acentos y TOTAL; gris de etiquetas `
    - revisar el `git diff` completo;
    - subir la caché de `sw.js`;
    - commit en español y push a `main` (nunca `--force`).
-2. **Base de datos**: migración nueva `etapaNNN_descripcion` (aplicadas hasta la 123, salvo 121_editar_parte y 122_externos; la siguiente libre es la 124; comprobar siempre con `list_migrations`), aditiva, con cabecera que explique qué hace y cómo revertir; aplicar con `apply_migration`. Revisar RLS y permisos (`anon` no debe tener acceso nuevo). Probar con SQL dentro de una transacción con `ROLLBACK`.
+2. **Base de datos**: migración nueva `etapaNNN_descripcion` (aplicadas hasta la 127; la siguiente libre es la 128; comprobar siempre con `list_migrations`), aditiva, con cabecera que explique qué hace y cómo revertir; aplicar con `apply_migration`. Revisar RLS y permisos (`anon` no debe tener acceso nuevo). Probar con SQL dentro de una transacción con `ROLLBACK`.
 3. **Edge Functions**: leer el código desplegado, cambio mínimo, comprobar sintaxis (`deno check` o `esbuild`), desplegar con `verify_jwt: false` (validan la sesión y el rol dentro del código), y revisar logs tras el despliegue. Guardar copia de la versión anterior.
 4. **Comprobar antes de dar algo por hecho**: SQL, logs de Supabase, estado en Resend (si pone «delivered» y no llega, mirar spam).
 5. Al cerrar un tema, resumir en 3-5 líneas qué cambia en «Pendiente».
@@ -63,7 +63,8 @@ Negro `#1A1A1A`; amarillo `#FABF10` solo en acentos y TOTAL; gris de etiquetas `
 
 - Facturas: `factura-recibida` v8 (visibilidad por obra + subcarpeta por proveedor + llamada del sistema). Importación de Gmail (etapa121, `facturas-correo`, cron 07:10/07:40) a la espera de `GMAIL_CLIENT_ID`/`_SECRET`/`GMAIL_REFRESH_TOKEN`, `_2`, `_3` (facturas@, bgonzalez@, info@; scope gmail.readonly). Excluye `martinquintana.com` (ajuste `facturas_correo_excluir`). Luego: atrasado jul-dic 2025 probando un día con Sonnet y midiendo coste. Falta probar «Subir factura» con un encargado.
 - Paquete gestoría (etapa123, `paquete-gestoria` v1, cron día 5 de ene/abr/jul/oct): falta guardar el secreto `DRIVE_CARPETA_GESTORIA` (carpeta fija «04 CONTABILIDAD/03 Gestoría») y una primera ejecución manual desde la app revisando logs.
-- Cron: todos usan la misma clave (Vault `avisos_clave` = secreto `AVISOS_CLAVE`, cabecera `x-clave`). `sql/etapa121_editar_parte.sql` y `sql/etapa122_externos.sql` (de otra rama) siguen sin aplicar: renumerar a 124+ antes de aplicarlas, porque 121 y 123 ya se usaron.
+- Cron: todos usan la misma clave (Vault `avisos_clave` = secreto `AVISOS_CLAVE`, cabecera `x-clave`).
+- Corregir parte y externos (03-12): etapas 124 externos, 125 editar parte, 126 reglas (firmado y enviado solo Administración, presupuestos no, reparto) y 127 (`actualizar_parte` sin leer `importe`) aplicadas; `parte-drive` v5 desplegada (`sustituir`). Falta fusionar la PR #20 (web) tras probarla en el móvil.
 - Decidir: retención IRPF en facturas recibidas (columna + lectura IA + Excel).
 - Precios solo para quien ve costes: etapa116 aplicada. Pendiente de decidir: el colaborador sigue viendo importes de sus presupuestos.
 - Etapas 110, 117, 118, 119 y 120 aplicadas. Queda: desplegar `presupuesto-cliente` con la propuesta de `supabase/functions/presupuesto-cliente/index.ts` (comparar antes con `get_edge_function`); `enviar-parte` aún pone «cliente no presente» cuando no hay firma (usar `datos.conformidad`); fichaje sin red: hora del servidor o del móvil (decidir).

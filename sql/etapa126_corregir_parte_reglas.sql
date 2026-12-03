@@ -1,5 +1,5 @@
 -- etapa126_corregir_parte_reglas
--- SIN APLICAR. Requiere la etapa125_editar_parte aplicada antes.
+-- APLICADA el 03-12-2026 (la 127 corrige actualizar_parte: sin importe). Requiere la etapa125_editar_parte aplicada antes.
 --
 -- Qué hace (respuestas de Benjamín a las preguntas del PR #18):
 --   1. Parte FIRMADO por el cliente (firma guardada) y aún no enviado: solo

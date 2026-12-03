@@ -1,9 +1,10 @@
 // =============================================================================
 // BENSOL · Edge Function `parte-drive`
 //
-// PROPUESTA v5 (SIN DESPLEGAR). Desplegada: v4. Cambio respecto a la v4: el
-// campo `sustituir` (al corregir un parte, se reemplaza el PDF que ya estaba en
-// Drive en lugar de subir otro numerado). Comparar antes con get_edge_function.
+// v5 (desplegada el 03-12-2026). Cambio respecto a la v4: el campo `sustituir`
+// (al corregir un parte, se reemplaza el PDF que ya estaba en Drive en lugar de
+// subir otro numerado). Volver a la v4 = quitar `archivoVivo`, `sustituir`, el
+// bloque «Corrección» y `drive_id` del select del parte.
 //
 // Sube a Google Drive el PDF de un parte de trabajo (con firma y fotos) que la
 // app acaba de generar. Dentro de la carpeta de partes se crea una carpeta por
