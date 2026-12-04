@@ -2395,19 +2395,20 @@ A.imprimirPlanillaFirmada = async () => {
 };
 // Copia a Google Drive el parte recién guardado, a la carpeta de su obra.
 // El PDF se dibuja aquí (con firma y fotos) y viaja a la función.
-async function subirParteDrive(p) {
+async function subirParteDrive(p, sustituir = false) {
   if (!p) return;
   V.okDrive = { estado: 'subiendo' }; render();
   try {
     await cargarFotosParte(p);
     imprimirParteHTML(p);
     const blob = await pdfDeImpresion();
-    const r = await Bensol.db.subirParteADrive(p.id, blob);
+    const r = await Bensol.db.subirParteADrive(p.id, blob, sustituir);
     V.okDrive = { estado: 'ok', archivo: (r && r.archivo) || '' };
   } catch (e) {
     V.okDrive = { estado: 'error', error: (e && e.message) || 'error' };
   }
   render();
+  return V.okDrive;
 }
 A.parteDrive = (id) => subirParteDrive(S.partes.find((x) => x.id === id));
 
@@ -5222,21 +5223,32 @@ A.verPdf = async (id) => {
 A.borrarParte = (id) => { V.sheet = { tipo: 'borrarParte', id }; render(); };
 // Corregir un parte ya guardado (etapa 121): descripción, incidencias, horas,
 // cuadrilla, materiales y fotos. Sin enviar: su autor, el encargado o
-// Administración. Enviado: solo Administración (queda registrado). La fecha,
-// la firma, el avance de fases y el reparto por partidas no se tocan aquí.
-const puedeEditarParte = (p) => !!p && p.estado !== 'anulado' && (p.estado === 'enviado' ? esAdmin() : (puedeCrear() || p.autorId === V.user.id));
+// Administración. Enviado o firmado por el cliente: solo Administración (queda
+// registrado). Presupuestos no corrige partes (etapa 126). La fecha, la firma y
+// el avance de fases no se tocan aquí; el reparto por partidas sí, si lo tenía.
+const puedeEditarParte = (p) => !!p && p.estado !== 'anulado' && rol() !== 'presupuestos'
+  && (p.estado === 'enviado' || p.firma ? esAdmin() : (puedeCrear() || p.autorId === V.user.id));
 A.editarParte = async (id) => {
   const p = S.partes.find((x) => x.id === id); if (!p) return;
-  if (!puedeEditarParte(p)) { avisar(p.estado === 'enviado' ? 'El parte ya está enviado: solo Administración puede corregirlo.' : 'No puedes corregir este parte.'); return; }
+  if (!puedeEditarParte(p)) { avisar(p.estado === 'enviado' ? 'El parte ya está enviado: solo Administración puede corregirlo.' : p.firma ? 'El cliente ya firmó este parte: solo Administración puede corregirlo.' : 'No puedes corregir este parte.'); return; }
   if (!navigator.onLine) { avisar('Sin conexión: para corregir un parte hace falta red.'); return; }
   // Horas de gente que ya no está en la lista (bajas): no se ven, pero se
   // conservan tal cual al guardar.
-  let sinFicha = [];
+  let sinFicha = [], repFilas = [];
   try {
     sinFicha = ((await Bensol.db.listarHorasPartes(id)) || [])
       .filter((h) => !localPorNombre(nombrePorEmpId[h.empleado_id]))
       .map((h) => ({ empleado_id: h.empleado_id, horas: Number(h.horas) || 0 }));
+    repFilas = (await Bensol.db.repartoDeParte(id)) || [];
   } catch (e) { avisar('No se pudo abrir el parte: ' + msgError(e)); return; }
+  // Reparto por partidas: solo si el parte ya lo tenía (los antiguos sin
+  // reparto se quedan sin él). Mismo formato que el borrador de un parte nuevo.
+  const repOrig = repFilas.map((r) => ({ capitulo_id: r.capitulo_id || null, partida_id: r.partida_id || null, texto_mano: r.texto_mano || null, horas: Number(r.horas) || 0 }));
+  const rep = repOrig.length ? repOrig.map((r) => ({
+    cap: r.capitulo_id || '__mano', par: r.partida_id || (r.capitulo_id && r.texto_mano ? '__mano' : ''),
+    mano: r.texto_mano || '', horas: repOrig.length > 1 ? r.horas : '',
+  })) : undefined;
+  if (rep) pptoDe(p.obraId);
   cargarExternos();
   const horas = { ...p.horas };
   const incluidos = Object.keys(horas).filter((k) => horas[k] > 0);
@@ -5244,8 +5256,9 @@ A.editarParte = async (id) => {
     id: p.id, obraId: p.obraId, fecha: p.fecha, autorId: p.autorId,
     desc: p.desc || '', horas, incluidos, extras: incluidos.filter(esExterno),
     mats: p.mats.map((m) => ({ ...m })), nivel: p.nivel || 'Sin incidencias', inc: p.inc || '',
-    adjuntos: [], obsTrabajo: p.obsTrabajo || '', email: p.email || '',
-    editar: { id: p.id, ref: p.ref, estado: p.estado, version: p.actualizado, adjExist: [...(p.adjuntos || [])], quitar: [], horasSinFicha: sinFicha, volver: V.view },
+    adjuntos: [], obsTrabajo: p.obsTrabajo || '', email: p.email || '', rep,
+    editar: { id: p.id, ref: p.ref, estado: p.estado, version: p.actualizado, adjExist: [...(p.adjuntos || [])], quitar: [], horasSinFicha: sinFicha, volver: V.view,
+      repOrig, totalOrig: incluidos.reduce((t, k) => t + (horas[k] || 0), 0) },
   };
   V.view = 'pEdit'; render();
 };
@@ -5255,8 +5268,11 @@ A.guardarEdicionParte = async () => {
   const d = V.draft; const ed = d && d.editar; if (!ed || V.parteBusy) return;
   sincronizarRuedas();
   if (!String(d.desc || '').trim()) { avisar('Describe los trabajos realizados.'); return; }
-  const eh = errorHorasParte(d); if (eh) { avisar(eh); return; }
+  const eh = errorHorasParte(d) || (ed.repOrig.length ? errorRepartoParte(d) : ''); if (eh) { avisar(eh); return; }
   if (!navigator.onLine) { avisar('Sin conexión: el parte no se ha corregido.'); return; }
+  // El reparto solo se manda si cambia (y con el presupuesto de la obra cargado).
+  const repNuevo = ed.repOrig.length ? repartoFilasDe(d) : [];
+  const repCambia = repNuevo.length > 0 && JSON.stringify(repNuevo) !== JSON.stringify(ed.repOrig);
   // Id de la edición generado en el móvil: reintentar tras un corte no la repite.
   if (!ed.edicionId) ed.edicionId = crypto.randomUUID();
   V.parteBusy = true; render();
@@ -5276,12 +5292,14 @@ A.guardarEdicionParte = async () => {
       horas,
       materiales: d.mats.filter((m) => m.nombre.trim()).map((m) => ({ id: m.id, nombre: m.nombre.trim(), cantidad: m.cant || null, compra: !!m.compra })),
       fotos_nuevas: d.adjuntos.map((a) => a.nombre), fotos_quitadas: quitadas.map((a) => a.nombre),
+      ...(repCambia ? { reparto: repNuevo } : {}),
     });
     if (!r) { V.parteBusy = false; render(); avisar('Falta una actualización del servidor para corregir partes (avisa a Administración).'); return; }
   } catch (e) {
     V.parteBusy = false; render();
     const m = msgError(e);
     avisar(/ha cambiado/.test(m) ? 'Alguien ha cambiado este parte mientras lo corregías. Cancela y ábrelo otra vez.'
+      : /firmado por el cliente/.test(m) ? 'El cliente ya firmó este parte: solo Administración puede corregirlo.'
       : /solo Administración/.test(m) ? 'El parte ya está enviado: solo Administración puede corregirlo.'
       : 'No se pudo guardar: ' + m);
     return;
@@ -5294,7 +5312,13 @@ A.guardarEdicionParte = async () => {
   try { await sincronizarPartes(); } catch (_) {}
   V.view = ed.volver || 'partes'; render();
   if (fallos.length) avisar('Parte corregido, pero ' + fallos.length + (fallos.length === 1 ? ' foto no se pudo cambiar' : ' fotos no se pudieron cambiar') + (motivo ? ': ' + motivo : '.'));
-  else toast('Parte corregido.');
+  else toast('Parte corregido. Actualizando la copia de Drive…');
+  // La copia de Drive se rehace con el parte corregido y sustituye a la anterior.
+  const pc = S.partes.find((x) => x.id === ed.id);
+  if (pc) subirParteDrive(pc, true).then((r) => {
+    if (r && r.estado === 'error') avisar('Parte corregido, pero no se pudo actualizar la copia de Drive: ' + r.error);
+    else if (!fallos.length) toast('Parte corregido y copia de Drive actualizada.');
+  });
 };
 A.confirmarBorrarParte = async () => {
   const id = V.sheet.id;
@@ -8060,7 +8084,7 @@ function vP1() {
     <div class="tiny" style="color:rgba(255,255,255,.5);margin-top:5px">${esc(o.dir || '')} · ${fechaLarga(d.fecha)}</div>
   </div>
   <div class="scroll pad" style="padding-bottom:110px">
-    ${ed ? `<div class="card" style="margin-bottom:18px;padding:11px 13px;background:#f6eddb;color:var(--ambar-o);font:500 13px/1.35 var(--sans)">Corrigiendo ${esc(ed.ref)}${ed.estado === 'enviado' ? ' (ya enviado: la corrección queda registrada con tu nombre y la hora)' : ''}. La fecha, la firma y el reparto no se cambian aquí.</div>` : `
+    ${ed ? `<div class="card" style="margin-bottom:18px;padding:11px 13px;background:#f6eddb;color:var(--ambar-o);font:500 13px/1.35 var(--sans)">Corrigiendo ${esc(ed.ref)}${ed.estado === 'enviado' ? ' (ya enviado: la corrección queda registrada con tu nombre y la hora)' : ''}. La fecha y la firma no se cambian aquí.</div>` : `
     <div class="row g10" style="align-items:center;margin-bottom:6px">
       <div class="lbl">Fecha del parte</div>
       <input class="inp" data-f="parteFecha" type="date" value="${d.fecha}" max="${hoyISO()}" style="flex:1;padding:11px 12px">
@@ -8070,7 +8094,7 @@ function vP1() {
     `}
     <div class="lbl" style="margin-bottom:8px">Trabajos realizados</div>
     <textarea class="inp" data-f="desc" rows="4" placeholder="Qué se ha hecho hoy en la obra...">${esc(d.desc)}</textarea>
-    ${ed ? '' : repartoParteHTML(d)}
+    ${!ed ? repartoParteHTML(d) : ed.repOrig.length ? (Math.abs(total - ed.totalOrig) > 0.01 ? `<div class="card" style="margin-top:18px;padding:11px 13px;background:#f6eddb;color:var(--ambar-o);font:500 13px/1.35 var(--sans)">Has cambiado el total de horas (${fmtH(ed.totalOrig)} h → ${fmtH(total)} h). Revisa el reparto por partidas.</div>` : '') + repartoParteHTML(d) : ''}
     ${ed ? '' : zonaParteHTML(d)}
     ${ed ? '' : avanceParteHTML(d)}
 

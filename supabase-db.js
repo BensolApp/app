@@ -243,6 +243,10 @@ export async function guardarRepartoParte(parteId, filas) {
   const rows = filas.map((f) => ({ ...f, parte_id: parteId }));
   return unwrap(await supabase.from('parte_reparto').insert(rows).select());
 }
+/** El reparto de un parte (para corregirlo). */
+export async function repartoDeParte(parteId) {
+  return unwrap(await supabase.from('parte_reparto').select('capitulo_id, partida_id, texto_mano, horas, created_at').eq('parte_id', parteId).order('created_at')) || [];
+}
 export async function actualizarReparto(id, cambios) {
   return unwrap(await supabase.from('parte_reparto').update(cambios).eq('id', id).select().single());
 }
@@ -722,14 +726,15 @@ export async function enviarParteCorreo({ para, copia, asunto, texto, pdfBlob, n
 /**
  * Sube a Google Drive el PDF de un parte (edge function `parte-drive`). El
  * parte se dibuja en el móvil, así que el PDF viaja en base64, igual que en
- * el envío por correo.
+ * el envío por correo. `sustituir`: al corregir un parte, reemplaza el PDF que
+ * ya estaba en Drive (parte-drive v5; la v4 lo ignora y sube otro numerado).
  */
-export async function subirParteADrive(parteId, pdfBlob) {
+export async function subirParteADrive(parteId, pdfBlob, sustituir = false) {
   const buf = new Uint8Array(await pdfBlob.arrayBuffer());
   let bin = '';
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
   const { data, error } = await supabase.functions.invoke('parte-drive', {
-    body: { parte_id: parteId, pdf_base64: btoa(bin) },
+    body: { parte_id: parteId, pdf_base64: btoa(bin), sustituir: !!sustituir },
   });
   if (error) {
     let msg = error.message || 'error';
