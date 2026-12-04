@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icon-180.png?v=5">
 <link rel="icon" href="icon-192.png?v=5">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{
   --tinta:#1a1a1a; --acento:#fabf10; --papel:#f5f4ef; --blanco:#fff;
@@ -24,9 +24,8 @@
   --t2:rgba(20,23,15,.66); --t3:rgba(20,23,15,.62);
   --sh:0 2px 8px rgba(20,23,15,.06);
   --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
-  --sans:'Barlow',system-ui,-apple-system,sans-serif;
-  --cond:'Barlow Semi Condensed','Barlow',system-ui,sans-serif;
-  --mono:'IBM Plex Mono',ui-monospace,monospace;
+  --sans:Arial,Helvetica,system-ui,-apple-system,sans-serif;
+  --cond:"Arial Narrow","Barlow Semi Condensed",sans-serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden}
@@ -41,12 +40,11 @@ a:hover{color:var(--tinta)}
 .pad{padding:18px 20px}
 .pb-nav{padding-bottom:calc(96px + var(--safe-b))}
 
-.mono{font-family:var(--mono)}
-.lbl{font:400 11px/1.1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--t2)}
+.lbl{font:600 12px/1.2 var(--sans);color:var(--t2)}
 /* Ficha de visita (visitas-form.js): un campo = etiqueta + control + ayuda, con aire entre ellos */
 .campo{margin-top:20px}
 .campo:first-of-type{margin-top:14px}
-.campo>.lbl{font-size:11px;line-height:1.3;margin-bottom:9px;color:rgba(20,23,15,.6)}
+.campo>.lbl{font-size:12px;line-height:1.3;margin-bottom:9px;color:rgba(20,23,15,.6)}
 .campo>.tiny{font:400 12px/1.4 var(--sans);color:var(--t3);margin-top:7px}
 .campo .row.g8{gap:9px}
 .campo .chip{padding:11px 15px;font-size:14px}
@@ -57,7 +55,7 @@ a:hover{color:var(--tinta)}
 .h2{font:600 19px/1.15 var(--sans)}
 .num{font-family:var(--cond);font-weight:600}
 .sub{font:400 13px/1.4 var(--sans);color:var(--t2)}
-.tiny{font:400 11px/1.3 var(--mono);color:var(--t3)}
+.tiny{font:400 12px/1.3 var(--sans);color:var(--t3)}
 
 .card{background:var(--blanco);border-radius:18px;padding:15px;box-shadow:var(--sh)}
 /* Tarjeta marcable (categorías de la visita): elegida = borde y fondo verdes, y el tick en un círculo verde. */
@@ -102,13 +100,13 @@ a:hover{color:var(--tinta)}
 .camino .p.ahora i{background:var(--ambar)}
 .camino .p.saltado i{background:rgba(61,143,74,.35)}
 .camino .p.parado i{background:var(--rojo)}
-.camino .p b{display:block;font:500 9px/1.2 var(--mono);letter-spacing:0;text-transform:uppercase;color:var(--t3);margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.camino .p b{display:block;font:500 10px/1.2 var(--sans);color:var(--t3);margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .camino .p.ahora b{color:var(--ambar-o);font-weight:600}
 .camino .p.hecho b{color:var(--t2)}
 .camino.oscuro .p i{background:rgba(255,255,255,.14)}
 .camino.oscuro .p.hecho i{background:var(--verde)}
 .camino.oscuro .p.saltado i{background:rgba(61,143,74,.45)}
-.camino.oscuro .p b{color:rgba(255,255,255,.45)}
+.camino.oscuro .p b{color:rgba(255,255,255,.62)}
 .camino.oscuro .p.hecho b{color:rgba(255,255,255,.75)}
 .camino.oscuro .p.ahora b{color:var(--ambar)}
 .chip.alerta{background:var(--rojo);color:#fff;border-color:var(--rojo)}
@@ -117,7 +115,8 @@ a:hover{color:var(--tinta)}
 .inp{width:100%;background:#fff;border:1px solid var(--l2);border-radius:14px;padding:14px}
 .inp-lg{font:600 22px var(--cond)}
 .dot{width:9px;height:9px;border-radius:99px;flex:none}
-.badge{font:600 9px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;padding:6px 8px;border-radius:99px;flex:none}
+.badge{font:600 11px/1 var(--sans);padding:6px 8px;border-radius:99px;flex:none}
+.badge::first-letter{text-transform:uppercase}
 .av{border-radius:99px;flex:none;display:flex;align-items:center;justify-content:center;font-weight:600;font-family:var(--sans);overflow:hidden;background-size:cover;background-position:center}
 .av.emoji{font-weight:400;line-height:1}
 .sw{width:44px;height:26px;border-radius:99px;flex:none;padding:3px;display:flex;transition:.15s}
@@ -208,7 +207,7 @@ a:hover{color:var(--tinta)}
 
 .docu{background:#fff;border-radius:8px;padding:20px;box-shadow:0 6px 18px rgba(20,23,15,.08)}
 .docu .fila{display:flex;justify-content:space-between;gap:12px;padding:4px 0;font:400 13px var(--sans);color:rgba(20,23,15,.78)}
-.docu .fila span{font-family:var(--mono);font-size:12px;white-space:nowrap}
+.docu .fila span{font-size:12px;white-space:nowrap}
 .docu .tot{display:flex;justify-content:space-between;padding-top:9px;margin-top:7px;border-top:1px solid var(--l2);font:600 14px var(--sans)}
 
 .bar{display:flex;gap:3px;height:34px;align-items:flex-end;margin-top:14px}
@@ -228,7 +227,7 @@ a:hover{color:var(--tinta)}
 @keyframes shake{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
 
 .adj{background:#fff;border-radius:14px;padding:12px 13px;box-shadow:var(--sh)}
-.adj .tipo{width:34px;height:34px;border-radius:9px;flex:none;display:flex;align-items:center;justify-content:center;font:600 9px var(--mono)}
+.adj .tipo{width:34px;height:34px;border-radius:9px;flex:none;display:flex;align-items:center;justify-content:center;font:600 10px var(--sans)}
 .dash{text-align:center;font:500 13px var(--sans);padding:14px;border-radius:14px;border:1.5px dashed rgba(20,23,15,.22);color:var(--t2);cursor:pointer;flex:1}
 
 /* Toma de datos (rol presupuestos) */
@@ -255,10 +254,10 @@ a:hover{color:var(--tinta)}
   background:linear-gradient(180deg,rgba(16,16,16,.55) 0%,rgba(16,16,16,.35) 34%,rgba(16,16,16,.55) 64%,rgba(16,16,16,.85) 100%);
 }
 .login-marca{position:relative;z-index:1}
-.login-lema{font:500 11px/1.35 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:#fabf10;margin-top:10px;text-shadow:0 1px 8px rgba(0,0,0,.75)}
+.login-lema{font:600 14px/1.35 var(--sans);color:#fabf10;margin-top:10px;text-shadow:0 1px 8px rgba(0,0,0,.75)}
 .login-claim{
   position:absolute;top:calc(52px + var(--safe-t));right:22px;text-align:right;
-  font:500 11px/1.65 var(--mono);letter-spacing:.18em;text-transform:uppercase;
+  font:600 14px/1.5 var(--sans);
   color:rgba(255,255,255,.82);text-shadow:0 1px 8px rgba(0,0,0,.7);
 }
 .login-claim i{display:block;width:44px;height:2px;background:#fabf10;margin:10px 0 0 auto}
@@ -270,7 +269,7 @@ a:hover{color:var(--tinta)}
 }
 .login-tarjeta:active{background:rgba(30,30,30,.82)}
 .login-pie{display:flex;align-items:flex-end;margin-top:26px;gap:12px}
-.login-pie-txt{display:flex;align-items:center;gap:9px;font:500 9.5px/1.5 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.5)}
+.login-pie-txt{display:flex;align-items:center;gap:9px;font:500 12px/1.4 var(--sans);color:rgba(255,255,255,.75)}
 .login-pie-txt.der{text-align:right}
 .login-pie-txt i{color:#fabf10;flex:none}
 /* La tuerca va en el flujo, al final de la lista y pegada a la derecha. Con
@@ -279,7 +278,7 @@ a:hover{color:var(--tinta)}
 .login-tuerca{
   margin:10px -6px 0 auto;
   width:38px;height:38px;border-radius:99px;display:flex;align-items:center;justify-content:center;
-  color:rgba(255,255,255,.38);cursor:pointer;
+  color:rgba(255,255,255,.62);cursor:pointer;
 }
 .login-tuerca:active{color:#fff;background:rgba(255,255,255,.12)}
 
@@ -293,12 +292,12 @@ body.con-captcha #captcha{display:block}
 /* Tablero de planificación (sql/etapa60): personas × días, con scroll lateral. */
 .pl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -16px;padding:0 16px 6px}
 .pl-grid{display:grid;grid-template-columns:84px repeat(var(--n),minmax(118px,1fr));gap:4px;min-width:max-content}
-.pl-h{font:500 10px/1.2 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--t3);text-align:center;padding:6px 2px;border-radius:10px;cursor:pointer}
+.pl-h{font:500 11px/1.2 var(--sans);color:var(--t3);text-align:center;padding:6px 2px;border-radius:10px;cursor:pointer}
 .pl-h b{display:block;font:700 17px/1 var(--cond);color:var(--tinta);margin-top:3px}
 .pl-h.sel{background:var(--tinta);color:rgba(255,255,255,.6)}.pl-h.sel b{color:#fff}
 .pl-h.hoy b{color:var(--verde)}
 .pl-nom{font:600 13px/1.2 var(--sans);padding:8px 4px 0;position:sticky;left:0;background:var(--papel);z-index:1;overflow-wrap:anywhere}
-.pl-nom small{display:block;font:500 10px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--t3);margin-top:3px}
+.pl-nom small{display:block;font:500 11px/1 var(--sans);color:var(--t3);margin-top:3px}
 .pl-cel{background:#fff;border:1px solid var(--l2);border-radius:10px;min-height:54px;padding:4px;cursor:pointer;display:flex;flex-direction:column;gap:3px}
 .pl-cel.libre{background:rgba(20,23,15,.025);border-style:dashed}
 .pl-cel.sel{border-color:var(--tinta)}
@@ -324,7 +323,7 @@ body.con-captcha #captcha{display:block}
 /* Título de columna grande y en el color de la fase (16-10-2026). */
 .tb-cab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;position:sticky;top:0;z-index:2;background:inherit;margin:-10px -10px 10px;padding:12px 10px 8px;border-radius:16px 16px 0 0}
 .tb-tit{font:600 17px/1.15 var(--cond);color:var(--col-t,var(--col,var(--tinta)));letter-spacing:.01em}
-.tb-n{display:inline-block;min-width:22px;padding:1px 7px;border-radius:99px;background:var(--col-t,var(--col,var(--tinta)));color:#fff;font:600 12px/18px var(--mono);text-align:center;vertical-align:2px}
+.tb-n{display:inline-block;min-width:22px;padding:1px 7px;border-radius:99px;background:var(--col-t,var(--col,var(--tinta)));color:#fff;font:600 12px/18px var(--sans);text-align:center;vertical-align:2px}
 .tb-card{background:#fff;border-radius:12px;padding:10px 12px;margin-bottom:8px;box-shadow:var(--sh);cursor:pointer;border-left:3px solid var(--l2)}
 /* El último cliente abierto, resaltado al volver a la lista o al tablero: para saber dónde se quedó uno. */
 .card.ultimo,.tb-card.ultimo{background:#eaf3ec;box-shadow:var(--sh),inset 0 0 0 2px var(--verde)}
@@ -340,7 +339,7 @@ body.con-captcha #captcha{display:block}
 /* Agenda de presupuestos */
 .ag-cita{display:grid;grid-template-columns:58px minmax(0,1fr);gap:12px;align-items:start}
 .ag-hora{font:700 22px/1 var(--cond);letter-spacing:-.01em}
-.ag-hora small{display:block;font:400 10px/1.2 var(--mono);color:var(--t3);margin-top:4px}
+.ag-hora small{display:block;font:400 11px/1.2 var(--sans);color:var(--t3);margin-top:4px}
 .ag-seg{display:flex;background:rgba(20,23,15,.06);border-radius:99px;padding:3px}
 .ag-seg span{flex:1;text-align:center;font:600 13px/1 var(--sans);padding:10px 0;border-radius:99px;color:var(--t2);cursor:pointer}
 .ag-seg span.on{background:#fff;color:var(--tinta);box-shadow:var(--sh)}
@@ -350,7 +349,7 @@ body.con-captcha #captcha{display:block}
 .ag-cal-cab b{font:600 16px var(--sans)}
 .ag-cal-cab span{font:400 22px/1 var(--sans);color:var(--t2);cursor:pointer;padding:2px 10px}
 .ag-cal-g{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
-.ag-cal-g i{font:500 10px/1 var(--mono);color:var(--t3);font-style:normal;padding:4px 0}
+.ag-cal-g i{font:500 11px/1 var(--sans);color:var(--t3);font-style:normal;padding:4px 0}
 .ag-cal-d{position:relative;height:40px;border-radius:10px;cursor:pointer;font:500 14px/28px var(--sans);color:var(--tinta)}
 .ag-cal-d.fuera{color:rgba(20,23,15,.22);cursor:default}
 .ag-cal-d.hoy{box-shadow:inset 0 0 0 1.5px var(--ambar)}
@@ -360,7 +359,8 @@ body.con-captcha #captcha{display:block}
 .ag-cal-d.sel em u{background:#fff}
 .ag-dias{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 .ag-dia{background:#fff;border:1px solid var(--l2);border-radius:14px;padding:9px 0 8px;text-align:center;cursor:pointer}
-.ag-dia span{font:500 10px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--t3)}
+.ag-dia span{display:block;font:500 11px/1 var(--sans);color:var(--t3)}
+.ag-dia span::first-letter{text-transform:uppercase}
 .ag-dia b{display:block;font:700 20px/1 var(--cond);margin-top:5px}
 .ag-dia small{display:block;margin:6px auto 0;width:5px;height:5px;border-radius:99px;background:var(--verde-c)}
 .ag-dia small.vacio{background:transparent}
@@ -370,7 +370,7 @@ body.con-captcha #captcha{display:block}
 /* La agenda «hoy primero»: la tira de la semana, la cita grande y las tareas */
 .ag-semana{display:flex;gap:2px;background:rgba(20,23,15,.06);border-radius:16px;padding:4px;margin-top:14px}
 .ag-semana .ag-cal-d{flex:1;height:auto;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 7px;border-radius:13px;font:600 17px/1 var(--cond)}
-.ag-semana .ag-cal-d i{font:500 10px/1 var(--mono);letter-spacing:.1em;color:var(--t3);font-style:normal}
+.ag-semana .ag-cal-d i{font:500 11px/1 var(--sans);color:var(--t3);font-style:normal}
 .ag-semana .ag-cal-d em{position:static;height:5px;margin-top:2px}
 .ag-semana .ag-cal-d.hoy{box-shadow:none;background:var(--tinta);color:#fff}
 .ag-semana .ag-cal-d.hoy i{color:rgba(255,255,255,.6)}
@@ -397,7 +397,7 @@ body.con-captcha #captcha{display:block}
    Solo hijas directas de .card: las filas del PDF del parte (.docu) no cambian. */
 .card > .fila{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:10px 0;border-bottom:1px solid var(--l1)}
 .card > .fila:last-child{border-bottom:none}
-.card > .fila .k{flex:none;font:400 11px/1.35 var(--mono);letter-spacing:.04em;color:var(--t3)}
+.card > .fila .k{flex:none;font:400 12px/1.35 var(--sans);color:var(--t3)}
 .card > .fila .v{min-width:0;font:500 15px/1.35 var(--sans);text-align:right;overflow-wrap:anywhere}
 .pie.col .row .btn-gris{flex:1;min-width:0;width:auto}
 
@@ -409,7 +409,7 @@ body.con-captcha #captcha{display:block}
 .rueda-col{overflow-y:auto;scroll-snap-type:y mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;position:relative;z-index:1;-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 32%,#000 68%,transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 32%,#000 68%,transparent 100%)}
 .rueda-col::-webkit-scrollbar{display:none}
 .rueda-track{display:flex;flex-direction:column}
-.rueda-item{display:flex;align-items:center;justify-content:center;font:500 19px var(--mono);color:var(--t3);scroll-snap-align:center}
+.rueda-item{display:flex;align-items:center;justify-content:center;font:500 19px var(--sans);font-variant-numeric:tabular-nums;color:var(--t3);scroll-snap-align:center}
 .rueda-item.on{color:var(--tinta);font:700 24px var(--cond)}
 
 #print{display:none}
@@ -437,7 +437,7 @@ body.con-captcha #captcha{display:block}
 .visor{position:fixed;inset:0;z-index:60;background:#14170f;display:flex;flex-direction:column;animation:fade .15s;user-select:none;-webkit-user-select:none}
 .visor-barra{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;padding-top:calc(10px + var(--safe-t));color:#fff}
 .visor-barra .tit{font:600 16px/1.2 var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.visor-barra .n{font:13px var(--mono);color:rgba(255,255,255,.6);flex:none}
+.visor-barra .n{font:13px var(--sans);color:rgba(255,255,255,.6);flex:none}
 .visor-x{flex:none;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font:400 22px/1 var(--sans);cursor:pointer}
 .visor-img{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative;padding:0 8px}
 .visor-img img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px}
@@ -452,7 +452,7 @@ body.con-captcha #captcha{display:block}
 .visor-pie .puntos i{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.3)}
 .visor-pie .puntos i.on{background:#fff}
 /* Tablero: fecha de ingreso en la tarjeta y botón de orden en la cabecera (20-10-2026). */
-.tb-card .ing{font:500 10.5px/1 var(--mono);letter-spacing:.04em;color:var(--t3);margin-bottom:5px}
+.tb-card .ing{font:500 11px/1 var(--sans);color:var(--t3);margin-bottom:5px}
 .tb-ord{flex:none;cursor:pointer;font:600 11px/1 var(--sans);padding:4px 8px;border-radius:99px;background:rgba(20,23,15,.07);color:var(--t2);white-space:nowrap}
 .tb-ord.on{background:var(--col-t,var(--col,var(--tinta)));color:#fff}
 /* Agenda (20-10-2026): títulos de sección grandes y la etiqueta de cuándo es la cita. */
@@ -519,6 +519,17 @@ span[data-a="instalar"]{display:inline-block;padding:14px 8px}
 /* Foco visible con teclado; en las cabeceras oscuras, en amarillo */
 :focus-visible{outline:3px solid #1a1a1a;outline-offset:2px}
 :is(.hdr-dark,.semaforo,.marca-clara,.login-fondo) :focus-visible{outline-color:#fabf10;box-shadow:0 0 0 5px #1a1a1a}
+/* Revisión frontend (dic-2026): contraste al sol, objetivos táctiles y notch */
+.nav div{color:var(--t2)} /* 4,4:1 → 5,4:1 en las etiquetas de la barra */
+/* Sin red: el cartel va arriba del todo y ocupa la zona del notch; la cabecera ya no la suma */
+#app>.offline:first-child{padding-top:calc(7px + var(--safe-t))}
+#app>.offline~.hdr,#app>.offline~.hdr-dark{padding-top:14px}
+#app>.offline~.semaforo{padding-top:18px}
+/* Enlaces de texto pequeños: zona de toque de 44 px sin mover el diseño */
+:is([data-a="ag_mesToggle"],[data-a="ag_filtro"],[data-a="tbOrden"],[data-a="faseNueva"]){position:relative}
+:is([data-a="ag_mesToggle"],[data-a="ag_filtro"],[data-a="tbOrden"],[data-a="faseNueva"])::after{content:'';position:absolute;left:50%;top:50%;width:max(100%,44px);height:44px;transform:translate(-50%,-50%)}
+/* Ficha de obra: «Nuevo parte · Apuntar horas · Editar» no cabían en 390 px y se montaban */
+.pill.grow:is([data-a="nuevoParte"],[data-a="horasObraAbrir"],[data-a="editarObra"]){min-width:0;white-space:normal;line-height:1.15}
 /* Escritorio: el contenido no pasa de 760 px con relleno del contenedor (todo alineado); los tableros, a todo el ancho */
 @media (min-width:900px){
   .hdr,.hdr-dark,.semaforo,.hoja,.scroll{padding-left:max(20px,calc(50% - 380px));padding-right:max(20px,calc(50% - 380px))}
@@ -1366,7 +1377,7 @@ const abrirAparteIcono = (oscuro) => (window.innerWidth >= 600 || !enAppInstalad
   : '');
 const marcaBensol = (oscuro) => `<div class="row g8" style="margin-bottom:9px">
     <img src="icon-512.png?v=5" alt="" style="width:16px;height:16px;border-radius:5px;flex:none">
-    <span style="font:700 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:${oscuro ? 'rgba(255,255,255,.5)' : 'var(--t3)'}">BENSOL</span>${abrirAparteIcono(oscuro)}
+    <span style="font:700 12px/1 var(--cond);letter-spacing:.04em;color:${oscuro ? 'rgba(255,255,255,.5)' : 'var(--t3)'}">BENSOL</span>${abrirAparteIcono(oscuro)}
   </div>`;
 
 /* ---------- tiempo ---------- */
@@ -3118,7 +3129,7 @@ function escenaObraHTML(o, grande) {
     <rect x="-200" y="150" width="1040" height="70" fill="#d9d6c8"/><rect x="-200" y="158" width="1040" height="26" fill="#5f6366"/>
     <line x1="-200" y1="171" x2="840" y2="171" stroke="#f1efe6" stroke-width="2" stroke-dasharray="14 12"/>
     <rect x="24" y="96" width="96" height="62" fill="#8f8a7b"/><polygon points="18,98 72,70 126,98" fill="#6e695c"/><rect x="58" y="120" width="30" height="38" fill="#4d4a42"/>
-    <text x="72" y="112" text-anchor="middle" font-family="Barlow, sans-serif" font-size="11" font-weight="600" fill="#f1efe6">ALMACÉN</text>
+    <text x="72" y="112" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" fill="#f1efe6">ALMACÉN</text>
     <circle class="eo-halo" cx="548" cy="118" r="80" fill="url(#eoHalo)"/>
     <rect x="496" y="104" width="104" height="54" fill="#efe7d4"/><polygon points="488,106 548,66 608,106" fill="#8a4a2e"/><rect x="574" y="72" width="10" height="20" fill="#6e3d26"/>
     <g class="eo-humo" fill="#fff"><circle cx="579" cy="66" r="3"/><circle cx="583" cy="58" r="4"/></g>
@@ -3128,9 +3139,9 @@ function escenaObraHTML(o, grande) {
       ${ESCENA_CARGAS[cat]}
       <rect x="0" y="134" width="58" height="24" rx="4" fill="#206028"/><rect x="58" y="142" width="18" height="16" rx="3" fill="#164a1d"/><rect x="61" y="145" width="10" height="7" fill="#cfe3ff"/>
       <circle class="eo-rueda" cx="14" cy="160" r="6" fill="#14170f"/><circle class="eo-rueda" cx="60" cy="160" r="6" fill="#14170f"/>
-      <text x="29" y="150" text-anchor="middle" font-family="Barlow, sans-serif" font-size="8" font-weight="600" fill="#f1efe6">BENSOL</text>
+      <text x="29" y="150" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="8" font-weight="600" fill="#f1efe6">BENSOL</text>
     </g>
-    ${grande ? `<text x="320" y="206" text-anchor="middle" font-family="Barlow, sans-serif" font-size="13" font-weight="500" fill="#14170f">${esc(texto)}</text>` : ''}
+    ${grande ? `<text x="320" y="206" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="500" fill="#14170f">${esc(texto)}</text>` : ''}
   </svg>`;
 }
 // Tras pintar: la furgoneta que cambió de sitio se mueve (y ruedan las ruedas),
@@ -5867,7 +5878,7 @@ function partidasDetalleHTML(est) {
   const excl = new Set((est.excl || []).map(Number));
   const filas = (d.l || []).map((x) => `<tr${presu && excl.has(Number(x.orden)) ? ' style="opacity:.45"' : ''}>
       ${presu ? `<td style="padding:5px 6px 5px 0;vertical-align:top;width:26px">${x.tipo === 'material' ? `<input type="checkbox" data-a="partidaIncl" data-id="${esc(est.id)}" data-o="${esc(String(x.orden))}" ${excl.has(Number(x.orden)) ? '' : 'checked'} aria-label="Incluir suministro" style="width:18px;height:18px;margin:0">` : ''}</td>` : ''}
-      <td style="padding:5px 6px 5px 0;font:400 11px var(--mono);vertical-align:top">${esc(x.hijo_codigo)}</td>
+      <td style="padding:5px 6px 5px 0;font:400 11px var(--sans);vertical-align:top">${esc(x.hijo_codigo)}</td>
       <td style="padding:5px 6px;font:400 12px/1.3 var(--sans)">${esc(x.resumen || (x.tipo === 'porcentaje' ? 'Medios auxiliares' : '—'))}</td>
       <td style="padding:5px 6px;font:400 12px var(--sans);white-space:nowrap">${esc(x.unidad || '')}</td>
       <td style="padding:5px 6px;font:400 12px var(--sans);text-align:right;white-space:nowrap">${esc(nfCant.format(Number(x.cantidad)))}</td>
@@ -6278,7 +6289,7 @@ function vLogin() {
   return `<div class="scroll login-fondo" style="padding:calc(50px + var(--safe-t)) 22px calc(22px + var(--safe-b))">
     <div class="login-marca">
       <img src="logo-blanco.png?v=5" alt="BENSOL" style="width:230px;max-width:70%;display:block">
-      <div class="sub" style="color:rgba(255,255,255,.8);margin-top:10px;letter-spacing:.14em;text-shadow:0 1px 8px rgba(0,0,0,.7)">CONTROL DE OBRA</div>
+      <div class="sub" style="color:rgba(255,255,255,.8);margin-top:10px;text-shadow:0 1px 8px rgba(0,0,0,.7)">Control de obra</div>
       <div class="login-lema">Construimos, reformamos y rehabilitamos</div>
     </div>
     <div class="login-claim">Obra<br>Equipo<br>Calidad<br>Plazo<i></i></div>
@@ -6295,7 +6306,7 @@ function vLogin() {
     </div>
 
     <div style="text-align:center;margin-top:24px"><span class="tiny" data-a="instalar" style="color:rgba(255,255,255,.55);cursor:pointer;text-decoration:underline">Instalar en la pantalla de inicio</span></div>
-    <div class="tiny" style="text-align:center;margin-top:12px;color:rgba(255,255,255,.42)">Versión ${APP_VERSION}</div>
+    <div class="tiny" style="text-align:center;margin-top:12px;color:rgba(255,255,255,.62)">Versión ${APP_VERSION}</div>
 
     <div class="login-pie">
       <div class="login-pie-txt"><i>${SVG_HOJA}</i><span>Oficio<br>al servicio<br>de cada obra</span></div>
@@ -6310,10 +6321,10 @@ function vOtroUsuario() {
     <div class="volver" data-a="volverLogin" style="color:rgba(255,255,255,.6)">‹ Volver</div>
     <div style="font:600 27px/1.1 var(--cond);color:#fff;margin-top:18px">Entra con tu nombre</div>
     <div class="sub" style="color:rgba(255,255,255,.5);margin-top:8px">Para la primera vez en este móvil. Después ya sales en la lista.</div>
-    <div class="lbl" style="color:rgba(255,255,255,.4);margin:26px 0 8px">Tu nombre o tu email</div>
+    <div class="lbl" style="color:rgba(255,255,255,.62);margin:26px 0 8px">Tu nombre o tu email</div>
     <input class="inp" id="login-nombre" data-f="loginNombre" value="${esc(V.loginNombre || '')}" placeholder="Tu nombre" autocapitalize="words" autocomplete="off" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.16);color:#fff">
     <button class="btn btn-verde" data-a="otroUsuarioSeguir" style="margin-top:16px">Seguir</button>
-    <div class="tiny" style="text-align:center;margin-top:22px;color:rgba(255,255,255,.32)">Versión ${APP_VERSION}</div>
+    <div class="tiny" style="text-align:center;margin-top:22px;color:rgba(255,255,255,.62)">Versión ${APP_VERSION}</div>
   </div>`;
 }
 function vPin() {
@@ -6324,7 +6335,7 @@ function vPin() {
     <div class="col" style="align-items:center;margin-top:22px">
       ${!u.id ? `<div class="av ${V.err ? 'shake' : ''}" style="width:64px;height:64px;font-size:25px;background:rgba(255,255,255,.16);color:#fff">${esc(ini(u.nombre || '?'))}</div>` : avatarHTML(u.id, `width:64px;height:64px;font-size:25px;background:${u.rol === 'admin' ? 'var(--ambar);color:var(--tinta)' : u.rol === 'jefe' ? 'var(--verde-c);color:#fff' : 'rgba(255,255,255,.16);color:#fff'}`, '', V.err ? 'shake' : '')}
       <div style="font:600 25px/1.1 var(--cond);color:#fff;margin-top:14px">${esc(u.nombre)}</div>
-      <div class="tiny" style="color:rgba(255,255,255,.45);margin-top:7px;letter-spacing:.1em;text-transform:uppercase">${V.err ? 'PIN incorrecto' : V.captchaToca ? 'Toca la casilla de abajo' : V.pinBusy ? 'Comprobando…' : 'Introduce tu PIN'}</div>
+      <div class="tiny" style="color:rgba(255,255,255,.62);margin-top:7px">${V.err ? 'PIN incorrecto' : V.captchaToca ? 'Toca la casilla de abajo' : V.pinBusy ? 'Comprobando…' : 'Introduce tu PIN'}</div>
     </div>
     <div class="pin-dots ${V.err ? 'shake' : ''}">${[0, 1, 2, 3].map((i) => `<i class="${i < V.pin.length ? 'on' : ''}"></i>`).join('')}</div>
     <div class="pin-pad">${teclas.map((k) => k === '' ? '<span></span>' : `<button data-a="pinTecla" data-k="${k}" class="${k === 'del' ? 'plain' : ''}">${k === 'del' ? '←' : k}</button>`).join('')}</div>
@@ -6741,7 +6752,7 @@ function docsObraHTML(o) {
     const url = V.obraDocsUrls[d.ruta];
     const miniatura = d.es_imagen && url
       ? `<div style="width:46px;height:46px;border-radius:10px;flex:none;background:#2b3024 center/cover no-repeat;background-image:url('${url}')"></div>`
-      : `<div style="width:46px;height:46px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;background:rgba(20,23,15,.06);font:600 10px var(--mono);color:var(--t2)">${d.es_imagen ? 'FOTO' : 'PDF'}</div>`;
+      : `<div style="width:46px;height:46px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;background:rgba(20,23,15,.06);font:600 11px var(--sans);color:var(--t2)">${d.es_imagen ? 'FOTO' : 'PDF'}</div>`;
     const cuerpo = `${miniatura}
       <div class="grow">
         <div class="row g8"><span class="badge" style="background:rgba(20,23,15,.06);color:var(--tinta)">${esc(docTipoNombre(d.tipo))}</span><span class="tiny" style="white-space:nowrap">${d.fecha ? fechaCorta(d.fecha + 'T12:00') : ''}</span></div>
@@ -6835,7 +6846,7 @@ function cardParte(p) {
   const inc = p.nivel !== 'Sin incidencias';
   return `<div class="card" style="margin-bottom:10px;${p.estado === 'anulado' ? 'opacity:.62' : ''}">
     <div class="row" style="align-items:baseline;justify-content:space-between;gap:10px">
-      <div class="tiny" style="letter-spacing:.08em">${esc(p.ref)} · ${fechaCorta(p.fecha ? p.fecha + 'T12:00' : p.creado)}</div>
+      <div class="tiny">${esc(p.ref)} · ${fechaCorta(p.fecha ? p.fecha + 'T12:00' : p.creado)}</div>
       <span class="badge" style="background:${bg[0]};color:${bg[1]}">${bg[2]}</span>
     </div>
     <div class="h2" style="margin-top:9px">${esc(nombreObra(o))}</div>
@@ -6978,7 +6989,7 @@ function vHoras() {
       </div>
       <div class="tiny" style="margin-top:7px">${esc(f.sub)}</div>
       <div class="bar">${f.barras.map((m) => `<i class="${m ? '' : 'off'}" style="height:${Math.max(8, Math.round((m / max) * 100))}%"></i>`).join('')}</div>
-      <div class="lbl" style="margin-top:8px;letter-spacing:.08em">${esc(f.pie)}</div>
+      <div class="lbl" style="margin-top:8px">${esc(f.pie)}</div>
       ${f.det ? `<div class="row" style="gap:14px;margin-top:12px;padding-top:12px;border-top:1px solid var(--l1)">
         <div><div class="lbl">Hoy</div><div class="num" style="font-size:15px;margin-top:4px">${durMin(f.det.hoyMin)}</div></div>
         <div><div class="lbl">Entrada</div><div class="num" style="font-size:15px;margin-top:4px">${f.det.entrada}</div></div>
@@ -7459,7 +7470,7 @@ function vImputarEmpleado() {
       <div><div class="lbl" style="color:rgba(255,255,255,.5)">Imputado</div><div class="num" data-num="impImputado" style="color:#fff;font-size:16px;margin-top:4px">${durMin(imp)}</div></div>
       <div><div class="lbl" style="color:rgba(255,255,255,.5)">Sin imputar</div><div class="num" data-num="impSinImputar" style="font-size:16px;margin-top:4px;color:${exceso ? 'var(--rojo)' : (sinImp === 0 ? 'var(--verde-c)' : 'var(--ambar)')}">${exceso ? '⚠ +' + durMin(imp - disp) : durMin(sinImp)}</div></div>
     </div>
-    ${ult ? `<div class="tiny" style="color:rgba(255,255,255,.4);margin-top:10px">Última imputación: ${esc(ult.nombre)} · ${new Date(ult.en).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
+    ${ult ? `<div class="tiny" style="color:rgba(255,255,255,.62);margin-top:10px">Última imputación: ${esc(ult.nombre)} · ${new Date(ult.en).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
   </div>
   <div class="scroll pad" style="padding-bottom:${editable ? '112px' : 'calc(100px + var(--safe-b))'}">
     ${disp <= 0 ? '<div class="card"><div class="sub">Este empleado no tiene jornada fichada y cerrada este día. No se puede imputar.</div></div>' : ''}
@@ -7675,15 +7686,15 @@ function vPlanilla() {
     </div>
     ${editable ? '<div class="tiny" style="margin-bottom:10px">Toca cualquier día para corregir sus horas, añadir un fichaje o marcarlo como vacaciones.</div>' : ''}
     <div class="card" style="padding:0;overflow:hidden">
-      <div class="row" style="padding:9px 12px;background:rgba(20,23,15,.04);font:600 10px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--t2)">
+      <div class="row" style="padding:9px 12px;background:rgba(20,23,15,.04);font:600 12px var(--sans);color:var(--t2)">
         <div style="width:58px">Día</div><div class="grow">Entrada / Salida</div><div style="width:52px;text-align:right">Horas</div>
       </div>
       ${pl.dias.map((x) => `<div class="row" ${editable ? `data-a="planDia" data-fecha="${x.fecha}"` : ''} style="padding:9px 12px;border-top:1px solid var(--l1)${editable ? ';cursor:pointer' : ''}">
-        <div style="width:58px;font:500 13px var(--mono);${finde(x.fecha) ? 'opacity:.5' : ''}">${String(x.dd).padStart(2, '0')} <span style="font:400 11px var(--sans);color:var(--t3)">${diaSemana(x.fecha)}</span></div>
+        <div style="width:58px;font:500 13px var(--sans);font-variant-numeric:tabular-nums;${finde(x.fecha) ? 'opacity:.5' : ''}">${String(x.dd).padStart(2, '0')} <span style="font:400 11px var(--sans);color:var(--t3)">${diaSemana(x.fecha)}</span></div>
         <div class="grow" style="font:400 13px var(--sans)">${x.min != null || x.estado === 'En curso'
           ? hhmm(x.entrada) + ' – ' + (x.salida ? hhmm(x.salida) : '—') + (x.ausencia ? ' ' + insignia(x.ausencia) : '')
           : (x.ausencia ? insignia(x.ausencia, x.estado) : `<span style="color:var(--t3)">${x.estado}</span>`)}</div>
-        <div style="width:52px;text-align:right;font:500 13px var(--mono)">${x.min != null ? horasLargas(x.min) : (x.estado === 'En curso' ? '…' : '—')}</div>
+        <div style="width:52px;text-align:right;font:500 13px var(--sans);font-variant-numeric:tabular-nums">${x.min != null ? horasLargas(x.min) : (x.estado === 'En curso' ? '…' : '—')}</div>
         ${editable ? '<div style="width:14px;text-align:right;font:400 15px var(--sans);color:var(--t3)">›</div>' : ''}
       </div>`).join('')}
     </div>
@@ -8051,7 +8062,7 @@ function pasosParte(d, vista) {
   const pasos = d.pedirFirma ? ['p1', 'p2', 'p3'] : ['p1', 'p3'];
   const n = pasos.indexOf(vista) + 1;
   return {
-    cont: `<div class="tiny" style="color:rgba(255,255,255,.45)">${n}/${pasos.length}</div>`,
+    cont: `<div class="tiny" style="color:rgba(255,255,255,.62)">${n}/${pasos.length}</div>`,
     puntos: `<div class="pasos">${pasos.map((_, i) => i < n ? '<i class="on"></i>' : '<i></i>').join('')}</div>`,
   };
 }
@@ -8096,9 +8107,9 @@ function vP1() {
     <div class="card" style="padding:0;overflow:hidden">
       ${(puedeCrear() ? equipo() : equipo().filter((uu) => uu.id === V.user.id)).map((uu, i) => { const id = uu.id; const on = d.incluidos.includes(id); return `<div style="padding:12px 13px;${i ? 'border-top:1px solid var(--l1)' : ''}">
         <div class="row" data-a="togglePersona" data-id="${id}" style="gap:10px;cursor:pointer;padding:4px 0">
-          <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:#fff;background:${on ? 'var(--verde)' : 'transparent'};border:1.5px solid ${on ? 'var(--verde)' : 'rgba(20,23,15,.25)'}">${on ? '✓' : ''}</div>
-          <div class="grow" style="font:500 15px/1.1 var(--sans);color:${on ? 'var(--tinta)' : 'rgba(20,23,15,.35)'}">${esc(uu.nombre)}</div>
-          <div class="num" data-num="parteHoras" data-id="${id}" style="font-size:16px;color:${on ? 'var(--tinta)' : 'rgba(20,23,15,.3)'}">${on ? fmtH(d.horas[id] || 0) + ' h' : 'tocar para incluir'}</div>
+          <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:#fff;background:${on ? 'var(--verde)' : 'transparent'};border:1.5px solid ${on ? 'var(--verde)' : 'rgba(20,23,15,.5)'}">${on ? '✓' : ''}</div>
+          <div class="grow" style="font:500 15px/1.1 var(--sans);color:${on ? 'var(--tinta)' : 'var(--t2)'}">${esc(uu.nombre)}</div>
+          <div class="num" data-num="parteHoras" data-id="${id}" style="font-size:16px;color:${on ? 'var(--tinta)' : 'var(--t2)'}">${on ? fmtH(d.horas[id] || 0) + ' h' : 'tocar para incluir'}</div>
         </div>
         ${on ? relojHTML('parte', id, (d.horas[id] || 0) * 60, topeHorasDia() * 60, true, 15) : ''}
       </div>`; }).join('')}
@@ -8113,9 +8124,9 @@ function vP1() {
       ${abierto ? lista.map((id) => { const on = d.incluidos.includes(id); return `<div style="padding:12px 13px;border-top:1px solid var(--l1)">
         <div class="row" style="gap:10px;padding:4px 0;align-items:center">
           <div class="row grow" data-a="togglePersona" data-id="${esc(id)}" style="gap:10px;cursor:pointer;align-items:center">
-            <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:var(--tinta);background:${on ? 'var(--ambar)' : 'transparent'};border:1.5px solid ${on ? 'var(--ambar)' : 'rgba(20,23,15,.25)'}">${on ? '✓' : ''}</div>
-            <div class="grow" style="font:500 15px/1.1 var(--sans);color:${on ? 'var(--tinta)' : 'rgba(20,23,15,.35)'}">${esc(etiquetaExterno(id))}</div>
-            <div class="num" data-num="parteHoras" data-id="${esc(id)}" style="font-size:16px;color:${on ? 'var(--tinta)' : 'rgba(20,23,15,.3)'}">${on ? fmtH(d.horas[id] || 0) + ' h' : 'tocar para incluir'}</div>
+            <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:var(--tinta);background:${on ? 'var(--ambar)' : 'transparent'};border:1.5px solid ${on ? 'var(--ambar)' : 'rgba(20,23,15,.5)'}">${on ? '✓' : ''}</div>
+            <div class="grow" style="font:500 15px/1.1 var(--sans);color:${on ? 'var(--tinta)' : 'var(--t2)'}">${esc(etiquetaExterno(id))}</div>
+            <div class="num" data-num="parteHoras" data-id="${esc(id)}" style="font-size:16px;color:${on ? 'var(--tinta)' : 'var(--t2)'}">${on ? fmtH(d.horas[id] || 0) + ' h' : 'tocar para incluir'}</div>
           </div>
           <button class="av" data-a="extQuitar" data-id="${esc(id)}" style="width:26px;height:26px;background:#eeece5;font-size:14px;color:var(--t2)">×</button>
         </div>
@@ -10720,7 +10731,7 @@ function docsClienteHTML(c) {
   if (!(esAdmin() || puedeCrear() || rol() === 'presupuestos')) return '';
   const docs = V.cliDocs[c.id]; const err = V.cliDocsError[c.id];
   const fila = (d) => { const url = V.cliDocsUrls[d.ruta]; const conf = V.confirmarBorrarCliDoc === d.id;
-    const cuerpo = `${d.es_imagen && url ? `<div style="width:46px;height:46px;border-radius:10px;flex:none;background:#2b3024 center/cover no-repeat;background-image:url('${url}')"></div>` : `<div style="width:46px;height:46px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;background:rgba(20,23,15,.06);font:600 10px var(--mono);color:var(--t2)">${d.es_imagen ? 'FOTO' : 'PDF'}</div>`}
+    const cuerpo = `${d.es_imagen && url ? `<div style="width:46px;height:46px;border-radius:10px;flex:none;background:#2b3024 center/cover no-repeat;background-image:url('${url}')"></div>` : `<div style="width:46px;height:46px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;background:rgba(20,23,15,.06);font:600 11px var(--sans);color:var(--t2)">${d.es_imagen ? 'FOTO' : 'PDF'}</div>`}
       <div class="grow" style="min-width:0"><div class="row g8"><span class="badge" style="background:rgba(20,23,15,.06);color:var(--tinta)">${esc(cliDocTipoNombre(d.tipo))}</span><span class="tiny">${fechaCorta(d.creado_en)}</span></div>
       <div class="ell" style="font:500 14px/1.25 var(--sans);margin-top:5px">${esc(d.nombre || 'Documento')}</div></div>`;
     return `<div class="row" style="gap:10px;padding:10px 0;border-top:1px solid var(--l1)">
@@ -11793,7 +11804,7 @@ function vLegalizacion() {
         ${!esVerif || d.verif_hecha ? s.campos.map(campo).join('') : ''}
         ${esVerif && d.verif_hecha ? `<div class="lbl" style="margin:18px 0 6px">Armónicos (% · orden 2 a 25)</div>
           <div class="tiny" style="margin-bottom:8px">Por fase. A la derecha, el máximo que admite la norma.</div>
-          <div style="display:grid;grid-template-columns:34px 1fr 1fr 1fr 44px;gap:6px;align-items:center;font:500 11px var(--mono)">
+          <div style="display:grid;grid-template-columns:34px 1fr 1fr 1fr 44px;gap:6px;align-items:center;font:500 11px var(--sans);font-variant-numeric:tabular-nums">
             <div></div><div style="text-align:center">L1</div><div style="text-align:center">L2</div><div style="text-align:center">L3</div><div style="text-align:right;color:var(--t3)">máx</div>
             ${Object.keys(LEGAL_ARMONICOS_MAX).map((h) => `<div style="color:var(--t2)">${h}</div>${[1, 2, 3].map((f) => `<input class="inp" data-f="legCampo" data-k="verif_h${h}_l${f}" inputmode="decimal" value="${esc(d['verif_h' + h + '_l' + f] == null ? '' : d['verif_h' + h + '_l' + f])}" style="padding:8px 6px;text-align:center;font-size:13px" ${enviada ? 'readonly' : ''}>`).join('')}<div style="text-align:right;color:var(--t3)">${LEGAL_ARMONICOS_MAX[h]}</div>`).join('')}
           </div>` : ''}
@@ -11921,7 +11932,7 @@ function camposAireHTML(f) {
       <input class="inp" data-f="presuCampo" data-k="equipos" value="${esc(String(f.equipos))}" inputmode="numeric" style="width:90px">
       <div class="tiny" style="margin-top:8px">Por cada equipo: los m² de la estancia (para elegir la máquina) y los metros de línea hasta la unidad exterior (para el tubo de más y el gas).</div>
       ${filas.map((x, i) => `<div class="row g8" style="margin-top:10px;align-items:center">
-        <div class="tiny mono" style="width:22px;opacity:.5">${i + 1}</div>
+        <div class="tiny" style="width:22px;opacity:.5">${i + 1}</div>
         <div class="grow"><input class="inp" data-f="presuEstancia" data-i="${i}" data-s="m2" value="${esc(String(x.m2 ?? ''))}" inputmode="decimal" placeholder="m²"></div>
         <div class="grow"><input class="inp" data-f="presuEstancia" data-i="${i}" data-s="metros" value="${esc(String(x.metros ?? ''))}" inputmode="decimal" placeholder="m de línea"></div>
       </div>`).join('')}
@@ -15797,7 +15808,7 @@ function sheet() {
     return `<div class="sheet"><div>
       <div style="font:600 23px/1.15 var(--cond)">Teamleader · diagnóstico</div>
       <div class="sub" style="margin-top:6px">Lo que devuelve la API de las ofertas y oportunidades. Sirve para ajustar cómo se detecta «enviado». Cópialo y pásalo.</div>
-      <textarea class="inp" readonly style="margin-top:12px;height:46vh;font:11px/1.4 var(--mono);white-space:pre">${esc(txt)}</textarea>
+      <textarea class="inp" readonly style="margin-top:12px;height:46vh;font:11px/1.4 ui-monospace,Menlo,Consolas,monospace;white-space:pre">${esc(txt)}</textarea>
       <div class="row g8" style="margin-top:14px">
         <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cerrar</button>
         <button class="btn btn-verde" data-a="tlDiagCopiar">Copiar</button>
@@ -16247,7 +16258,7 @@ const DOC_CSS = `<style>
 .bd .val{width:100%;padding:0 2mm;text-align:left}
 .bd .val .n{font-family:"Arial Narrow",Arial,sans-serif;font-weight:700;font-size:11pt;text-transform:uppercase;letter-spacing:.6pt;line-height:1.1}
 .bd .val .r{font-size:7pt;text-transform:uppercase;letter-spacing:.4pt;color:#5c5c5c;margin-top:.6mm}
-.bd .val .l{border-top:.5pt solid #1a1a1a;margin-top:2mm;padding-top:1mm;font-family:"IBM Plex Mono",Consolas,monospace;font-size:6.5pt;color:#1a1a1a;letter-spacing:.2pt;display:flex;justify-content:space-between;gap:2mm}
+.bd .val .l{border-top:.5pt solid #1a1a1a;margin-top:2mm;padding-top:1mm;font-family:Arial,Helvetica,sans-serif;font-size:6.5pt;color:#1a1a1a;letter-spacing:.2pt;display:flex;justify-content:space-between;gap:2mm}
 .bd .val .k{display:inline-block;background:#fabf10;color:#1a1a1a;font-weight:700;padding:0 1mm;margin-right:1mm}
 </style>`;
 // Cabecera de control. `ref` es el número del documento (PT-0012, mes…).
@@ -16275,7 +16286,7 @@ function docDatos(pares) {
 // Sin object-fit: html2canvas (PDF) no lo respeta y estiraba las fotos.
 const docFoto = (src) => `<div style="width:55mm;height:41mm;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#f2f2f2"><img src="${esc(src)}" alt="" style="display:block;max-width:100%;max-height:100%;width:auto;height:auto"></div>`;
 // Validación digital (sustituye a la firma manuscrita): nombre, rol y una
-// línea en mono con fecha/hora y referencia del documento.
+// línea pequeña con fecha/hora y referencia del documento.
 // Con `soloEmitido` (autor que no es jefe ni Administración) no se afirma que
 // esté validado: pone «Emitido por».
 function docValidado(nombre, rol, cuando, ref, soloEmitido) {
@@ -17160,7 +17171,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       <div style="font:700 28px/1.1 var(--cond);color:#fff">Hay una versión nueva</div>
       <div style="font:400 14px/1.5 var(--sans);color:rgba(255,255,255,.7);margin-top:10px">La app se ha actualizado. Para seguir hace falta cargarla; tarda un segundo. Lo que tengas a medias queda guardado en el móvil.</div>
       <button class="btn btn-verde" id="actualizar-btn" style="margin-top:26px">Actualizar</button>
-      <div class="tiny" style="color:rgba(255,255,255,.4);margin-top:16px">Tienes la versión ${APP_VERSION}</div>
+      <div class="tiny" style="color:rgba(255,255,255,.62);margin-top:16px">Tienes la versión ${APP_VERSION}</div>
     </div>`;
     document.body.appendChild(div);
     document.getElementById('actualizar-btn').addEventListener('click', () => {
