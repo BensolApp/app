@@ -519,6 +519,17 @@ span[data-a="instalar"]{display:inline-block;padding:14px 8px}
 /* Foco visible con teclado; en las cabeceras oscuras, en amarillo */
 :focus-visible{outline:3px solid #1a1a1a;outline-offset:2px}
 :is(.hdr-dark,.semaforo,.marca-clara,.login-fondo) :focus-visible{outline-color:#fabf10;box-shadow:0 0 0 5px #1a1a1a}
+/* Revisión frontend (dic-2026): contraste al sol, objetivos táctiles y notch */
+.nav div{color:var(--t2)} /* 4,4:1 → 5,4:1 en las etiquetas de la barra */
+/* Sin red: el cartel va arriba del todo y ocupa la zona del notch; la cabecera ya no la suma */
+#app>.offline:first-child{padding-top:calc(7px + var(--safe-t))}
+#app>.offline~.hdr,#app>.offline~.hdr-dark{padding-top:14px}
+#app>.offline~.semaforo{padding-top:18px}
+/* Enlaces de texto pequeños: zona de toque de 44 px sin mover el diseño */
+:is([data-a="ag_mesToggle"],[data-a="ag_filtro"],[data-a="tbOrden"],[data-a="faseNueva"]){position:relative}
+:is([data-a="ag_mesToggle"],[data-a="ag_filtro"],[data-a="tbOrden"],[data-a="faseNueva"])::after{content:'';position:absolute;left:50%;top:50%;width:max(100%,44px);height:44px;transform:translate(-50%,-50%)}
+/* Ficha de obra: «Nuevo parte · Apuntar horas · Editar» no cabían en 390 px y se montaban */
+.pill.grow:is([data-a="nuevoParte"],[data-a="horasObraAbrir"],[data-a="editarObra"]){min-width:0;white-space:normal;line-height:1.15}
 /* Escritorio: el contenido no pasa de 760 px con relleno del contenedor (todo alineado); los tableros, a todo el ancho */
 @media (min-width:900px){
   .hdr,.hdr-dark,.semaforo,.hoja,.scroll{padding-left:max(20px,calc(50% - 380px));padding-right:max(20px,calc(50% - 380px))}
@@ -6271,7 +6282,7 @@ function vLogin() {
     </div>
 
     <div style="text-align:center;margin-top:24px"><span class="tiny" data-a="instalar" style="color:rgba(255,255,255,.55);cursor:pointer;text-decoration:underline">Instalar en la pantalla de inicio</span></div>
-    <div class="tiny" style="text-align:center;margin-top:12px;color:rgba(255,255,255,.42)">Versión ${APP_VERSION}</div>
+    <div class="tiny" style="text-align:center;margin-top:12px;color:rgba(255,255,255,.62)">Versión ${APP_VERSION}</div>
 
     <div class="login-pie">
       <div class="login-pie-txt"><i>${SVG_HOJA}</i><span>Oficio<br>al servicio<br>de cada obra</span></div>
@@ -6289,7 +6300,7 @@ function vOtroUsuario() {
     <div class="lbl" style="color:rgba(255,255,255,.4);margin:26px 0 8px">Tu nombre o tu email</div>
     <input class="inp" id="login-nombre" data-f="loginNombre" value="${esc(V.loginNombre || '')}" placeholder="Tu nombre" autocapitalize="words" autocomplete="off" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.16);color:#fff">
     <button class="btn btn-verde" data-a="otroUsuarioSeguir" style="margin-top:16px">Seguir</button>
-    <div class="tiny" style="text-align:center;margin-top:22px;color:rgba(255,255,255,.32)">Versión ${APP_VERSION}</div>
+    <div class="tiny" style="text-align:center;margin-top:22px;color:rgba(255,255,255,.62)">Versión ${APP_VERSION}</div>
   </div>`;
 }
 function vPin() {
@@ -6300,7 +6311,7 @@ function vPin() {
     <div class="col" style="align-items:center;margin-top:22px">
       ${!u.id ? `<div class="av ${V.err ? 'shake' : ''}" style="width:64px;height:64px;font-size:25px;background:rgba(255,255,255,.16);color:#fff">${esc(ini(u.nombre || '?'))}</div>` : avatarHTML(u.id, `width:64px;height:64px;font-size:25px;background:${u.rol === 'admin' ? 'var(--ambar);color:var(--tinta)' : u.rol === 'jefe' ? 'var(--verde-c);color:#fff' : 'rgba(255,255,255,.16);color:#fff'}`, '', V.err ? 'shake' : '')}
       <div style="font:600 25px/1.1 var(--cond);color:#fff;margin-top:14px">${esc(u.nombre)}</div>
-      <div class="tiny" style="color:rgba(255,255,255,.45);margin-top:7px;letter-spacing:.1em;text-transform:uppercase">${V.err ? 'PIN incorrecto' : V.captchaToca ? 'Toca la casilla de abajo' : V.pinBusy ? 'Comprobando…' : 'Introduce tu PIN'}</div>
+      <div class="tiny" style="color:rgba(255,255,255,.62);margin-top:7px;letter-spacing:.1em;text-transform:uppercase">${V.err ? 'PIN incorrecto' : V.captchaToca ? 'Toca la casilla de abajo' : V.pinBusy ? 'Comprobando…' : 'Introduce tu PIN'}</div>
     </div>
     <div class="pin-dots ${V.err ? 'shake' : ''}">${[0, 1, 2, 3].map((i) => `<i class="${i < V.pin.length ? 'on' : ''}"></i>`).join('')}</div>
     <div class="pin-pad">${teclas.map((k) => k === '' ? '<span></span>' : `<button data-a="pinTecla" data-k="${k}" class="${k === 'del' ? 'plain' : ''}">${k === 'del' ? '←' : k}</button>`).join('')}</div>
@@ -8072,9 +8083,9 @@ function vP1() {
     <div class="card" style="padding:0;overflow:hidden">
       ${(puedeCrear() ? equipo() : equipo().filter((uu) => uu.id === V.user.id)).map((uu, i) => { const id = uu.id; const on = d.incluidos.includes(id); return `<div style="padding:12px 13px;${i ? 'border-top:1px solid var(--l1)' : ''}">
         <div class="row" data-a="togglePersona" data-id="${id}" style="gap:10px;cursor:pointer;padding:4px 0">
-          <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:#fff;background:${on ? 'var(--verde)' : 'transparent'};border:1.5px solid ${on ? 'var(--verde)' : 'rgba(20,23,15,.25)'}">${on ? '✓' : ''}</div>
-          <div class="grow" style="font:500 15px/1.1 var(--sans);color:${on ? 'var(--tinta)' : 'rgba(20,23,15,.35)'}">${esc(uu.nombre)}</div>
-          <div class="num" data-num="parteHoras" data-id="${id}" style="font-size:16px;color:${on ? 'var(--tinta)' : 'rgba(20,23,15,.3)'}">${on ? fmtH(d.horas[id] || 0) + ' h' : 'tocar para incluir'}</div>
+          <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:#fff;background:${on ? 'var(--verde)' : 'transparent'};border:1.5px solid ${on ? 'var(--verde)' : 'rgba(20,23,15,.5)'}">${on ? '✓' : ''}</div>
+          <div class="grow" style="font:500 15px/1.1 var(--sans);color:${on ? 'var(--tinta)' : 'var(--t2)'}">${esc(uu.nombre)}</div>
+          <div class="num" data-num="parteHoras" data-id="${id}" style="font-size:16px;color:${on ? 'var(--tinta)' : 'var(--t2)'}">${on ? fmtH(d.horas[id] || 0) + ' h' : 'tocar para incluir'}</div>
         </div>
         ${on ? relojHTML('parte', id, (d.horas[id] || 0) * 60, topeHorasDia() * 60, true, 15) : ''}
       </div>`; }).join('')}
@@ -8089,9 +8100,9 @@ function vP1() {
       ${abierto ? lista.map((id) => { const on = d.incluidos.includes(id); return `<div style="padding:12px 13px;border-top:1px solid var(--l1)">
         <div class="row" style="gap:10px;padding:4px 0;align-items:center">
           <div class="row grow" data-a="togglePersona" data-id="${esc(id)}" style="gap:10px;cursor:pointer;align-items:center">
-            <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:var(--tinta);background:${on ? 'var(--ambar)' : 'transparent'};border:1.5px solid ${on ? 'var(--ambar)' : 'rgba(20,23,15,.25)'}">${on ? '✓' : ''}</div>
-            <div class="grow" style="font:500 15px/1.1 var(--sans);color:${on ? 'var(--tinta)' : 'rgba(20,23,15,.35)'}">${esc(etiquetaExterno(id))}</div>
-            <div class="num" data-num="parteHoras" data-id="${esc(id)}" style="font-size:16px;color:${on ? 'var(--tinta)' : 'rgba(20,23,15,.3)'}">${on ? fmtH(d.horas[id] || 0) + ' h' : 'tocar para incluir'}</div>
+            <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:var(--tinta);background:${on ? 'var(--ambar)' : 'transparent'};border:1.5px solid ${on ? 'var(--ambar)' : 'rgba(20,23,15,.5)'}">${on ? '✓' : ''}</div>
+            <div class="grow" style="font:500 15px/1.1 var(--sans);color:${on ? 'var(--tinta)' : 'var(--t2)'}">${esc(etiquetaExterno(id))}</div>
+            <div class="num" data-num="parteHoras" data-id="${esc(id)}" style="font-size:16px;color:${on ? 'var(--tinta)' : 'var(--t2)'}">${on ? fmtH(d.horas[id] || 0) + ' h' : 'tocar para incluir'}</div>
           </div>
           <button class="av" data-a="extQuitar" data-id="${esc(id)}" style="width:26px;height:26px;background:#eeece5;font-size:14px;color:var(--t2)">×</button>
         </div>
