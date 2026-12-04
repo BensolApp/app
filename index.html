@@ -8100,7 +8100,7 @@ function vP1() {
           <div class="grow" style="font:500 15px/1.1 var(--sans);color:${on ? 'var(--tinta)' : 'rgba(20,23,15,.35)'}">${esc(uu.nombre)}</div>
           <div class="num" data-num="parteHoras" data-id="${id}" style="font-size:16px;color:${on ? 'var(--tinta)' : 'rgba(20,23,15,.3)'}">${on ? fmtH(d.horas[id] || 0) + ' h' : 'tocar para incluir'}</div>
         </div>
-        ${on ? relojHTML('parte', id, (d.horas[id] || 0) * 60, RELOJ_MAX_DEFECTO, true, 15) : ''}
+        ${on ? relojHTML('parte', id, (d.horas[id] || 0) * 60, topeHorasDia() * 60, true, 15) : ''}
       </div>`; }).join('')}
     </div>
     ${(() => { const lista = externosDelParte(d); const conHoras = lista.filter((id) => d.incluidos.includes(id) && (d.horas[id] || 0) > 0); const abierto = d.verExtra || lista.length > 0; return `
@@ -8119,7 +8119,7 @@ function vP1() {
           </div>
           <button class="av" data-a="extQuitar" data-id="${esc(id)}" style="width:26px;height:26px;background:#eeece5;font-size:14px;color:var(--t2)">×</button>
         </div>
-        ${on ? relojHTML('parte', id, (d.horas[id] || 0) * 60, RELOJ_MAX_DEFECTO, true, 15) : ''}
+        ${on ? relojHTML('parte', id, (d.horas[id] || 0) * 60, topeHorasDia() * 60, true, 15) : ''}
       </div>`; }).join('') + `<div style="padding:12px 13px;border-top:1px solid var(--l1)">
         ${fichasExtActivas().length && !d.extLibre ? `
         <input class="inp" data-f="extBuscar" value="${esc(d.extBuscar || '')}" placeholder="Buscar externo o subcontrata" autocomplete="off" style="padding:10px 12px;font-size:14px">
@@ -15154,7 +15154,7 @@ function sheet() {
           <div class="grow" style="font:500 15px var(--sans)">${esc(uu.nombre)}</div>
         </div>`; }).join('')}
       </div>
-      ${relojHTML('parteGrupo', 0, min, RELOJ_MAX_DEFECTO, true, 15)}
+      ${relojHTML('parteGrupo', 0, min, topeHorasDia() * 60, true, 15)}
       <div class="row g8" style="margin-top:16px">
         <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
         <button class="btn btn-verde" data-a="horasGrupoAplicar" style="font-size:14px" ${sel.length ? '' : 'disabled'}>Aplicar a ${sel.length}</button>
