@@ -1,4 +1,4 @@
-const CACHE = 'bensol-v35';
+const CACHE = 'bensol-v36';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './supabase-client.js', './supabase-auth.js', './supabase-db.js', './visitas-schemas.js', './visitas-form.js', './visitas-db.js', './presu-idiomas.js', './bc3-import.js', './partidas-calc.js', './facturas-recibidas.js', './sin-red.js', './icon-192.png?v=5', './icon-512.png?v=5', './icon-maskable.png?v=5', './logo-trans.png?v=5', './logo-blanco.png?v=5', './logo-s-blanco.png?v=5', './fondo-login.jpg', './icon-180.png?v=5', './vendor/html2canvas.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js', './vendor/supabase-js-2.119.0.esm.js'];
 
 // Al instalarse una versión nueva NO se activa sola: se queda esperando y la
