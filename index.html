@@ -6915,7 +6915,8 @@ function vPartes() {
 }
 // Lista de partes agrupada por obra: la obra con el parte más reciente arriba y,
 // dentro, por fecha descendente. Cabecera con nº de partes y horas (sin anulados).
-// Con más de una obra, un selector para ver solo una (V.partesObra).
+// Con más de una obra, un selector para ver solo una (V.partesObra, recordado en
+// localStorage 'bensol.partesObra'; si esa obra ya no está en la lista, «Todas»).
 function partesPorObraHTML(lista) {
   const fechaP = (p) => String(p.fecha || p.creado || '');
   const grupos = {};
@@ -6924,6 +6925,7 @@ function partesPorObraHTML(lista) {
   ids.forEach((id) => grupos[id].sort((a, b) => fechaP(b).localeCompare(fechaP(a)) || String(b.creado || '').localeCompare(String(a.creado || ''))));
   ids.sort((a, b) => fechaP(grupos[b][0]).localeCompare(fechaP(grupos[a][0])));
   const nombre = (id) => { const o = obraById(id); return o ? nombreObra(o) : 'Obra sin datos'; };
+  if (V.partesObra === undefined) { try { V.partesObra = localStorage.getItem('bensol.partesObra') || ''; } catch (e) { V.partesObra = ''; } }
   if (V.partesObra && !grupos[V.partesObra]) V.partesObra = '';
   const sel = ids.length > 1 ? `<select class="inp" data-f="partesObra" style="margin-bottom:12px;padding:10px 12px;font-size:14px">
       <option value="">Todas las obras (${ids.length})</option>
@@ -17101,7 +17103,7 @@ document.addEventListener('input', (e) => {
   if (f === 'impFecha') return A.impFecha(t.value);
   if (f === 'parteFecha') return A.parteFecha(t.value);
   if (/^rep(Cap|Par|Mano|Horas|Buscar)$/.test(f)) return repCampo(f, Number(t.dataset.i), t.value);
-  if (f === 'partesObra') { V.partesObra = t.value; render(); return; }
+  if (f === 'partesObra') { V.partesObra = t.value; try { localStorage.setItem('bensol.partesObra', t.value); } catch (e) { /* sin almacenamiento: solo en memoria */ } render(); return; }
   if (f === 'rcCap') { if (V.sheet) { V.sheet.cap = t.value; V.sheet.par = ''; render(); } return; }
   if (f === 'rcPar') { if (V.sheet) V.sheet.par = t.value; return; }
   if (f === 'pptoPegar') {
