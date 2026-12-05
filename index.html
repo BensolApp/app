@@ -6909,9 +6909,34 @@ function vPartes() {
     <div class="sub" style="margin-top:8px">${carga.partes !== 'ok' && !lista.length ? (carga.partes === 'error' ? 'Sin datos' : 'Cargando…') : lista.length + ' en total'}${inc ? ' · ' + inc + ' con incidencia' : ''}</div>
   </div>
   <div class="scroll pad pb-nav">
-    ${lista.length ? lista.map(cardParte).join('') : carga.partes !== 'ok' ? estadoCargaHTML('partes') : `<div class="card"><div class="h2">Sin partes todavía</div><div class="sub" style="margin-top:6px">Los partes que crees aparecerán aquí, con su firma y sus adjuntos.</div>
+    ${lista.length ? partesPorObraHTML(lista) : carga.partes !== 'ok' ? estadoCargaHTML('partes') : `<div class="card"><div class="h2">Sin partes todavía</div><div class="sub" style="margin-top:6px">Los partes que crees aparecerán aquí, con su firma y sus adjuntos.</div>
       ${puedeCrear() ? '<button class="btn btn-verde" data-a="nuevoParteElegir" style="margin-top:14px">Crear el primero</button>' : ''}</div>`}
   </div>`;
+}
+// Lista de partes agrupada por obra: la obra con el parte más reciente arriba y,
+// dentro, por fecha descendente. Cabecera con nº de partes y horas (sin anulados).
+// Con más de una obra, un selector para ver solo una (V.partesObra).
+function partesPorObraHTML(lista) {
+  const fechaP = (p) => String(p.fecha || p.creado || '');
+  const grupos = {};
+  lista.forEach((p) => { (grupos[p.obraId] = grupos[p.obraId] || []).push(p); });
+  const ids = Object.keys(grupos);
+  ids.forEach((id) => grupos[id].sort((a, b) => fechaP(b).localeCompare(fechaP(a)) || String(b.creado || '').localeCompare(String(a.creado || ''))));
+  ids.sort((a, b) => fechaP(grupos[b][0]).localeCompare(fechaP(grupos[a][0])));
+  const nombre = (id) => { const o = obraById(id); return o ? nombreObra(o) : 'Obra sin datos'; };
+  if (V.partesObra && !grupos[V.partesObra]) V.partesObra = '';
+  const sel = ids.length > 1 ? `<select class="inp" data-f="partesObra" style="margin-bottom:12px;padding:10px 12px;font-size:14px">
+      <option value="">Todas las obras (${ids.length})</option>
+      ${ids.map((id) => `<option value="${esc(id)}" ${V.partesObra === id ? 'selected' : ''}>${esc(nombre(id))} · ${grupos[id].length}</option>`).join('')}
+    </select>` : '';
+  return sel + ids.filter((id) => !V.partesObra || id === V.partesObra).map((id) => {
+    const ps = grupos[id], vivos = ps.filter((p) => p.estado !== 'anulado');
+    const h = vivos.reduce((t, p) => t + totalHoras(p), 0);
+    return `<div class="row" style="justify-content:space-between;align-items:baseline;gap:10px;margin:6px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--tinta)">
+      <div style="font:700 16px/1.15 var(--cond);min-width:0">${esc(nombre(id))}</div>
+      <div class="tiny" style="flex:none">${ps.length} ${ps.length === 1 ? 'parte' : 'partes'} · ${fmtH(h)} h</div>
+    </div>${ps.map(cardParte).join('')}<div style="height:8px"></div>`;
+  }).join('');
 }
 
 /* --- horas --- */
@@ -17076,6 +17101,7 @@ document.addEventListener('input', (e) => {
   if (f === 'impFecha') return A.impFecha(t.value);
   if (f === 'parteFecha') return A.parteFecha(t.value);
   if (/^rep(Cap|Par|Mano|Horas|Buscar)$/.test(f)) return repCampo(f, Number(t.dataset.i), t.value);
+  if (f === 'partesObra') { V.partesObra = t.value; render(); return; }
   if (f === 'rcCap') { if (V.sheet) { V.sheet.cap = t.value; V.sheet.par = ''; render(); } return; }
   if (f === 'rcPar') { if (V.sheet) V.sheet.par = t.value; return; }
   if (f === 'pptoPegar') {
