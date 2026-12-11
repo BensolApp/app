@@ -1,5 +1,5 @@
 // =============================================================================
-// BENSOL · Edge Function `obra-geocodificar` (etapa129) · SIN DESPLEGAR
+// BENSOL · Edge Function `obra-geocodificar` (etapa129) · desplegada 11-12-2026
 //
 // Pone el punto de una obra a partir de su dirección y población con
 // Nominatim (OpenStreetMap): sin clave ni coste. Política de uso de

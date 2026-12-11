@@ -1,5 +1,5 @@
 -- etapa131_laboral_firmas
--- SIN APLICAR (rama claude/fichaje-geo-firmas). Independiente de la 129/130.
+-- APLICADA el 11-12-2026. Independiente de la 129/130.
 --
 -- Qué hace:
 --   1. Bucket privado `laboral` (contratos, nóminas, acuses y la comunicación de

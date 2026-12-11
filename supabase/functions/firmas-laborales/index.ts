@@ -1,5 +1,5 @@
 // =============================================================================
-// BENSOL · Edge Function `firmas-laborales` (etapas 130-131) · SIN DESPLEGAR
+// BENSOL · Edge Function `firmas-laborales` (etapas 130-131) · desplegada 11-12-2026
 //
 // Firmas de la persona trabajadora en la app y documentos laborales:
 //   geo_estado    → { version, texto, firmado }  ¿tiene firmada la versión vigente

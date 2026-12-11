@@ -1,5 +1,5 @@
 -- etapa129_obras_ubicacion
--- SIN APLICAR (rama claude/fichaje-geo-firmas). Aplicar ANTES que la 130 y 131.
+-- APLICADA el 11-12-2026. Aplicar ANTES que la 130 y 131.
 -- (La 128 queda reservada para facturas_imap, ver CLAUDE.md.)
 --
 -- Qué hace: cada obra tiene un punto (lat, lng) y un radio en metros (por

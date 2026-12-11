@@ -1,5 +1,5 @@
 -- etapa130_fichajes_geo
--- SIN APLICAR (rama claude/fichaje-geo-firmas). Requiere la etapa129.
+-- APLICADA el 11-12-2026. Requiere la etapa129.
 --
 -- Qué hace: fichaje con posición GPS tomada SOLO al fichar (sin seguimiento).
 --   1. Reutiliza las columnas de posición de la etapa50 (lat, lng, precision_m,

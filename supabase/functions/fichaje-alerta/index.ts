@@ -1,5 +1,5 @@
 // =============================================================================
-// BENSOL · Edge Function `fichaje-alerta` (etapa130) · SIN DESPLEGAR
+// BENSOL · Edge Function `fichaje-alerta` (etapa130) · desplegada 11-12-2026
 //
 // Correo a Administración cuando un fichaje queda «pendiente de validar»
 // (fuera del radio de la obra, sin GPS o sin obra con ubicación). La llama el
