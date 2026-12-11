@@ -200,7 +200,8 @@ a:hover{color:var(--tinta)}
 @keyframes toastIn{from{opacity:0;transform:translateY(-10px)}}
 .offline{flex:none;background:var(--ambar);color:var(--tinta);font:500 12px/1 var(--sans);text-align:center;padding:7px}
 
-#firma,#firmaPlan{width:100%;height:190px;display:block;border-radius:10px;touch-action:none}
+#chMapa,#fgMapa,#obraMapa{isolation:isolate}  /* Leaflet: que sus capas no tapen la barra ni los avisos */
+#firma,#firmaPlan,#firmaGeo,#firmaDoc{width:100%;height:190px;display:block;border-radius:10px;touch-action:none}
 .firma-box{background:#fff;border:1.5px solid var(--l2);border-radius:18px;padding:10px;position:relative;box-shadow:var(--sh)}
 .firma-box .ph{position:absolute;left:0;right:0;bottom:44px;text-align:center;pointer-events:none;font:400 13px var(--sans);color:rgba(20,23,15,.3)}
 .firma-box .linea{position:absolute;left:34px;right:34px;bottom:38px;height:1px;background:var(--l2);pointer-events:none}
@@ -665,7 +666,7 @@ async function restaurarSesion() {
     }
   } catch (e) { /* sin token y sin red: se queda en login */ }
   render();
-  refrescarDatos().then(() => { if (V.user && !/^p[123]$/.test(V.view) && V.view !== 'presupuestoVer') restaurarBorradorParte(); render(); comprobarFirmaPendiente(); });
+  refrescarDatos().then(() => { if (V.user && !/^p[123]$/.test(V.view) && V.view !== 'presupuestoVer') restaurarBorradorParte(); render(); comprobarFirmaPendiente(); cargarMisDocs(); });
   if (V.user) cargarEmpresaLeg();   // nombre, CIF y correo de copia del servidor
 }
 
@@ -887,6 +888,14 @@ function mapFichajeDeDB(row) {
     obraId: row.obra_id || null,
     entrada: row.entrada,
     salida: row.salida || null,
+    // etapa130: posición al fichar, distancia calculada por el servidor y validación.
+    lat: row.lat ?? null, lng: row.lng ?? null, prec: row.precision_m ?? null, dist: row.distancia_m ?? null,
+    geoObraId: row.geo_obra_id || null, motivo: row.geo_motivo || null, diferido: !!row.diferido,
+    salidaLat: row.salida_lat ?? null, salidaLng: row.salida_lng ?? null, salidaPrec: row.salida_precision_m ?? null,
+    salidaDist: row.salida_distancia_m ?? null, salidaGeoObraId: row.salida_geo_obra_id || null,
+    salidaMotivo: row.salida_geo_motivo || null, salidaDiferida: !!row.salida_diferida,
+    estado: row.estado || 'ok', validadoPor: row.validado_por || null, validadoEn: row.validado_en || null,
+    validacionComentario: row.validacion_comentario || '', lugar: row.lugar || null,
   };
 }
 
@@ -947,6 +956,8 @@ function mapObraDeDB(row) {
     tlId: row.tl_id || null,
     tlTipo: row.tl_tipo || null,
     comentarios: row.comentarios || '',   // sql/etapa82
+    // etapa129: punto y radio para comprobar el fichaje.
+    lat: row.lat ?? null, lng: row.lng ?? null, radioM: row.radio_m || 100, geoOrigen: row.geo_origen || null,
   };
 }
 
@@ -1488,6 +1499,527 @@ A.firmarMesPendiente = () => {
 };
 A.elegirUser = (id) => { V.pinUser = S.users.find((u) => u.id === id); V.pin = ''; V.pinBusy = false; V.err = false; V.view = 'pin'; render(); };
 A.otroUsuario = () => { V.loginNombre = ''; V.view = 'otroUsuario'; render(); };
+
+/* =============================================================================
+ * FICHAJE CON UBICACIÓN, CONTROL HORARIO Y DOCUMENTOS LABORALES (dic-2026)
+ * sql/etapa129 (punto y radio de la obra), etapa130 (posición al fichar,
+ * distancia en el servidor, validación) y etapa131 (firmas y documentos).
+ * Funciones: obra-geocodificar, fichaje-alerta, firmas-laborales.
+ * Acciones con prefijo gf_ (las despacha la cadena principal).
+ * ========================================================================== */
+const GF_OK = '#2E7D32', GF_ALERTA = '#C62828', GF_GRIS = '#5C5C5C';
+V.gf = {}; V.lab = {}; V.misDocs = null;
+
+// ---- posición SOLO en el momento de fichar (sin seguimiento) ----
+// enableHighAccuracy: en Android puede abrir el diálogo del sistema para
+// encender la ubicación. Sin respuesta en `ms`, se sigue sin posición.
+function posicionAhora(ms) {
+  return new Promise((ok) => {
+    if (!navigator.geolocation) return ok(null);
+    let hecho = false;
+    const fin = (v) => { if (!hecho) { hecho = true; ok(v); } };
+    setTimeout(() => fin(null), ms + 1500);
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (p) => fin({ lat: p.coords.latitude, lng: p.coords.longitude, precision_m: Math.round(p.coords.accuracy || 0) }),
+        () => fin(null),
+        { enableHighAccuracy: true, timeout: ms, maximumAge: 0 });
+    } catch (e) { fin(null); }
+  });
+}
+const dondeDePos = (pos) => (pos ? { lat: pos.lat, lng: pos.lng, precision_m: pos.precision_m } : { geo_motivo: 'sin_gps' });
+
+// ---- comunicación de geolocalización (BEN-RRHH-FO-001): una vez por versión ----
+async function geoAvisoPendiente() {
+  // Por persona: en un móvil compartido, que la firma de uno no valga por otro.
+  if (V.geoAviso && V.geoAviso.userId === V.user.id && V.geoAviso.firmado) return false;
+  if (!navigator.onLine) return false;
+  try { V.geoAviso = Object.assign(await Bensol.db.firmasLaborales('geo_estado'), { userId: V.user.id }); return !V.geoAviso.firmado; }
+  catch (e) { registrarError('geoAviso', e); return false; }   // nunca impide fichar
+}
+function seguirFichando() {
+  const s = V.sheet || {};
+  V.sheet = { tipo: 'fichaje', userId: s.userId, salida: s.salida, propio: s.propio };
+  return A.confirmarFichaje(true);
+}
+A.gf_geoAhoraNo = () => { V.geoAvisoAhoraNo = V.user.id; return seguirFichando(); };
+A.gf_geoRepetir = () => { V.geoFirma = ''; render(); };
+A.gf_geoFirmar = async () => {
+  if (!V.geoFirma || V.sheet.busy) return;
+  V.sheet.busy = true; render();
+  try {
+    await Bensol.db.firmasLaborales('geo_firmar', { firma: V.geoFirma });
+    V.geoAviso = Object.assign(V.geoAviso || {}, { firmado: true });
+    toast('Comunicación firmada. Gracias.');
+  } catch (e) {
+    avisar('No se pudo guardar la firma (' + ((e && e.message) || 'error') + '). Se ficha igualmente; te la pediremos otra vez.');
+    V.geoAvisoAhoraNo = V.user.id;
+  }
+  V.geoFirma = '';
+  return seguirFichando();
+};
+
+// ---- presentación de la posición de un fichaje ----
+const gfDist = (m) => (m == null ? '' : m >= 1000 ? (m / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' km' : m + ' m');
+function geoInfo(f, salida) {
+  const lat = salida ? f.salidaLat : f.lat, dist = salida ? f.salidaDist : f.dist, mot = salida ? f.salidaMotivo : f.motivo;
+  if (mot === 'sin_gps') return { t: 'Sin GPS', c: GF_GRIS };
+  if (mot === 'sin_obra') return { t: 'Sin obra ubicada', c: GF_GRIS };
+  if (mot === 'fuera_radio') return { t: 'Fuera (' + gfDist(dist) + ')', c: GF_ALERTA };
+  if (lat != null && dist != null) return { t: 'Dentro (' + gfDist(dist) + ')', c: GF_OK };
+  return null;   // fichajes anteriores a la etapa130 o hechos por Administración
+}
+const gfChip = (t, fondo, color) => `<span style="display:inline-block;padding:2px 8px;border-radius:2px;font:600 12px/1.5 var(--sans);background:${fondo};color:${color || '#fff'}">${esc(t)}</span>`;
+function geoBadge(f, salida) {
+  const g = geoInfo(f, salida);
+  const dif = (salida ? f.salidaDiferida : f.diferido) ? ' · sin conexión' : '';
+  return g ? gfChip(g.t + dif, g.c) : (dif ? gfChip(dif.slice(3), GF_GRIS) : '');
+}
+function estadoFichajeChip(f) {
+  if (f.estado === 'pendiente_validar') return gfChip('Pendiente de validar', '#FABF10', '#1A1A1A');
+  if (f.estado === 'validado') return gfChip('Validado', GF_OK);
+  if (f.estado === 'rechazado') return gfChip('Rechazado', GF_ALERTA);
+  return '';
+}
+const fueraOPendiente = (f) => f.estado !== 'ok' || f.motivo || f.salidaMotivo;
+const nombreFichaje = (f) => (userById(f.userId) || {}).nombre || '—';
+
+// ---- Control horario (Administración) ----
+function controlHorarioTarjetaHTML() {
+  const n = S.fichajes.filter((f) => f.estado === 'pendiente_validar').length;
+  return `<div class="card row" data-a="ir" data-v="controlHorario" style="margin-bottom:12px;cursor:pointer;${n ? 'box-shadow:0 0 0 1.5px #FABF10,var(--sh)' : ''}">
+    <div class="grow"><div style="font:600 15px var(--sans)">Control horario</div>
+    <div class="tiny" style="margin-top:3px">${n ? n + (n === 1 ? ' fichaje pendiente' : ' fichajes pendientes') + ' de validar' : 'Ubicación de los fichajes y validación'}</div></div>
+    ${n ? gfChip(String(n), '#FABF10', '#1A1A1A') : ''}<div style="font:400 18px var(--sans);color:var(--t3)">›</div>
+  </div>`;
+}
+function filaFichajeHTML(f, conFecha) {
+  return `<div class="card" data-a="gf_verFichaje" data-id="${esc(f.id)}" style="cursor:pointer;padding:12px 14px">
+    <div class="row g8" style="justify-content:space-between;align-items:center"><div style="font:600 15px var(--sans)">${esc(nombreFichaje(f))}${conFecha ? ' · <span class="tiny">' + esc(fechaCorta(f.entrada)) + '</span>' : ''}</div>${estadoFichajeChip(f)}</div>
+    <div class="row g8" style="margin-top:7px;flex-wrap:wrap;align-items:center">
+      <span class="tiny">Entrada ${hhmm(f.entrada)}</span>${geoBadge(f, false)}
+      <span class="tiny">· ${f.salida ? 'Salida ' + hhmm(f.salida) : 'en curso'}</span>${f.salida ? geoBadge(f, true) : ''}
+    </div>
+  </div>`;
+}
+function vControlHorario() {
+  const dia = V.chDia || hoyISO();
+  const pend = S.fichajes.filter((f) => f.estado === 'pendiente_validar').sort((a, b) => b.entrada.localeCompare(a.entrada));
+  const delDia = S.fichajes.filter((f) => fechaLocal(f.entrada) === dia && (!V.chSolo || fueraOPendiente(f)))
+    .sort((a, b) => a.entrada.localeCompare(b.entrada));
+  return `<div class="hdr">
+    <div class="row" style="justify-content:space-between">
+      <div class="h1" style="font-size:24px">Control horario</div>
+      <div data-a="ir" data-v="hoy" class="volver der">Cerrar</div>
+    </div>
+    <div class="sub" style="margin-top:6px">La ubicación se toma solo al fichar. Fuera de radio o sin GPS, el fichaje queda pendiente de validar.</div>
+  </div>
+  <div class="scroll pad pb-nav">
+    ${pend.length ? `<div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin-bottom:8px">Pendientes de validar (${pend.length})</div>
+      <div class="col g8" style="margin-bottom:18px">${pend.map((f) => filaFichajeHTML(f, true)).join('')}</div>` : ''}
+    <div class="row g8" style="align-items:center;justify-content:space-between">
+      <button class="pill" data-a="gf_chDia" data-d="-1">‹</button>
+      <div style="font:600 15px var(--sans);text-align:center" class="grow">${esc(fechaLarga(dia))}</div>
+      <button class="pill" data-a="gf_chDia" data-d="1" ${dia >= hoyISO() ? 'disabled' : ''}>›</button>
+    </div>
+    <div class="row g8" style="margin:10px 0 12px;flex-wrap:wrap">
+      <div class="chip ${V.chSolo ? 'on' : ''}" data-a="gf_chSolo">Solo fuera de rango / pendientes</div>
+      <div class="chip ${V.chMapa ? 'on' : ''}" data-a="gf_chMapa">Mapa del día</div>
+    </div>
+    ${V.chMapa ? '<div id="chMapa" style="height:340px;border-radius:6px;margin-bottom:12px;background:#F2F2F2"></div>' : ''}
+    <div class="col g8">${delDia.length ? delDia.map((f) => filaFichajeHTML(f)).join('') : '<div class="card"><div class="sub">Ningún fichaje ' + (V.chSolo ? 'fuera de rango ni pendiente ' : '') + 'este día.</div></div>'}</div>
+    <div class="tiny" style="margin-top:12px">Se ven los fichajes ya cargados en la app (los últimos meses).</div>
+  </div>`;
+}
+A.gf_chDia = (d) => { const x = new Date((V.chDia || hoyISO()) + 'T12:00'); x.setDate(x.getDate() + Number(d.d)); const n = fechaLocal(x); V.chDia = n > hoyISO() ? hoyISO() : n; render(); };
+A.gf_chSolo = () => { V.chSolo = !V.chSolo; render(); };
+A.gf_chMapa = () => { V.chMapa = !V.chMapa; render(); };
+A.gf_verFichaje = (d) => { V.sheet = { tipo: 'fichajeGeo', id: d.id }; V.gf.gf_coment = ''; render(); };
+async function validarFichajeGF(validar) {
+  const s = V.sheet; if (!s || s.busy) return;
+  const c = (V.gf.gf_coment || '').trim();
+  if (!validar && !c) { avisar('Para rechazar, escribe el motivo.'); return; }
+  s.busy = true; render();
+  try {
+    const fila = await Bensol.db.validarFichaje(s.id, validar, c);
+    const i = S.fichajes.findIndex((x) => x.id === s.id);
+    if (i >= 0 && fila) S.fichajes[i] = mapFichajeDeDB(fila);
+    V.sheet = null; toast(validar ? 'Fichaje validado' : 'Fichaje rechazado (se conserva)');
+  } catch (e) { s.busy = false; avisar('No se pudo guardar: ' + ((e && e.message) || 'error')); }
+  render();
+}
+A.gf_validar = () => validarFichajeGF(true);
+A.gf_rechazar = () => validarFichajeGF(false);
+
+function fichajeGeoSheetHTML(s) {
+  const f = S.fichajes.find((x) => x.id === s.id);
+  if (!f) return '<div class="sheet"><div><div class="sub">Fichaje no encontrado.</div><button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:12px">Cerrar</button></div></div>';
+  const linea = (salida) => {
+    const o = obraById(salida ? f.salidaGeoObraId : f.geoObraId);
+    const prec = salida ? f.salidaPrec : f.prec;
+    return `<div class="row g8" style="margin-top:8px;flex-wrap:wrap;align-items:center"><b style="font:600 14px var(--sans)">${salida ? 'Salida' : 'Entrada'} ${hhmm(salida ? f.salida : f.entrada)}</b>${geoBadge(f, salida)}</div>
+      <div class="tiny" style="margin-top:3px">${o ? esc(nombreObra(o)) + ' · radio ' + (o.radioM || 100) + ' m' : 'Sin obra de referencia'}${prec != null ? ' · precisión ± ' + prec + ' m' : ''}</div>`;
+  };
+  const quien = f.validadoPor ? (nombrePorEmpId[f.validadoPor] || 'Administración') : '';
+  return `<div class="sheet"><div>
+    <div class="row" style="justify-content:space-between;align-items:center"><div style="font:600 22px/1.15 var(--cond)">${esc(nombreFichaje(f))}</div>${estadoFichajeChip(f)}</div>
+    <div class="sub" style="margin-top:4px">${esc(fechaLarga(fechaLocal(f.entrada)))}</div>
+    ${linea(false)}${f.salida ? linea(true) : ''}
+    <div id="fgMapa" style="height:240px;border-radius:6px;margin-top:12px;background:#F2F2F2"></div>
+    ${f.estado === 'pendiente_validar' ? `<textarea class="inp" data-f="gf_coment" rows="2" placeholder="Comentario (obligatorio para rechazar)" style="margin-top:12px">${esc(V.gf.gf_coment || '')}</textarea>
+      <div class="row g8" style="margin-top:10px">
+        <button class="btn btn-rojo" data-a="gf_rechazar" style="font-size:14px" ${s.busy ? 'disabled' : ''}>Rechazar</button>
+        <button class="btn btn-verde" data-a="gf_validar" style="font-size:14px" ${s.busy ? 'disabled' : ''}>Validar</button>
+      </div>
+      <div class="tiny" style="margin-top:8px">El fichaje no se borra ni cambia de hora: queda registrado quién lo valida o rechaza y cuándo.</div>`
+    : f.validadoEn ? `<div class="tiny" style="margin-top:12px">${f.estado === 'validado' ? 'Validado' : 'Rechazado'} por ${esc(quien)} el ${esc(fechaCorta(f.validadoEn))} ${hhmm(f.validadoEn)}${f.validacionComentario ? ' · «' + esc(f.validacionComentario) + '»' : ''}</div>` : ''}
+    <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:12px;opacity:.7">Cerrar</button>
+  </div></div>`;
+}
+
+// ---- mapas (Leaflet autoalojado en vendor/leaflet, teselas de OpenStreetMap) ----
+let libMapa = null;
+function cargarLeaflet() {
+  if (window.L && window.L.map) return Promise.resolve();
+  if (libMapa) return libMapa;
+  libMapa = new Promise((ok, mal) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'vendor/leaflet/leaflet.css';
+    document.head.appendChild(css);
+    const t = document.createElement('script'); t.src = 'vendor/leaflet/leaflet.js'; t.onload = ok;
+    t.onerror = () => { libMapa = null; mal(new Error('No se pudo cargar el mapa')); };
+    document.head.appendChild(t);
+  });
+  return libMapa;
+}
+async function montarMapa(id, pintar) {
+  const el = document.getElementById(id);
+  if (!el || el.dataset.montado) return;
+  el.dataset.montado = '1';
+  try { await cargarLeaflet(); } catch (e) { el.textContent = 'No se pudo cargar el mapa.'; return; }
+  if (!document.body.contains(el)) return;
+  const L = window.L;
+  L.Icon.Default.imagePath = 'vendor/leaflet/images/';
+  const m = L.map(el);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
+  const puntos = pintar(m, L) || [];
+  if (puntos.length > 1) m.fitBounds(puntos, { padding: [30, 30], maxZoom: 17 });
+  else if (puntos.length === 1) m.setView(puntos[0], 16);
+  else m.setView([39.6, 2.9], 9);   // Mallorca
+}
+function pintarObra(m, L, o) {
+  if (!o || o.lat == null) return [];
+  L.circle([o.lat, o.lng], { radius: o.radioM || 100, color: '#1A1A1A', weight: 1, fillColor: '#FABF10', fillOpacity: 0.18 }).addTo(m)
+    .bindTooltip(nombreObra(o) + ' · radio ' + (o.radioM || 100) + ' m');
+  L.circleMarker([o.lat, o.lng], { radius: 4, color: '#1A1A1A', weight: 1, fillColor: '#1A1A1A', fillOpacity: 1 }).addTo(m);
+  return [[o.lat, o.lng]];
+}
+function pintarFichaje(m, L, f) {
+  const pts = [];
+  for (const salida of [false, true]) {
+    const lat = salida ? f.salidaLat : f.lat, lng = salida ? f.salidaLng : f.lng;
+    if (lat == null) continue;
+    const g = geoInfo(f, salida) || { t: '', c: GF_GRIS };
+    L.circleMarker([lat, lng], { radius: 8, color: '#fff', weight: 2, fillColor: g.c, fillOpacity: 1 }).addTo(m)
+      .bindTooltip(nombreFichaje(f) + ' · ' + (salida ? 'salida ' + hhmm(f.salida) : 'entrada ' + hhmm(f.entrada)) + (g.t ? ' · ' + g.t : ''));
+    pts.push([lat, lng]);
+  }
+  return pts;
+}
+
+// ---- ubicación de la obra (solo Administración) ----
+function ubicacionObraHTML(o) {
+  const g = V.gfObra && V.gfObra.id === o.id ? V.gfObra : null;
+  const tiene = (g ? g.lat : o.lat) != null;
+  return `<div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin:22px 0 8px">Ubicación para fichar</div>
+  <div class="card" style="padding:12px">
+    <div class="tiny">${tiene ? (o.geoOrigen === 'manual' ? 'Punto puesto a mano.' : 'Punto buscado por la dirección.') + ' Arrastra el marcador o toca el mapa para corregirlo.' : 'Sin punto: búscalo por la dirección o toca el mapa donde está la obra.'}</div>
+    <div id="obraMapa" style="height:260px;margin-top:10px;border-radius:6px;background:#F2F2F2"></div>
+    <div class="row g8" style="margin-top:10px;align-items:center">
+      <span class="tiny">Radio</span>
+      <input class="inp" data-f="gf_radio" inputmode="numeric" value="${g ? g.radio : (o.radioM || 100)}" style="width:90px">
+      <span class="tiny">metros (por defecto 100)</span>
+    </div>
+    <div class="row g8" style="margin-top:10px">
+      <button class="pill grow" data-a="gf_obraBuscar" data-id="${esc(o.id)}" style="padding:11px">Buscar desde la dirección</button>
+      <button class="pill pill-verde grow" id="gfObraGuardar" data-a="gf_obraGuardar" data-id="${esc(o.id)}" style="padding:11px" ${g && g.cambiado ? '' : 'disabled'}>Guardar ubicación</button>
+    </div>
+  </div>`;
+}
+function gfObraDraft(o) {
+  if (!V.gfObra || V.gfObra.id !== o.id) V.gfObra = { id: o.id, lat: o.lat, lng: o.lng, radio: o.radioM || 100, cambiado: false };
+  return V.gfObra;
+}
+function montarMapaObra(o) {
+  const g = gfObraDraft(o);
+  montarMapa('obraMapa', (m, L) => {
+    let marca = null, circulo = null;
+    const poner = (lat, lng) => {
+      if (!marca) {
+        marca = L.marker([lat, lng], { draggable: true }).addTo(m);
+        circulo = L.circle([lat, lng], { radius: g.radio, color: '#1A1A1A', weight: 1, fillColor: '#FABF10', fillOpacity: 0.18 }).addTo(m);
+        marca.on('dragend', () => { const p = marca.getLatLng(); mover(p.lat, p.lng); });
+      } else { marca.setLatLng([lat, lng]); circulo.setLatLng([lat, lng]); }
+    };
+    const mover = (lat, lng) => {
+      Object.assign(g, { lat, lng, cambiado: true }); poner(lat, lng);
+      const b = document.getElementById('gfObraGuardar'); if (b) b.removeAttribute('disabled');
+    };
+    V.gfObraCirculo = () => circulo;
+    m.on('click', (e) => mover(e.latlng.lat, e.latlng.lng));
+    if (g.lat != null) { poner(g.lat, g.lng); return [[g.lat, g.lng]]; }
+    return [];
+  });
+  // Sin punto y con dirección: se busca solo una vez por sesión.
+  V.gfGeoIntentado = V.gfGeoIntentado || {};
+  if (o.lat == null && (o.dir || o.poblacion) && !V.gfGeoIntentado[o.id]) { V.gfGeoIntentado[o.id] = true; geocodificarObraSola(o.id); }
+}
+function geocodificarObraSola(id) {
+  Bensol.db.geocodificarObra(id)
+    .then((r) => { if (r && r.encontrado && !r.omitido) { if (V.gfObra && V.gfObra.id === id && !V.gfObra.cambiado) V.gfObra = null; return sincronizarObras().then(render); } })
+    .catch((e) => registrarError('geocodificarObra', e));
+}
+A.gf_obraBuscar = async (d) => {
+  if (!navigator.onLine) { avisar('Sin conexión.'); return; }
+  try {
+    const r = await Bensol.db.geocodificarObra(d.id, true);
+    if (!r || !r.encontrado) { avisar('No se ha encontrado la dirección. Toca el mapa donde está la obra.'); return; }
+    V.gfObra = null; await sincronizarObras(); toast('Punto puesto desde la dirección'); render();
+  } catch (e) { avisar('No se pudo buscar: ' + ((e && e.message) || 'error')); }
+};
+A.gf_obraGuardar = async (d) => {
+  const g = V.gfObra; if (!g || g.id !== d.id || g.lat == null) { avisar('Pon el punto en el mapa.'); return; }
+  const radio = Math.round(Number(g.radio));
+  if (!(radio >= 20 && radio <= 5000)) { avisar('El radio tiene que estar entre 20 y 5000 m.'); return; }
+  try {
+    await Bensol.db.actualizarObra(d.id, { lat: g.lat, lng: g.lng, radio_m: radio, geo_origen: 'manual' });
+    V.gfObra = null; await sincronizarObras(); toast('Ubicación guardada'); render();
+  } catch (e) { avisar('No se pudo guardar: ' + ((e && e.message) || 'error')); }
+};
+
+// ---- documentos laborales: Administración (ficha del empleado) ----
+const TIPOS_LAB = [['nomina', 'Nómina'], ['contrato', 'Contrato'], ['otro', 'Otro documento']];
+const tipoLab = (t) => (TIPOS_LAB.find((x) => x[0] === t) || [t, t])[1];
+const cuandoLab = (iso) => (iso ? fechaCorta(iso) + ' ' + hhmm(iso) : '');
+function estadoDocChip(x) {
+  if (x.firmado_en) return gfChip('Firmado ' + cuandoLab(x.firmado_en), GF_OK);
+  if (x.visto_en) return gfChip('Visto ' + cuandoLab(x.visto_en), '#FABF10', '#1A1A1A');
+  return gfChip('Enviado ' + cuandoLab(x.enviado_en), GF_GRIS);
+}
+async function cargarLaboral(empId) {
+  V.lab[empId] = { cargando: true };
+  try {
+    const [docs, geo] = await Promise.all([Bensol.db.listarDocsLaborales(empId), Bensol.db.listarGeoFirmas(empId)]);
+    V.lab[empId] = { docs, geo };
+  } catch (e) { V.lab[empId] = { error: (e && e.message) || 'error' }; }
+  render();
+}
+function laboralEmpleadoHTML(empId) {
+  const L = V.lab[empId];
+  if (!L) { setTimeout(() => cargarLaboral(empId), 0); V.lab[empId] = { cargando: true }; }
+  const t = V.lab[empId];
+  const g = V.gf;
+  const titulo = '<div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin-bottom:8px">Documentos laborales</div>';
+  if (t.cargando) return titulo + '<div class="card" style="margin-bottom:18px"><div class="sub">Cargando…</div></div>';
+  if (t.error) return titulo + `<div class="card" style="margin-bottom:18px"><div class="sub">No se pudieron cargar (${esc(t.error)}).</div></div>`;
+  const geo = t.geo[0];
+  return titulo + `<div class="card" style="padding:0;overflow:hidden;margin-bottom:18px">
+    <div style="padding:11px 13px" class="row g8">
+      <div class="grow"><div style="font:500 14px var(--sans)">Comunicación de geolocalización</div>
+      <div class="tiny" style="margin-top:3px">${geo ? 'Firmada ' + esc(cuandoLab(geo.firmado_en)) + ' · ' + esc(geo.version) : 'Sin firmar: se le pedirá al fichar'}</div></div>
+      ${geo ? `<div data-a="gf_geoPdf" data-id="${esc(geo.id)}" style="font:500 12px var(--sans);color:var(--verde-o);cursor:pointer">Ver PDF</div>` : ''}
+    </div>
+    ${t.docs.map((x) => `<div style="padding:11px 13px;border-top:1px solid var(--l1)">
+      <div class="row g8" style="justify-content:space-between"><div style="font:500 14px var(--sans)">${esc(x.titulo)}</div>${estadoDocChip(x)}</div>
+      <div class="row g8" style="margin-top:5px;align-items:center"><span class="tiny grow">${esc(tipoLab(x.tipo))}${x.periodo ? ' · ' + esc(x.periodo) : ''}${x.aviso_correo_en ? ' · avisado por correo' : ''}</span>
+      <span data-a="gf_docVer" data-id="${esc(x.id)}" style="font:500 12px var(--sans);color:var(--verde-o);cursor:pointer">Ver</span>
+      ${x.acuse_ruta ? `<span data-a="gf_docVer" data-id="${esc(x.id)}" data-cual="acuse" style="font:500 12px var(--sans);color:var(--verde-o);cursor:pointer">Acuse</span>` : ''}</div>
+    </div>`).join('')}
+    <div style="padding:12px 13px;border-top:1px solid var(--l1);background:#F2F2F2">
+      <div class="lbl" style="margin-bottom:8px">Enviar un documento</div>
+      <div class="wrap">${TIPOS_LAB.map(([k, l]) => `<div class="chip ${(g.gf_docTipo || 'nomina') === k ? 'on' : ''}" data-a="gf_docTipo" data-t="${k}">${l}</div>`).join('')}</div>
+      <input class="inp" data-f="gf_docTitulo" placeholder="Título (p. ej. Nómina noviembre 2026)" value="${esc(g.gf_docTitulo || '')}" style="margin-top:8px">
+      <input class="inp" data-f="gf_docPeriodo" placeholder="Periodo AAAA-MM (opcional)" value="${esc(g.gf_docPeriodo || '')}" style="margin-top:8px">
+      <div class="row g8" data-a="gf_docCorreo" style="margin-top:10px;cursor:pointer;align-items:center">${gfChip(g.gf_docCorreo === false ? 'No' : 'Sí', g.gf_docCorreo === false ? GF_GRIS : GF_OK)}<span class="tiny">Avisar también por correo (sin adjuntar el documento)</span></div>
+      <button class="btn btn-verde" data-a="gf_docSubir" data-id="${esc(empId)}" style="margin-top:10px" ${V.gfSubiendo ? 'disabled' : ''}>${V.gfSubiendo ? 'Enviando…' : 'Elegir PDF y enviar'}</button>
+      <div class="tiny" style="margin-top:6px">Solo lo ven esta persona y Administración. Queda registrado cuándo lo abre y cuándo firma el acuse.</div>
+    </div>
+  </div>`;
+}
+A.gf_docTipo = (d) => { V.gf.gf_docTipo = d.t; render(); };
+A.gf_docCorreo = () => { V.gf.gf_docCorreo = V.gf.gf_docCorreo === false; render(); };
+A.gf_docSubir = (d) => {
+  const titulo = (V.gf.gf_docTitulo || '').trim();
+  if (!titulo) { avisar('Pon un título al documento.'); return; }
+  const periodo = (V.gf.gf_docPeriodo || '').trim();
+  if (periodo && !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodo)) { avisar('El periodo va como AAAA-MM.'); return; }
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'application/pdf,.pdf';
+  inp.onchange = async () => {
+    const file = inp.files && inp.files[0]; if (!file) return;
+    if (file.size > 15 * 1024 * 1024) { avisar('El PDF pasa de 15 MB.'); return; }
+    V.gfSubiendo = true; render();
+    try {
+      const r = await Bensol.db.firmasLaborales('doc_subir', {
+        empleado_id: d.id, tipo: V.gf.gf_docTipo || 'nomina', titulo, periodo: periodo || null,
+        pdf_base64: await leerDataURL(file), avisar_correo: V.gf.gf_docCorreo !== false,
+      });
+      V.gf.gf_docTitulo = ''; V.gf.gf_docPeriodo = '';
+      toast(r && r.correo === 'error' ? 'Documento enviado (el correo de aviso falló)' : 'Documento enviado');
+      await cargarLaboral(d.id);
+    } catch (e) { avisar('No se pudo enviar: ' + ((e && e.message) || 'error')); }
+    V.gfSubiendo = false; render();
+  };
+  abrirSelectorArchivo(inp);
+};
+A.gf_geoPdf = async (d) => {
+  try { const r = await Bensol.db.firmasLaborales('geo_url', { id: d.id }); V.sheet = { tipo: 'docEnlace', url: r.url, titulo: 'Comunicación de geolocalización firmada' }; render(); }
+  catch (e) { avisar('No se pudo abrir: ' + ((e && e.message) || 'error')); }
+};
+
+// ---- documentos laborales: la persona trabajadora ----
+async function cargarMisDocs() {
+  if (!V.user || esAdmin() || !navigator.onLine) return;
+  V.misDocs = null;
+  const empId = empIdDeUser(V.user.id); if (!empId) return;
+  try { V.misDocs = await Bensol.db.listarDocsLaborales(empId); render(); } catch (e) { registrarError('cargarMisDocs', e); }
+}
+function misDocsAvisoHTML() {
+  const n = (V.misDocs || []).filter((x) => !x.firmado_en).length;
+  if (!n) return '';
+  return `<div class="card" data-a="gf_misDocs" style="margin-bottom:12px;cursor:pointer;box-shadow:0 0 0 1.5px #FABF10,var(--sh)">
+    <div class="h2">${n === 1 ? 'Tienes un documento' : 'Tienes ' + n + ' documentos'} para firmar</div>
+    <div class="tiny" style="margin-top:4px">Ábrelo y firma el acuse de recibo.</div></div>`;
+}
+A.gf_misDocs = () => { V.sheet = null; V.view = 'misDocumentos'; render(); cargarMisDocs(); };
+function vMisDocumentos() {
+  const docs = V.misDocs;
+  return `<div class="hdr">
+    <div class="row" style="justify-content:space-between">
+      <div class="h1" style="font-size:24px">Mis documentos</div>
+      <div data-a="ir" data-v="hoy" class="volver der">Cerrar</div>
+    </div>
+    <div class="sub" style="margin-top:6px">Contratos, nóminas y otros documentos que te envía Administración. Solo los ves tú y Administración.</div>
+  </div>
+  <div class="scroll pad pb-nav"><div class="col g8">
+    ${docs == null ? '<div class="card"><div class="sub">Cargando…</div></div>' : docs.length ? docs.map((x) => `<div class="card" style="padding:12px 14px">
+      <div class="row g8" style="justify-content:space-between"><div style="font:600 15px var(--sans)">${esc(x.titulo)}</div>${estadoDocChip(x)}</div>
+      <div class="tiny" style="margin-top:4px">${esc(tipoLab(x.tipo))}${x.periodo ? ' · ' + esc(x.periodo) : ''}</div>
+      <div class="row g8" style="margin-top:10px">
+        <button class="pill grow" data-a="gf_docVer" data-id="${esc(x.id)}" style="padding:10px">Abrir</button>
+        ${x.firmado_en ? `<button class="pill grow" data-a="gf_docVer" data-id="${esc(x.id)}" data-cual="acuse" style="padding:10px">Ver acuse</button>`
+          : `<button class="pill pill-verde grow" data-a="gf_docFirmar" data-id="${esc(x.id)}" style="padding:10px" ${x.visto_en ? '' : 'disabled'}>Firmar acuse</button>`}
+      </div>
+      ${!x.firmado_en && !x.visto_en ? '<div class="tiny" style="margin-top:6px">Ábrelo primero; después podrás firmar el acuse de recibo.</div>' : ''}
+    </div>`).join('') : '<div class="card"><div class="sub">No tienes documentos.</div></div>'}
+  </div></div>`;
+}
+// La URL firmada (5 min) se abre con un toque en el enlace: en el iPhone
+// instalado, window.open después de esperar a la red no siempre funciona.
+A.gf_docVer = async (d) => {
+  if (!navigator.onLine) { avisar('Sin conexión.'); return; }
+  try {
+    const r = await Bensol.db.firmasLaborales('doc_url', { id: d.id, cual: d.cual || 'original' });
+    const x = (V.misDocs || []).find((y) => y.id === d.id);
+    if (x && r.visto_en && !x.visto_en) x.visto_en = r.visto_en;
+    V.sheet = { tipo: 'docEnlace', url: r.url, titulo: x ? x.titulo : 'Documento', firmar: x && !x.firmado_en && d.cual !== 'acuse' ? x.id : null };
+    render();
+  } catch (e) { avisar('No se pudo abrir: ' + ((e && e.message) || 'error')); }
+};
+A.gf_docFirmar = (d) => { V.docFirma = ''; V.sheet = { tipo: 'docFirma', id: d.id }; render(); };
+A.gf_docRepetir = () => { V.docFirma = ''; render(); };
+A.gf_docFirmarOk = async () => {
+  const s = V.sheet; if (!s || s.busy || !V.docFirma) return;
+  s.busy = true; render();
+  try {
+    await Bensol.db.firmasLaborales('doc_firmar', { id: s.id, firma: V.docFirma });
+    V.sheet = null; V.docFirma = ''; toast('Acuse de recibo firmado');
+    await cargarMisDocs();
+  } catch (e) { s.busy = false; avisar('No se pudo firmar: ' + ((e && e.message) || 'error')); }
+  render();
+};
+
+// ---- hojas (sheets) ----
+const SHEETS_GF = {
+  gpsEspera: (s) => `<div class="sheet"><div>
+    <div style="font:600 23px/1.15 var(--cond)">Fichando ${s.salida ? 'la salida' : 'la entrada'}…</div>
+    <div class="sub" style="margin-top:6px">Tomando la ubicación del móvil (solo ahora). Si no responde en unos segundos, se ficha sin ella.</div>
+  </div></div>`,
+  geoAviso: (s) => {
+    const a = V.geoAviso || {};
+    return `<div class="sheet"><div>
+      <div style="font:600 22px/1.15 var(--cond)">${esc(a.titulo || 'Geolocalización al fichar')}</div>
+      <div class="tiny" style="margin-top:2px">${esc(a.version || '')}</div>
+      <div style="max-height:34vh;overflow-y:auto;margin-top:10px;font:400 13px/1.5 var(--sans);border:1px solid var(--l2);border-radius:6px;padding:10px 12px;background:#fff">
+        ${String(a.texto || '').split('\n\n').map((p) => '<p style="margin:0 0 8px">' + esc(p) + '</p>').join('')}
+      </div>
+      <div class="row" style="justify-content:space-between;align-items:center;margin:12px 0 6px">
+        <div class="lbl">Firma (recibí e informado)</div>
+        ${V.geoFirma ? '<div data-a="gf_geoRepetir" style="font:500 12px var(--sans);color:var(--verde-o);cursor:pointer">Repetir</div>' : ''}
+      </div>
+      <div class="firma-box"><canvas id="firmaGeo" width="700" height="380"></canvas>${V.geoFirma ? '' : '<div class="ph">Firme con el dedo</div>'}<div class="linea"></div></div>
+      <div class="row g8" style="margin-top:14px">
+        <button class="btn btn-gris" data-a="gf_geoAhoraNo" style="border-radius:99px;font-size:13px" ${s.busy ? 'disabled' : ''}>Ahora no, fichar</button>
+        <button class="btn btn-verde" id="gfGeoFirmar" data-a="gf_geoFirmar" style="font-size:14px" ${V.geoFirma && !s.busy ? '' : 'disabled'}>${s.busy ? 'Guardando…' : 'Firmar y fichar'}</button>
+      </div>
+    </div></div>`;
+  },
+  fichajeGeo: fichajeGeoSheetHTML,
+  docEnlace: (s) => `<div class="sheet"><div>
+    <div style="font:600 22px/1.15 var(--cond)">${esc(s.titulo)}</div>
+    <a class="btn btn-verde" href="${esc(s.url)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:16px;text-decoration:none">Abrir el PDF</a>
+    <div class="tiny" style="margin-top:6px">El enlace caduca en 5 minutos.</div>
+    ${s.firmar ? `<button class="btn btn-gris" data-a="gf_docFirmar" data-id="${esc(s.firmar)}" style="margin-top:10px;border-radius:14px">Firmar acuse de recibo</button>` : ''}
+    <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:8px;opacity:.7">Cerrar</button>
+  </div></div>`,
+  docFirma: (s) => {
+    const x = (V.misDocs || []).find((y) => y.id === s.id) || {};
+    return `<div class="sheet"><div>
+      <div style="font:600 22px/1.15 var(--cond)">Acuse de recibo</div>
+      <div class="sub" style="margin-top:6px">Firmo que he recibido «${esc(x.titulo || '')}» (${esc(tipoLab(x.tipo))}${x.periodo ? ' · ' + esc(x.periodo) : ''}) y que he podido abrirlo. Solo acredita la recepción: no supone conformidad con su contenido.</div>
+      <div class="row" style="justify-content:space-between;align-items:center;margin:12px 0 6px">
+        <div class="lbl">Firma</div>
+        ${V.docFirma ? '<div data-a="gf_docRepetir" style="font:500 12px var(--sans);color:var(--verde-o);cursor:pointer">Repetir</div>' : ''}
+      </div>
+      <div class="firma-box"><canvas id="firmaDoc" width="700" height="380"></canvas>${V.docFirma ? '' : '<div class="ph">Firme con el dedo</div>'}<div class="linea"></div></div>
+      <div class="tiny" style="margin-top:8px">Se guarda un PDF con tu firma, la fecha y hora y la huella del documento.</div>
+      <div class="row g8" style="margin-top:14px">
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-verde" id="gfDocFirmar" data-a="gf_docFirmarOk" style="font-size:14px" ${V.docFirma && !s.busy ? '' : 'disabled'}>${s.busy ? 'Guardando…' : 'Firmar'}</button>
+      </div>
+    </div></div>`;
+  },
+};
+
+// ---- campos gf_* ----
+function gfCampo(f, t) {
+  if (f === 'gf_radio') {
+    const o = obraById(V.obraId); if (!o) return;
+    const g = gfObraDraft(o);
+    g.radio = t.value.replace(/\D/g, '').slice(0, 4); g.cambiado = true;
+    const c = V.gfObraCirculo && V.gfObraCirculo(); if (c && Number(g.radio) >= 20) c.setRadius(Number(g.radio));
+    const b = document.getElementById('gfObraGuardar'); if (b && g.lat != null) b.removeAttribute('disabled');
+    return;
+  }
+  V.gf[f] = t.value;
+}
+
+// ---- después de cada pintado: lienzos de firma y mapas ----
+function montarGeoFirmas() {
+  const s = V.sheet;
+  if (s && s.tipo === 'geoAviso') montarLienzo('#firmaGeo', () => V.geoFirma, (x) => { V.geoFirma = x; }, () => { const b = $('#gfGeoFirmar'); if (b) b.removeAttribute('disabled'); });
+  if (s && s.tipo === 'docFirma') montarLienzo('#firmaDoc', () => V.docFirma, (x) => { V.docFirma = x; }, () => { const b = $('#gfDocFirmar'); if (b) b.removeAttribute('disabled'); });
+  if (s && s.tipo === 'fichajeGeo') {
+    const f = S.fichajes.find((x) => x.id === s.id);
+    if (f) montarMapa('fgMapa', (m, L) => [...pintarObra(m, L, obraById(f.geoObraId)), ...(f.salidaGeoObraId && f.salidaGeoObraId !== f.geoObraId ? pintarObra(m, L, obraById(f.salidaGeoObraId)) : []), ...pintarFichaje(m, L, f)]);
+  }
+  if (V.view === 'controlHorario' && V.chMapa) {
+    const dia = V.chDia || hoyISO();
+    const fs = S.fichajes.filter((f) => fechaLocal(f.entrada) === dia && (!V.chSolo || fueraOPendiente(f)));
+    const obras = [...new Set(fs.flatMap((f) => [f.geoObraId, f.salidaGeoObraId]).filter(Boolean))];
+    montarMapa('chMapa', (m, L) => [...obras.flatMap((id) => pintarObra(m, L, obraById(id))), ...fs.flatMap((f) => pintarFichaje(m, L, f))]);
+  }
+  if (V.view === 'obra' && esAdmin() && !s) { const o = obraById(V.obraId); if (o && document.getElementById('obraMapa')) montarMapaObra(o); }
+}
 A.otroUsuarioSeguir = () => {
   const txt = String(V.loginNombre || '').trim();
   if (!txt) { avisar('Escribe tu nombre.'); return; }
@@ -1534,7 +2066,7 @@ A.pinTecla = (k) => {
       if (S.bienvenida) { S.bienvenida = false; save(); }
       abrirEnlaceInicial();
       render();
-      refrescarDatos().then(() => { render(); comprobarFirmaPendiente(); });
+      refrescarDatos().then(() => { render(); comprobarFirmaPendiente(); cargarMisDocs(); });
       cargarEmpresaLeg();   // nombre, CIF y correo de copia del servidor
     }).catch((err) => {
       V.pinBusy = false; V.err = true; V.pin = '';
@@ -2738,12 +3270,15 @@ function aplicarColaFichajes() {
     }
   }
 }
-function encolarFichaje(tipo, userId, hora) {
+// `donde` (etapa130): posición tomada al fichar sin red (el GPS no necesita
+// datos) o { geo_motivo: 'sin_gps' }. Se sube con la hora del móvil y la marca
+// «diferido»; el servidor calcula la distancia al recibirlo.
+function encolarFichaje(tipo, userId, hora, donde) {
   const c = colaFichajes();
-  c.push({ id: 'cola-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7), uuid: crypto.randomUUID(), tipo, userId, nombre: (userById(userId) || {}).nombre || '', hora, estado: 'pendiente de enviar' });
+  c.push({ id: 'cola-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7), uuid: crypto.randomUUID(), tipo, userId, nombre: (userById(userId) || {}).nombre || '', hora, donde: donde || null, estado: 'pendiente de enviar' });
   guardarColaFichajes(c);
   aplicarColaFichajes();
-  toast('Sin conexión: fichaje guardado en el móvil (' + hhmm(hora) + '), pendiente de enviar');
+  toast('Fichaje guardado (' + hhmm(hora) + '). Se enviará al tener conexión.');
   render();
 }
 let enviandoCola = false;
@@ -2761,12 +3296,12 @@ async function enviarColaFichajes() {
         // reintento choca con la clave primaria y se da por hecho. Una salida
         // reintentada sin fichaje abierto también se da por hecha.
         if (c.tipo === 'entrada') {
-          try { await Bensol.db.ficharEntrada(empId, null, Object.assign({ entrada: c.hora }, c.uuid ? { id: c.uuid } : {})); }
+          try { await Bensol.db.ficharEntrada(empId, null, Object.assign({ entrada: c.hora, diferido: true }, c.donde || {}, c.uuid ? { id: c.uuid } : {})); }
           catch (eE) { if (!(c.uuid && /fichajes_pkey/i.test((eE && eE.message) || ''))) throw eE; }
         } else {
           const abierto = await Bensol.db.fichajeAbierto(empId);
           if (!abierto && !c.intentado) throw new Error('no hay ningún fichaje abierto.');
-          if (abierto) await Bensol.db.ficharSalida(abierto.id, { hora: c.hora });
+          if (abierto) await Bensol.db.ficharSalida(abierto.id, Object.assign({ hora: c.hora, diferido: true }, c.donde || {}));
         }
       } catch (e) {
         if (esErrorDeRed(e)) { guardarColaFichajes(colaFichajes().map((x) => (x.id === c.id ? Object.assign(x, { intentado: true }) : x))); break; }
@@ -2881,32 +3416,42 @@ function cartelColaHTML() {
 window.addEventListener('online', () => enviarColaPartes());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') enviarColaPartes(); });
 
-// Entrada o salida. NUNCA pide obra.
-A.confirmarFichaje = async () => {
-  const { userId, salida } = V.sheet;
+// Entrada o salida. NUNCA pide obra. La posición se pide SOLO ahora (etapa130):
+// sin ella (apagada, denegada o sin señal en ~10 s) se ficha igual y el
+// servidor lo deja pendiente de validar. La primera vez, la comunicación de
+// geolocalización (no bloquea: «Ahora no» ficha igualmente).
+A.confirmarFichaje = async (yaInformado) => {
+  const { userId, salida, propio } = V.sheet;
+  if (propio && yaInformado !== true && V.geoAvisoAhoraNo !== V.user.id && await geoAvisoPendiente()) {
+    V.sheet = { tipo: 'geoAviso', userId, salida, propio };
+    V.geoFirma = '';
+    render(); return;
+  }
   const nombre = userById(userId).nombre;
   const hora = new Date().toISOString();
+  V.sheet = { tipo: 'gpsEspera', salida }; render();
+  const donde = dondeDePos(await posicionAhora(10000));
   V.sheet = null; render();
-  if (!navigator.onLine) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora);
+  if (!navigator.onLine) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora, donde);
   const empId = await empIdParaFichar(nombre);
   if (!empId) { avisar('Ese empleado no está vinculado en Supabase.'); return; }
   try {
     if (salida) {
       const abierto = await Bensol.db.fichajeAbierto(empId);
       if (!abierto) { avisar('No hay ningún fichaje abierto.'); await refrescarDatos(); return render(); }
-      const cerrado = await Bensol.db.ficharSalida(abierto.id);
+      const cerrado = await Bensol.db.ficharSalida(abierto.id, donde);
       await refrescarDatos();
       toast(nombre + ' — salida ' + hhmm(cerrado.salida));
       // Jefes: tras cerrar el fichaje, acceso directo a imputar. (Admin no ficha.)
       if (puedeCrear()) V.sheet = { tipo: 'trasSalida', userId };
     } else {
-      const nuevo = await Bensol.db.ficharEntrada(empId, null);
+      const nuevo = await Bensol.db.ficharEntrada(empId, null, donde);
       await refrescarDatos();
       toast(nombre + ' — entrada ' + hhmm(nuevo.entrada));
     }
     render();
   } catch (e) {
-    if (esErrorDeRed(e)) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora);
+    if (esErrorDeRed(e)) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora, donde);
     avisar('No se pudo fichar: ' + (e && e.message ? e.message : 'error'));
     await refrescarDatos(); render();
   }
@@ -2989,6 +3534,7 @@ A.guardarObra = async () => {
       fila = await Bensol.db.crearObra(campos);
     }
     await sincronizarObras();
+    if (fila && fila.id && (campos.direccion || campos.poblacion)) geocodificarObraSola(fila.id);   // etapa129
     const nueva = fila && fila.numero != null && !d.id ? codigoObra({ numero: fila.numero }) : '';
     V.draft = null; V.view = 'obras'; toast(nueva ? 'Obra guardada: ' + nueva : 'Obra guardada'); render();
   } catch (e) {
@@ -6103,6 +6649,8 @@ function render() {
   else if (v === 'resumenImp') html = vResumenImp();
   else if (v === 'revisarImp' && esAdmin()) html = vRevisarImp();
   else if (v === 'errores' && esAdmin()) html = vErrores();
+  else if (v === 'controlHorario' && esAdmin()) html = vControlHorario();
+  else if (v === 'misDocumentos') html = vMisDocumentos();
   else if (v === 'imputar' && puedeCrear()) html = vImputar();
   else if (v === 'imputarGrupo' && puedeCrear()) html = vImputarGrupo();
   else if (v === 'imputarEmp' && puedeCrear()) html = vImputarEmpleado();
@@ -6136,7 +6684,7 @@ function render() {
   else if (v === 'clienteVer' && verAgenda()) html = vClienteVer();
   else if (v === 'citaNueva' && puedeCitar()) html = vCitaNueva();
   else if (v === 'citaVer' && verAgenda()) html = vCitaVer();
-  if (V.user && ['hoy', 'obras', 'obra', 'partes', 'horas', 'imputar', 'empleados', 'ajustes', 'presupuestos', 'presupuestoVer', 'visitas', 'visita', 'agenda', 'clientes', 'clienteVer', 'revisarImp', 'errores', 'legalizaciones', 'legalizacion', 'costesPersonal', 'margenObras', 'planificacion', 'fasesPlantillas', 'accesoObras', 'basesPrecios', 'externos'].includes(v)) html += nav(v);
+  if (V.user && ['hoy', 'obras', 'obra', 'partes', 'horas', 'imputar', 'empleados', 'ajustes', 'presupuestos', 'presupuestoVer', 'visitas', 'visita', 'agenda', 'clientes', 'clienteVer', 'revisarImp', 'errores', 'legalizaciones', 'legalizacion', 'costesPersonal', 'margenObras', 'planificacion', 'fasesPlantillas', 'accesoObras', 'basesPrecios', 'externos', 'controlHorario', 'misDocumentos'].includes(v)) html += nav(v);
   // Sin red solo el parte y el fichaje se guardan en el móvil (y se envían
   // solos al volver la red); lo demás avisa al guardar de que necesita conexión.
   html = cartelColaHTML() + html;
@@ -6149,6 +6697,7 @@ function render() {
   escenasAnimar();
   if (V.view === 'p2') montarFirma();
   if (V.sheet && V.sheet.tipo === 'firmaPlanilla') montarFirmaPlanilla();
+  montarGeoFirmas();   // etapas 129-131: mapas y lienzos de firma
   if (V.view === 'imputarEmp' || V.view === 'imputarGrupo' || V.view === 'p1' || V.view === 'pEdit' || V.view === 'citaNueva') montarRelojes();
   // Se va bajando Turnstile mientras se elige nombre y PIN, para que al meter
   // la última cifra ya esté listo. El widget lo monta tokenCaptcha() en cada
@@ -6368,6 +6917,7 @@ function vHoy() {
     <button class="btn" data-a="pedirFichaje" data-id="${u.id}" ${dentro || sabido || carga.fichajes === 'error' ? '' : 'disabled'} style="margin-top:${!dentro && carga.fichajes === 'error' ? '10px' : '20px'};background:${dentro ? '#fff' : sabido || carga.fichajes === 'error' ? 'var(--verde)' : 'rgba(255,255,255,.16)'};color:${dentro ? 'var(--rojo)' : sabido || carga.fichajes === 'error' ? '#fff' : 'rgba(255,255,255,.6)'};box-shadow:0 6px 16px rgba(20,23,15,.2)">${dentro ? 'Fichar salida' : 'Fichar entrada'}</button>
   </div>
   <div class="hoja"><div class="hoja-contenido">
+    ${misDocsAvisoHTML()}
     ${V.firmaPendiente ? `<div class="card" data-a="firmarMesPendiente" style="margin-bottom:12px;cursor:pointer;box-shadow:0 0 0 1.5px var(--ambar),var(--sh)">
       <div class="row g8"><span class="dot" style="width:8px;height:8px;background:var(--ambar)"></span><span class="lbl" style="color:var(--ambar-o)">Te faltan por firmar</span></div>
       <div class="h2" style="margin-top:9px">Las horas de ${esc(mesLargo(V.firmaPendiente))}</div>
@@ -6422,6 +6972,7 @@ function vHoyAdmin(u) {
     <div style="font:400 13px/1.4 var(--sans);margin-top:8px;color:rgba(255,255,255,.55)">Gestión. No necesitas fichar. Puedes consultar y corregir los fichajes del equipo.</div>
   </div>
   <div class="hoja"><div class="hoja-contenido">
+    ${controlHorarioTarjetaHTML()}
     <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin-bottom:10px">Equipo ahora</div>
     <div class="col g8">${carga.fichajes !== 'ok' ? estadoCargaHTML('fichajes') : equipo().map((x) => {
       const fx = fichajeAbierto(x.id);
@@ -6559,6 +7110,7 @@ function vObra() {
   <div class="scroll pad pb-nav">
     ${puedeObras() ? comentariosObraHTML(o) : ''}
     ${accesoObraHTML(o)}
+    ${esAdmin() ? ubicacionObraHTML(o) : ''}
     <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin-bottom:8px">Horas por empleado</div>
     <div class="ag-seg" style="margin-bottom:10px">${OBRA_RANGOS.map(([r, l]) => `<span class="${r === rango ? 'on' : ''}" data-a="obraRango" data-r="${r}">${l}</span>`).join('')}</div>
     <div class="card" style="padding:6px 15px 13px">
@@ -7565,6 +8117,7 @@ function vEmpleado() {
       </div>
     </div>` : ''}
 
+    ${!d.nuevo && empId ? laboralEmpleadoHTML(empId) : ''}
     ${!d.nuevo && fichajesRecientes.length ? `<div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin-bottom:8px">Fichajes recientes</div>
     <div class="card" style="padding:0;overflow:hidden;margin-bottom:18px">
       ${fichajesRecientes.map((f, i) => `<div class="row" style="padding:11px 13px;${i ? 'border-top:1px solid var(--l1)' : ''}">
@@ -11048,6 +11601,14 @@ function enlaceDePantalla() {
   return '';
 }
 function abrirEnlaceInicial() {
+  // Enlaces de los correos de fichajes y documentos (etapas 130-131).
+  if (V.user && /^#(control-horario|mis-documentos)$/.test(location.hash || '')) {
+    const h = location.hash;
+    history.replaceState(history.state, '', location.pathname + location.search);
+    if (h === '#control-horario' && esAdmin()) V.view = 'controlHorario';
+    else if (h === '#mis-documentos') A.gf_misDocs();
+    return true;
+  }
   const e = enlaceInicial;
   if (!e || !V.user) return false;
   enlaceInicial = null;
@@ -15139,6 +15700,7 @@ A.navIr = (v) => { V.sheet = null; A.ir(v); };
 /* --- sheets --- */
 function sheet() {
   const s = V.sheet;
+  if (SHEETS_GF[s.tipo]) return SHEETS_GF[s.tipo](s);
   if (s.tipo === 'factura') return facturaSheetHTML(s);
   if (s.tipo === 'facturasLista') return facturasListaHTML(s);
   if (s.tipo === 'paqueteGestoria') return paqueteGestoriaHTML(s);
@@ -15156,6 +15718,7 @@ function sheet() {
       <div style="font:600 22px/1.15 var(--cond);margin-top:14px">${esc(u.nombre)}</div>
       <div class="sub" style="margin-top:4px">${rolNombre(u.rol)}</div>
       <button class="btn btn-gris" data-a="abrirAvatar" style="margin-top:18px;border-radius:14px">Cambiar mi foto</button>
+      ${esAdmin() ? '' : '<button class="btn btn-gris" data-a="gf_misDocs" style="margin-top:8px;border-radius:14px">Mis documentos</button>'}
       ${esComercial() ? '<button class="btn btn-gris" data-a="facturaNueva" style="margin-top:8px;border-radius:14px">Subir factura</button><button class="btn btn-gris" data-a="facturasLista" style="margin-top:8px;border-radius:14px">Facturas recibidas</button>' : ''}
       <div class="row g8" style="margin-top:8px">
         <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
@@ -15638,6 +16201,7 @@ function sheet() {
       <div class="av" style="width:52px;height:52px;font-size:22px;background:${s.salida ? '#f7eae6;color:var(--rojo)' : '#e3efe5;color:var(--verde-o)'}">?</div>
       <div style="font:600 25px/1.15 var(--cond);margin-top:16px">${s.propio ? (s.salida ? '¿Fichar tu salida?' : '¿Fichar tu entrada?') : (s.salida ? '¿Fichar la salida de ' + esc(n) + '?' : '¿Fichar la entrada de ' + esc(n) + '?')}</div>
       <div class="sub" style="margin-top:8px">${s.salida ? 'Se registrará la salida a las ' + hhmm(new Date().toISOString()) + '. Queda registrada; solo un jefe o administración pueden corregirla.' : 'Se registrará la entrada a las ' + hhmm(new Date().toISOString()) + '.'}</div>
+      <div class="tiny" style="margin-top:6px">Se toma la ubicación del móvil solo en este momento.</div>
       <div class="row g8" style="margin-top:20px">
         <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
         <button class="btn ${s.salida ? 'btn-rojo' : 'btn-verde'}" data-a="confirmarFichaje" style="font-size:14px">${s.salida ? 'Sí, fichar salida' : 'Sí, fichar entrada'}</button>
@@ -16452,6 +17016,7 @@ document.addEventListener('click', (e) => {
   const d = el.dataset;
   if (a.startsWith('vf')) return A.vf(a, d);
   if (a.startsWith('ag_')) return A.ag(a, d, e);
+  if (a.startsWith('gf_')) return A[a] ? A[a](d, el) : undefined;   // fichaje con ubicación y documentos laborales
   if (a === 'visitaAparcar') return A.visitaAparcar();
   if (a === 'visitaSeguirMedias') return A.visitaSeguirMedias();
   if (a === 'nuevaVisita') return A.nuevaVisita();
@@ -16991,6 +17556,7 @@ document.addEventListener('drop', (e) => {
 document.addEventListener('input', (e) => {
   const t = e.target;
   const f = t.dataset.f, fm = t.dataset.fm;
+  if (f && f.startsWith('gf_')) return gfCampo(f, t);
   // El parte a medias se guarda también al teclear, no solo al repintar: lo
   // recién escrito sobrevive a una recarga o a que se cierre la app.
   if (/^p[123]$/.test(V.view) && V.draft) programarBorradorParte();

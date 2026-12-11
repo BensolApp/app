@@ -333,8 +333,9 @@ export async function fichajeAbierto(empleadoId) {
     .maybeSingle());
 }
 
-// `donde` (sql/etapa50): { lat, lng, precision_m, distancia_m, lugar } o, si lo
-// ficha Administración por él, { lugar: 'administracion', fichado_por }.
+// `donde` (sql/etapa50 y 130): { lat, lng, precision_m } o { geo_motivo: 'sin_gps' },
+// más { entrada, diferido: true } si se fichó sin conexión; o, si lo ficha
+// Administración por él, { lugar: 'administracion', fichado_por }.
 export async function ficharEntrada(empleadoId, obraId, donde) {
   return unwrap(await supabase
     .from('fichajes')
@@ -347,7 +348,11 @@ export async function ficharSalida(fichajeId, donde) {
   return unwrap(await supabase
     .from('fichajes')
     .update(Object.assign({ salida: d.hora || new Date().toISOString() }, // el trigger reescribe con now() del servidor (salvo jefe/admin)
-      d.lat != null ? { salida_lat: d.lat, salida_lng: d.lng, salida_distancia_m: d.distancia_m, salida_lugar: d.lugar } : {},
+      // etapa130: posición tomada al fichar (la distancia la calcula el servidor),
+      // o el motivo de no tenerla, y si se fichó sin conexión (hora del móvil).
+      d.lat != null ? { salida_lat: d.lat, salida_lng: d.lng, salida_precision_m: d.precision_m } : {},
+      d.geo_motivo ? { salida_geo_motivo: d.geo_motivo } : {},
+      d.diferido ? { salida_diferida: true } : {},
       d.lugar === 'administracion' ? { salida_lugar: 'administracion' } : {}))
     .eq('id', fichajeId)
     .select().single());
@@ -971,6 +976,45 @@ export async function borrarImputacion(id) {
   return unwrap(await supabase.from('imputaciones').delete().eq('id', id).select());
 }
 
+/* ---------- fichaje con ubicación y documentos laborales (sql/etapas 129-131) ---------- */
+// Llama a una Edge Function y devuelve su respuesta; el error lleva el texto de la función.
+async function invocar(nombreFn, body) {
+  const { data, error } = await supabase.functions.invoke(nombreFn, { body });
+  if (error) {
+    let msg = error.message || 'error';
+    const nombre = error.name || '';
+    if (nombre === 'SesionCaducada') { /* el mensaje ya es claro */ } else if (nombre === 'FunctionsFetchError' || nombre === 'FunctionsRelayError' || /failed to (send|fetch)/i.test(msg)) {
+      msg = navigator.onLine === false ? 'sin conexión: revisa la cobertura y vuelve a intentarlo' : 'no se pudo conectar con el servidor: revisa la conexión y vuelve a intentarlo';
+    } else {
+      try {
+        const ctx = error.context;
+        if (ctx && typeof ctx.clone === 'function') {
+          const cuerpo = await ctx.clone().json();
+          if (cuerpo && cuerpo.error) msg = cuerpo.error;
+        }
+      } catch (_) { /* no era JSON */ }
+    }
+    throw new Error(msg);
+  }
+  if (data && data.error) throw new Error(data.error);
+  return data;
+}
+export const firmasLaborales = (accion, datos) => invocar('firmas-laborales', Object.assign({ accion }, datos || {}));
+export const geocodificarObra = (obraId, forzar = false) => invocar('obra-geocodificar', { obra_id: obraId, forzar: !!forzar });
+// Solo Administración (validar_fichaje lo comprueba). Rechazar exige comentario.
+export async function validarFichaje(id, validar, comentario) {
+  return unwrap(await supabase.rpc('validar_fichaje', { p_id: id, p_validar: !!validar, p_comentario: comentario || null }));
+}
+export async function listarDocsLaborales(empleadoId) {
+  let q = supabase.from('documentos_laborales').select('*').order('enviado_en', { ascending: false });
+  if (empleadoId) q = q.eq('empleado_id', empleadoId);
+  return unwrap(await q) || [];
+}
+export async function listarGeoFirmas(empleadoId) {
+  return unwrap(await supabase.from('geo_avisos_firmas').select('id, version, firmado_en')
+    .eq('empleado_id', empleadoId).order('firmado_en', { ascending: false })) || [];
+}
+
 export default {
   listarEmpleados, crearEmpleado, actualizarEmpleado,
   listarObras, crearObra, actualizarObra, borrarObra,
@@ -994,5 +1038,6 @@ export default {
   listarFestivos, ponerFestivo, quitarFestivo,
   listarIncidencias, crearIncidencia,
   presenciaDiaria, listarImputaciones, proponerImputaciones, guardarImputaciones, borrarImputacion,
+  firmasLaborales, geocodificarObra, validarFichaje, listarDocsLaborales, listarGeoFirmas,
   listarBasesPrecios, listarGruposPartidas, partidasArbol, buscarPartidas, descompuestoPartida, conceptoPartida, importarBasePrecios, borrarBasePrecios,
 };
