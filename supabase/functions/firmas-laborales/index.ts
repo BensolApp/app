@@ -37,13 +37,13 @@ const BUCKET = 'laboral';
 const APP = 'https://app.bensolic.es/';
 const UUID = /^[0-9a-f-]{36}$/i;
 const EMPRESA = 'BENSOL INGENIERIA SL';
-const NIF = 'B56564701';
+const CIF = 'B56564701';
 
 // ---------------------------------------------------------------- textos legales
 export const GEO_VERSION = 'BEN-RRHH-FO-001 R00';
 export const GEO_TITULO = 'Comunicación informativa sobre la geolocalización en el registro de jornada';
 export const GEO_TEXTO = [
-  `Responsable del tratamiento: ${EMPRESA}, NIF ${NIF}. Contacto: info@bensolic.es.`,
+  `Responsable del tratamiento: ${EMPRESA}, CIF ${CIF}. Contacto: info@bensolic.es.`,
   '1. Qué datos se toman. Únicamente en el instante en que fichas la entrada o la salida en la app de control de obra, la app pide al móvil su posición (coordenadas y precisión). Con ella el servidor calcula la distancia a la obra en la que estás planificado. No hay seguimiento continuo: no se toma la posición antes ni después del fichaje, ni en pausas, ni fuera de la jornada, ni en días de descanso.',
   '2. Para qué. Llevar el registro diario de jornada (art. 34.9 del Estatuto de los Trabajadores) y comprobar que el fichaje se hace en el lugar de trabajo, como medida de control laboral (art. 20.3 ET), dentro de los límites del art. 90 de la Ley Orgánica 3/2018 (LOPDGDD) y del art. 20 bis ET sobre intimidad ante dispositivos de geolocalización.',
   '3. Legitimación. El cumplimiento de una obligación legal (registro de jornada, art. 6.1.c RGPD) y la ejecución del contrato de trabajo, que incluye la facultad de control de la empresa (art. 6.1.b RGPD y art. 20.3 ET). No se basa en tu consentimiento.',
@@ -58,7 +58,7 @@ export const GEO_TEXTO = [
 export const ACUSE_VERSION = 'BEN-RRHH-FO-002 R00';
 const ACUSE_TITULO = 'Acuse de recibo de documento laboral';
 const acuseTexto = (nombre: string) => [
-  `${nombre} declara haber recibido de ${EMPRESA} (NIF ${NIF}), a través de la app de control de obra, el documento identificado abajo, y haber podido abrirlo y descargarlo.`,
+  `${nombre} declara haber recibido de ${EMPRESA} (CIF ${CIF}), a través de la app de control de obra, el documento identificado abajo, y haber podido abrirlo y descargarlo.`,
   'Esta firma acredita solo la recepción del documento («recibí»). No supone conformidad con su contenido ni renuncia a ninguna reclamación, y no sustituye la firma del propio documento cuando este deba firmarse (por ejemplo, un contrato).',
   `Protección de datos: responsable ${EMPRESA}. Finalidad: gestión de la relación laboral y acreditación de la entrega de documentación (art. 6.1.b y 6.1.c RGPD). Se conserva mientras dure la relación laboral y después durante los plazos legales de prescripción. Derechos de acceso, rectificación, supresión, oposición, limitación y portabilidad en info@bensolic.es; reclamación ante la AEPD (www.aepd.es).`,
 ].join('\n\n');
@@ -98,7 +98,7 @@ async function pdfFirmado(titulo: string, version: string, cuerpo: string, datos
   const negrita = await doc.embedFont(StandardFonts.HelveticaBold);
   const st = { page: doc.addPage([595, 842]), y: 790 };
   st.page.drawRectangle({ x: 50, y: 806, width: 495, height: 3, color: rgb(0.98, 0.75, 0.06) });
-  escribir(doc, st, `${EMPRESA} · NIF ${NIF}`, negrita, 9);
+  escribir(doc, st, `${EMPRESA} · CIF ${CIF}`, negrita, 9);
   st.y -= 6;
   escribir(doc, st, titulo.toUpperCase(), negrita, 13);
   escribir(doc, st, version, normal, 8);
@@ -208,13 +208,14 @@ Deno.serve(async (req) => {
         try {
           await enviarCorreo(para, '[BENSOL] Tienes un documento pendiente de firmar',
             `<div style="font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;max-width:600px;margin:0 auto;background:#fff">
-              <div style="padding:22px 26px 16px"><img src="${APP}logo-email.png" alt="BENSOL" style="height:40px"></div>
+              <div style="padding:22px 26px 16px"><img src="${APP}logo-email.png" alt="BENSOL INGENIERIA SL" style="height:40px"></div>
               <div style="height:4px;background:#FABF10"></div>
               <div style="padding:22px 26px;font-size:14px;line-height:1.5">
                 <p>Administración te ha enviado un documento (${TIPOS[tipo].toLowerCase()}) en la app de control de obra.</p>
                 <p>Ábrelo en <b>Mis documentos</b> y firma el acuse de recibo.</p>
                 <p><a href="${APP}#mis-documentos" style="display:inline-block;background:#FABF10;color:#1a1a1a;padding:11px 18px;text-decoration:none;font-weight:bold;border-radius:2px">Abrir la app</a></p>
                 <p style="font-size:12px;color:#5c5c5c">Por seguridad, el documento no va adjunto a este correo.</p>
+                <p style="font-size:11px;color:#5c5c5c;border-top:1px solid #e5e5e5;padding-top:8px">${EMPRESA} · CIF ${CIF}</p>
               </div></div>`);
           await db.from('documentos_laborales').update({ aviso_correo_en: new Date().toISOString() }).eq('id', id);
           correo = 'si';

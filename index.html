@@ -896,6 +896,7 @@ function mapFichajeDeDB(row) {
     salidaMotivo: row.salida_geo_motivo || null, salidaDiferida: !!row.salida_diferida,
     estado: row.estado || 'ok', validadoPor: row.validado_por || null, validadoEn: row.validado_en || null,
     validacionComentario: row.validacion_comentario || '', lugar: row.lugar || null,
+    horasComputables: row.horas_computables_min ?? null, horasRevisadasEn: row.horas_revisadas_en || null,
   };
 }
 
@@ -1566,7 +1567,7 @@ function geoInfo(f, salida) {
   if (mot === 'sin_gps') return { t: 'Sin GPS', c: GF_GRIS };
   if (mot === 'sin_obra') return { t: 'Sin obra ubicada', c: GF_GRIS };
   if (mot === 'fuera_radio') return { t: 'Fuera (' + gfDist(dist) + ')', c: GF_ALERTA };
-  if (lat != null && dist != null) return { t: 'Dentro (' + gfDist(dist) + ')', c: GF_OK };
+  if (lat != null && dist != null) return { t: 'Dentro (' + gfDist(dist) + ')', c: GF_OK };   // también 'sin_conexion' dentro del radio
   return null;   // fichajes anteriores a la etapa130 o hechos por Administración
 }
 const gfChip = (t, fondo, color) => `<span style="display:inline-block;padding:2px 8px;border-radius:2px;font:600 12px/1.5 var(--sans);background:${fondo};color:${color || '#fff'}">${esc(t)}</span>`;
@@ -1578,7 +1579,7 @@ function geoBadge(f, salida) {
 function estadoFichajeChip(f) {
   if (f.estado === 'pendiente_validar') return gfChip('Pendiente de validar', '#FABF10', '#1A1A1A');
   if (f.estado === 'validado') return gfChip('Validado', GF_OK);
-  if (f.estado === 'rechazado') return gfChip('Rechazado', GF_ALERTA);
+  if (f.estado === 'rechazado') return gfChip('Rechazado' + (f.horasRevisadasEn ? (f.horasComputables == null ? ' · horas confirmadas' : ' · computa ' + durMin(f.horasComputables)) : ''), GF_ALERTA);
   return '';
 }
 const fueraOPendiente = (f) => f.estado !== 'ok' || f.motivo || f.salidaMotivo;
@@ -1594,7 +1595,7 @@ function controlHorarioTarjetaHTML() {
   </div>`;
 }
 function filaFichajeHTML(f, conFecha) {
-  return `<div class="card" data-a="gf_verFichaje" data-id="${esc(f.id)}" style="cursor:pointer;padding:12px 14px">
+  return `<div class="card" data-a="gf_verFichaje" data-id="${esc(f.id)}" style="cursor:pointer;padding:12px 14px${f.estado === 'rechazado' ? ';box-shadow:0 0 0 1.5px ' + GF_ALERTA + ',var(--sh);background:#FDECEC' : ''}">
     <div class="row g8" style="justify-content:space-between;align-items:center"><div style="font:600 15px var(--sans)">${esc(nombreFichaje(f))}${conFecha ? ' · <span class="tiny">' + esc(fechaCorta(f.entrada)) + '</span>' : ''}</div>${estadoFichajeChip(f)}</div>
     <div class="row g8" style="margin-top:7px;flex-wrap:wrap;align-items:center">
       <span class="tiny">Entrada ${hhmm(f.entrada)}</span>${geoBadge(f, false)}
@@ -1605,6 +1606,7 @@ function filaFichajeHTML(f, conFecha) {
 function vControlHorario() {
   const dia = V.chDia || hoyISO();
   const pend = S.fichajes.filter((f) => f.estado === 'pendiente_validar').sort((a, b) => b.entrada.localeCompare(a.entrada));
+  const rech = S.fichajes.filter((f) => f.estado === 'rechazado' && !f.horasRevisadasEn).sort((a, b) => b.entrada.localeCompare(a.entrada));
   const delDia = S.fichajes.filter((f) => fechaLocal(f.entrada) === dia && (!V.chSolo || fueraOPendiente(f)))
     .sort((a, b) => a.entrada.localeCompare(b.entrada));
   return `<div class="hdr">
@@ -1617,6 +1619,8 @@ function vControlHorario() {
   <div class="scroll pad pb-nav">
     ${pend.length ? `<div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin-bottom:8px">Pendientes de validar (${pend.length})</div>
       <div class="col g8" style="margin-bottom:18px">${pend.map((f) => filaFichajeHTML(f, true)).join('')}</div>` : ''}
+    ${rech.length ? `<div class="lbl" style="font-weight:600;font-size:12px;color:${GF_ALERTA};margin-bottom:8px">Rechazados: revisar horas (${rech.length})</div>
+      <div class="col g8" style="margin-bottom:18px">${rech.map((f) => filaFichajeHTML(f, true)).join('')}</div>` : ''}
     <div class="row g8" style="align-items:center;justify-content:space-between">
       <button class="pill" data-a="gf_chDia" data-d="-1">‹</button>
       <div style="font:600 15px var(--sans);text-align:center" class="grow">${esc(fechaLarga(dia))}</div>
@@ -1634,7 +1638,7 @@ function vControlHorario() {
 A.gf_chDia = (d) => { const x = new Date((V.chDia || hoyISO()) + 'T12:00'); x.setDate(x.getDate() + Number(d.d)); const n = fechaLocal(x); V.chDia = n > hoyISO() ? hoyISO() : n; render(); };
 A.gf_chSolo = () => { V.chSolo = !V.chSolo; render(); };
 A.gf_chMapa = () => { V.chMapa = !V.chMapa; render(); };
-A.gf_verFichaje = (d) => { V.sheet = { tipo: 'fichajeGeo', id: d.id }; V.gf.gf_coment = ''; render(); };
+A.gf_verFichaje = (d) => { V.sheet = { tipo: 'fichajeGeo', id: d.id }; V.gf.gf_coment = ''; V.gf.gf_horas = ''; render(); };
 async function validarFichajeGF(validar) {
   const s = V.sheet; if (!s || s.busy) return;
   const c = (V.gf.gf_coment || '').trim();
@@ -1648,6 +1652,29 @@ async function validarFichajeGF(validar) {
   } catch (e) { s.busy = false; avisar('No se pudo guardar: ' + ((e && e.message) || 'error')); }
   render();
 }
+// Rechazado: las horas siguen contando hasta que Administración las confirma o
+// fija las computables (0 = quitar). Lo real (entrada/salida) no se toca.
+async function revisarHorasGF(confirmar) {
+  const s = V.sheet; if (!s || s.busy) return;
+  const c = (V.gf.gf_coment || '').trim();
+  let min = null;
+  if (!confirmar) {
+    const m = /^(\d{1,2})(?:[:.,h](\d{1,2}))?$/.exec((V.gf.gf_horas || '').trim());
+    if (!m) { avisar('Escribe las horas computables como h:mm (0 para quitarlas).'); return; }
+    min = Number(m[1]) * 60 + Number(m[2] || 0);
+    if (!c) { avisar('Escribe el motivo.'); return; }
+  }
+  s.busy = true; render();
+  try {
+    const fila = await Bensol.db.revisarHorasFichaje(s.id, min, c);
+    const i = S.fichajes.findIndex((x) => x.id === s.id);
+    if (i >= 0 && fila) S.fichajes[i] = mapFichajeDeDB(fila);
+    V.sheet = null; toast(confirmar ? 'Horas confirmadas' : 'Horas computables: ' + durMin(min));
+  } catch (e) { s.busy = false; avisar('No se pudo guardar: ' + ((e && e.message) || 'error')); }
+  render();
+}
+A.gf_horasConfirmar = () => revisarHorasGF(true);
+A.gf_horasAjustar = () => revisarHorasGF(false);
 A.gf_validar = () => validarFichajeGF(true);
 A.gf_rechazar = () => validarFichajeGF(false);
 
@@ -1673,6 +1700,16 @@ function fichajeGeoSheetHTML(s) {
       </div>
       <div class="tiny" style="margin-top:8px">El fichaje no se borra ni cambia de hora: queda registrado quién lo valida o rechaza y cuándo.</div>`
     : f.validadoEn ? `<div class="tiny" style="margin-top:12px">${f.estado === 'validado' ? 'Validado' : 'Rechazado'} por ${esc(quien)} el ${esc(fechaCorta(f.validadoEn))} ${hhmm(f.validadoEn)}${f.validacionComentario ? ' · «' + esc(f.validacionComentario) + '»' : ''}</div>` : ''}
+    ${f.estado === 'rechazado' && f.salida ? `<div class="card" style="margin-top:12px;padding:10px 12px;box-shadow:0 0 0 1.5px ${GF_ALERTA}">
+      <div style="font:600 14px var(--sans)">Horas: reales ${durMin(minEntre(f.entrada, f.salida))}${f.horasRevisadasEn ? (f.horasComputables == null ? ' · confirmadas' : ' · computables ' + durMin(f.horasComputables)) : ' · siguen contando'}</div>
+      <div class="row g8" style="margin-top:8px;align-items:center"><input class="inp" data-f="gf_horas" placeholder="h:mm" value="${esc(V.gf.gf_horas || '')}" style="width:90px"><span class="tiny">horas computables (0 = quitar)</span></div>
+      <textarea class="inp" data-f="gf_coment" rows="2" placeholder="Motivo (obligatorio para quitar o ajustar)" style="margin-top:8px">${esc(V.gf.gf_coment || '')}</textarea>
+      <div class="row g8" style="margin-top:8px">
+        <button class="btn btn-gris" data-a="gf_horasConfirmar" style="font-size:13px" ${s.busy ? 'disabled' : ''}>Confirmar horas</button>
+        <button class="btn btn-rojo" data-a="gf_horasAjustar" style="font-size:13px" ${s.busy ? 'disabled' : ''}>Quitar / ajustar horas</button>
+      </div>
+      <div class="tiny" style="margin-top:6px">La entrada y la salida reales no cambian; queda registrado quién, cuándo y por qué.</div>
+    </div>` : ''}
     <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:12px;opacity:.7">Cerrar</button>
   </div></div>`;
 }

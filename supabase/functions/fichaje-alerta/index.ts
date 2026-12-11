@@ -23,6 +23,7 @@ const MOTIVO: Record<string, string> = {
   fuera_radio: 'Fuera del radio de la obra',
   sin_gps: 'Sin ubicación (GPS apagado, permiso denegado o sin señal)',
   sin_obra: 'Sin obra con ubicación con la que comparar (no planificado o la obra no tiene punto)',
+  sin_conexion: 'Fichado sin conexión (dentro del radio; se revisa siempre)',
 };
 
 const json = (c: unknown, s = 200) => new Response(JSON.stringify(c), { status: s, headers: { 'Content-Type': 'application/json' } });
@@ -93,7 +94,7 @@ Deno.serve(async (req) => {
   ];
   const html = `<div style="background:#f2f2f2;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;color:#1a1a1a">
   <div style="max-width:600px;margin:0 auto;background:#fff">
-    <div style="padding:22px 26px 16px"><img src="${APP}logo-email.png" alt="BENSOL" style="height:40px;display:block"></div>
+    <div style="padding:22px 26px 16px"><img src="${APP}logo-email.png" alt="BENSOL INGENIERIA SL" style="height:40px;display:block"></div>
     <div style="height:4px;background:#FABF10"></div>
     <div style="padding:22px 26px">
       <div style="font:bold 18px 'Arial Narrow',Arial,sans-serif;text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid #1a1a1a;padding-bottom:6px">Fichaje pendiente de validar</div>
@@ -103,6 +104,7 @@ Deno.serve(async (req) => {
       ${mapa ? `<p style="margin:18px 0 0"><a href="${mapa}" style="color:#1a1a1a;font-weight:bold">Ver el punto en el mapa</a></p>` : ''}
       <p style="margin:18px 0 0"><a href="${APP}#control-horario" style="display:inline-block;background:#FABF10;color:#1a1a1a;padding:11px 18px;text-decoration:none;font-weight:bold;border-radius:2px">Validar o rechazar en la app</a></p>
       <p style="font-size:12px;color:#5c5c5c;margin-top:18px">El fichaje se ha guardado igualmente. Validarlo o rechazarlo queda registrado con quién y cuándo; el fichaje original no se borra.</p>
+      <p style="font-size:11px;color:#5c5c5c;margin-top:14px;border-top:1px solid #e5e5e5;padding-top:8px">BENSOL INGENIERIA SL · CIF B56564701</p>
     </div>
   </div></div>`;
 

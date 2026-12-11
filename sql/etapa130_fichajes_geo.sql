@@ -15,14 +15,19 @@
 --      'pendiente_validar'. Tolerancia: radio + la precisión del GPS (como
 --      mucho otro radio), para no marcar a quien está dentro con mala señal.
 --   4. Fichaje sin conexión (diferido): se acepta la hora del móvil si está en
---      las últimas 72 h (si no, la del servidor). Se evalúa igual al subirlo.
+--      las últimas 72 h (si no, la del servidor). SIEMPRE queda pendiente de
+--      validar (motivo 'sin_conexion' si estaba dentro del radio).
 --   5. Administración valida o rechaza con validar_fichaje() (con comentario
 --      obligatorio al rechazar). Queda en fichaje_validaciones (quién, cuándo,
 --      estado anterior). El fichaje NUNCA se borra ni se reescribe: un fichaje
 --      que no está en 'ok' ya no se puede borrar.
 --   6. Al quedar pendiente, aviso por correo con la función fichaje-alerta
---      (pg_net + clave del cron en Vault). Si falla el aviso, el fichaje se
---      guarda igual.
+--      (pg_net + clave del cron en Vault), salvo encargados con motivo
+--      'sin_obra' (sin planificar o la obra sin punto): pendiente sin correo.
+--      Si falla el aviso, el fichaje se guarda igual.
+--   6b. Rechazado: sigue contando horas. Administración puede «Confirmar
+--      horas» o fijar horas computables (0 = quitar) con revisar_horas_fichaje();
+--      quién, cuándo, minutos y motivo quedan en fichaje_validaciones.
 --   7. Interruptor ajustes.fichaje_geo ('off' al aplicar). Con 'off' todo sigue
 --      como hoy. Pasarlo a 'on' SOLO cuando la web nueva esté publicada:
 --        update public.ajustes set valor = 'on' where clave = 'fichaje_geo';
@@ -37,6 +42,7 @@
 --   update public.ajustes set valor = 'off' where clave = 'fichaje_geo';   -- basta para desactivar
 --   drop trigger if exists trg_fichajes_z_geo on public.fichajes;
 --   drop trigger if exists trg_fichajes_z_alerta on public.fichajes;
+--   drop function if exists public.revisar_horas_fichaje(uuid, int, text);
 --   y volver a crear fichajes_hora_servidor y la política fichajes_delete
 --   como estaban (texto al final de este archivo).
 
@@ -60,19 +66,28 @@ alter table public.fichajes add column if not exists validado_en timestamptz;
 alter table public.fichajes add column if not exists validacion_comentario text;
 alter table public.fichajes add column if not exists alerta_entrada_en timestamptz;
 alter table public.fichajes add column if not exists alerta_salida_en timestamptz;
+-- Fichaje rechazado: sigue contando sus horas reales (v_presencia_diaria no
+-- cambia). Administración puede confirmarlas o fijar las horas computables
+-- (0 = quitar). Lo real (entrada/salida) no se toca nunca.
+alter table public.fichajes add column if not exists horas_computables_min int;
+alter table public.fichajes add column if not exists horas_revisadas_en timestamptz;
+alter table public.fichajes add column if not exists horas_revisadas_por uuid references public.empleados(id) on delete set null;
 
 do $$ begin
   alter table public.fichajes add constraint fichajes_estado_ok
     check (estado in ('ok', 'pendiente_validar', 'validado', 'rechazado'));
   alter table public.fichajes add constraint fichajes_geo_motivo_ok
-    check (geo_motivo is null or geo_motivo in ('fuera_radio', 'sin_gps', 'sin_obra'));
+    check (geo_motivo is null or geo_motivo in ('fuera_radio', 'sin_gps', 'sin_obra', 'sin_conexion'));
   alter table public.fichajes add constraint fichajes_salida_geo_motivo_ok
-    check (salida_geo_motivo is null or salida_geo_motivo in ('fuera_radio', 'sin_gps', 'sin_obra'));
+    check (salida_geo_motivo is null or salida_geo_motivo in ('fuera_radio', 'sin_gps', 'sin_obra', 'sin_conexion'));
+  alter table public.fichajes add constraint fichajes_horas_computables_ok
+    check (horas_computables_min is null or horas_computables_min >= 0);
 exception when duplicate_object then null; end $$;
 
 create index if not exists fichajes_pendientes_idx on public.fichajes (entrada) where estado = 'pendiente_validar';
 
 comment on column public.fichajes.estado is 'ok | pendiente_validar (fuera de radio, sin GPS o sin obra ubicada) | validado | rechazado (etapa130). Nunca se borra el fichaje.';
+comment on column public.fichajes.horas_computables_min is 'Solo en rechazados: minutos que computan según Administración (null = los reales). Auditado en fichaje_validaciones (etapa130).';
 comment on column public.fichajes.diferido is 'Fichado sin conexión y subido después (hora del móvil, etapa130).';
 
 -- 3 · distancia (Haversine, metros) --------------------------------------------
@@ -201,10 +216,13 @@ begin
     new.estado := 'ok'; new.validado_por := null; new.validado_en := null; new.validacion_comentario := null;
     new.distancia_m := null; new.geo_obra_id := null; new.alerta_entrada_en := null; new.alerta_salida_en := null;
     new.salida_distancia_m := null; new.salida_geo_obra_id := null; new.salida_geo_motivo := null;
+    new.horas_computables_min := null; new.horas_revisadas_en := null; new.horas_revisadas_por := null;
   else
     if not v_valida then
       new.estado := old.estado; new.validado_por := old.validado_por;
       new.validado_en := old.validado_en; new.validacion_comentario := old.validacion_comentario;
+      new.horas_computables_min := old.horas_computables_min; new.horas_revisadas_en := old.horas_revisadas_en;
+      new.horas_revisadas_por := old.horas_revisadas_por;
     end if;
     if auth.uid() is not null then   -- service_role (fichaje-alerta) sí marca las alertas
       new.alerta_entrada_en := old.alerta_entrada_en; new.alerta_salida_en := old.alerta_salida_en;
@@ -233,8 +251,9 @@ begin
     end if;
     select * into v_r from public.fichaje_geo_evaluar(new.empleado_id, (new.entrada at time zone 'Europe/Madrid')::date,
                                                      new.lat, new.lng, new.precision_m);
-    new.geo_obra_id := v_r.obra_id; new.distancia_m := v_r.distancia; new.geo_motivo := v_r.motivo;
-    if v_r.motivo is not null then new.estado := 'pendiente_validar'; end if;
+    new.geo_obra_id := v_r.obra_id; new.distancia_m := v_r.distancia;
+    new.geo_motivo := coalesce(v_r.motivo, case when new.diferido then 'sin_conexion' end);   -- sin conexión: siempre se revisa
+    if new.geo_motivo is not null then new.estado := 'pendiente_validar'; end if;
 
   elsif old.salida is null and new.salida is not null then
     if public.es_jefe() and new.salida_lat is null and new.salida_geo_motivo is null then
@@ -242,8 +261,9 @@ begin
     end if;
     select * into v_r from public.fichaje_geo_evaluar(new.empleado_id, (new.salida at time zone 'Europe/Madrid')::date,
                                                      new.salida_lat, new.salida_lng, new.salida_precision_m);
-    new.salida_geo_obra_id := v_r.obra_id; new.salida_distancia_m := v_r.distancia; new.salida_geo_motivo := v_r.motivo;
-    if v_r.motivo is not null and new.estado in ('ok', 'validado') then new.estado := 'pendiente_validar'; end if;
+    new.salida_geo_obra_id := v_r.obra_id; new.salida_distancia_m := v_r.distancia;
+    new.salida_geo_motivo := coalesce(v_r.motivo, case when new.salida_diferida then 'sin_conexion' end);
+    if new.salida_geo_motivo is not null and new.estado in ('ok', 'validado') then new.estado := 'pendiente_validar'; end if;
   end if;
   return new;
 end $$;
@@ -256,8 +276,9 @@ create trigger trg_fichajes_z_geo before insert or update on public.fichajes
 create table if not exists public.fichaje_validaciones (
   id            bigint generated always as identity primary key,
   fichaje_id    uuid not null references public.fichajes(id) on delete restrict,
-  accion        text not null check (accion in ('validar', 'rechazar')),
+  accion        text not null check (accion in ('validar', 'rechazar', 'confirmar_horas', 'ajustar_horas')),
   comentario    text,
+  minutos       int,                           -- ajustar_horas: horas computables fijadas
   estado_antes  text not null,
   por           uuid references public.empleados(id) on delete set null,
   por_user_id   uuid,
@@ -308,6 +329,48 @@ end $$;
 revoke all on function public.validar_fichaje(uuid, boolean, text) from public, anon;
 grant execute on function public.validar_fichaje(uuid, boolean, text) to authenticated;
 
+-- 7b · horas de un fichaje rechazado: confirmar (p_minutos null) o fijar las computables
+create or replace function public.revisar_horas_fichaje(p_id uuid, p_minutos int, p_motivo text default null)
+returns public.fichajes
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_f public.fichajes;
+  v_c text := nullif(btrim(coalesce(p_motivo, '')), '');
+  v_max int;
+begin
+  if not public.es_admin() then
+    raise exception 'Solo Administración revisa horas.' using errcode = '42501';
+  end if;
+  select * into v_f from public.fichajes where id = p_id for update;
+  if not found then raise exception 'Fichaje no encontrado.'; end if;
+  if v_f.estado <> 'rechazado' then raise exception 'Solo se revisan las horas de un fichaje rechazado.'; end if;
+  if v_f.salida is null then raise exception 'El fichaje sigue abierto.'; end if;
+  v_max := round(extract(epoch from (v_f.salida - v_f.entrada)) / 60.0)::int;
+  if p_minutos is not null then
+    if p_minutos < 0 or p_minutos > v_max then
+      raise exception 'Las horas computables van de 0 a la duración real (% min).', v_max;
+    end if;
+    if v_c is null then raise exception 'Para quitar o ajustar horas hay que escribir el motivo.'; end if;
+  end if;
+
+  perform set_config('bensol.validando', '1', true);
+  update public.fichajes
+     set horas_computables_min = p_minutos, horas_revisadas_en = now(), horas_revisadas_por = public.empleado_id_actual()
+   where id = p_id
+  returning * into v_f;
+  perform set_config('bensol.validando', '', true);
+
+  insert into public.fichaje_validaciones (fichaje_id, accion, comentario, minutos, estado_antes, por, por_user_id)
+  values (p_id, case when p_minutos is null then 'confirmar_horas' else 'ajustar_horas' end, v_c, p_minutos,
+          v_f.estado, public.empleado_id_actual(), auth.uid());
+  return v_f;
+end $$;
+revoke all on function public.revisar_horas_fichaje(uuid, int, text) from public, anon;
+grant execute on function public.revisar_horas_fichaje(uuid, int, text) to authenticated;
+
 -- 8 · aviso por correo (fichaje-alerta) --------------------------------------------
 create or replace function public.fichajes_alerta()
 returns trigger
@@ -317,13 +380,18 @@ set search_path = public, pg_temp
 as $$
 declare
   v_momento text;
+  v_motivo  text;
 begin
   if new.estado <> 'pendiente_validar' then return new; end if;
   if tg_op = 'INSERT' then
-    v_momento := 'entrada';
+    v_momento := 'entrada'; v_motivo := new.geo_motivo;
   elsif old.salida is null and new.salida is not null and new.salida_geo_motivo is not null then
-    v_momento := 'salida';
+    v_momento := 'salida'; v_motivo := new.salida_geo_motivo;
   else
+    return new;
+  end if;
+  -- Encargado sin obra planificada o con la obra sin punto: pendiente, sin correo.
+  if v_motivo = 'sin_obra' and exists (select 1 from public.empleados e where e.id = new.empleado_id and e.rol = 'jefe') then
     return new;
   end if;
   begin

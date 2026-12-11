@@ -1005,6 +1005,10 @@ export const geocodificarObra = (obraId, forzar = false) => invocar('obra-geocod
 export async function validarFichaje(id, validar, comentario) {
   return unwrap(await supabase.rpc('validar_fichaje', { p_id: id, p_validar: !!validar, p_comentario: comentario || null }));
 }
+// Fichaje rechazado: minutos null = confirmar las horas reales; un número = horas computables (0 = quitar).
+export async function revisarHorasFichaje(id, minutos, motivo) {
+  return unwrap(await supabase.rpc('revisar_horas_fichaje', { p_id: id, p_minutos: minutos, p_motivo: motivo || null }));
+}
 export async function listarDocsLaborales(empleadoId) {
   let q = supabase.from('documentos_laborales').select('*').order('enviado_en', { ascending: false });
   if (empleadoId) q = q.eq('empleado_id', empleadoId);
@@ -1038,6 +1042,6 @@ export default {
   listarFestivos, ponerFestivo, quitarFestivo,
   listarIncidencias, crearIncidencia,
   presenciaDiaria, listarImputaciones, proponerImputaciones, guardarImputaciones, borrarImputacion,
-  firmasLaborales, geocodificarObra, validarFichaje, listarDocsLaborales, listarGeoFirmas,
+  firmasLaborales, geocodificarObra, validarFichaje, revisarHorasFichaje, listarDocsLaborales, listarGeoFirmas,
   listarBasesPrecios, listarGruposPartidas, partidasArbol, buscarPartidas, descompuestoPartida, conceptoPartida, importarBasePrecios, borrarBasePrecios,
 };
