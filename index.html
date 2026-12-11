@@ -1270,7 +1270,7 @@ function diasAusencia(userId, tipo, desde, hasta) {
 function presenciaCerradaDia(userId, dia) {
   return S.fichajes
     .filter((f) => f.userId === userId && f.salida && fechaLocal(f.entrada) === dia)
-    .reduce((t, f) => t + minEntre(f.entrada, f.salida), 0);
+    .reduce((t, f) => t + minFichaje(f), 0);
 }
 // Redondeo al múltiplo de 15 min MÁS CERCANO (0-7→0, 8-22→15, 23-37→30, 38-52→45…).
 const redondear15 = (min) => Math.round((min || 0) / 15) * 15;
@@ -1419,17 +1419,20 @@ function fechaConAnio(iso) {
 }
 function durMin(min) { return Math.floor(min / 60) + ':' + String(min % 60).padStart(2, '0'); }
 function minEntre(a, b) { return Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000)); }
+// Minutos que cuenta un fichaje: los computables que fijó Administración en un
+// rechazado (etapa130/132), o los reales. `hasta`: fin de un fichaje abierto.
+function minFichaje(f, hasta) { return f.salida && f.horasComputables != null ? f.horasComputables : minEntre(f.entrada, f.salida || hasta); }
 
 const fichajeAbierto = (uid_) => S.fichajes.find((f) => f.userId === uid_ && !f.salida);
 function minutosDia(uid_, dia) {
   return S.fichajes.filter((f) => f.userId === uid_ && fechaLocal(f.entrada) === dia)
-    .reduce((t, f) => t + minEntre(f.entrada, f.salida || new Date().toISOString()), 0);
+    .reduce((t, f) => t + minFichaje(f, new Date().toISOString()), 0);
 }
 function minutosSemana(uid_) {
   const hoy = new Date(); const lunes = new Date(hoy);
   lunes.setDate(hoy.getDate() - ((hoy.getDay() + 6) % 7)); lunes.setHours(0, 0, 0, 0);
   return S.fichajes.filter((f) => f.userId === uid_ && new Date(f.entrada) >= lunes)
-    .reduce((t, f) => t + minEntre(f.entrada, f.salida || new Date().toISOString()), 0);
+    .reduce((t, f) => t + minFichaje(f, new Date().toISOString()), 0);
 }
 // Horas de obra: partes firmados + imputaciones, sin contar dos veces.
 // (El fichaje no lleva obra, por eso no entra aquí.) Ver minutosObraRango.
@@ -1439,7 +1442,7 @@ function minutosObra(obraId, uid_) {
 function minutosMes(uid_) {
   const m = hoyISO().slice(0, 7);
   return S.fichajes.filter((f) => f.userId === uid_ && fechaLocal(f.entrada).slice(0, 7) === m)
-    .reduce((t, f) => t + minEntre(f.entrada, f.salida || new Date().toISOString()), 0);
+    .reduce((t, f) => t + minFichaje(f, new Date().toISOString()), 0);
 }
 
 /* ---------- firmar las horas del mes pasado ---------------------------------
@@ -1472,7 +1475,7 @@ const mesAnteriorDe = (mes) => {
 // Minutos fichados por esa persona en un mes cualquiera ('YYYY-MM').
 const minutosDelMes = (uid_, mes) => S.fichajes
   .filter((f) => f.userId === uid_ && fechaLocal(f.entrada).slice(0, 7) === mes && f.salida)
-  .reduce((t, f) => t + minEntre(f.entrada, f.salida), 0);
+  .reduce((t, f) => t + minFichaje(f), 0);
 
 async function comprobarFirmaPendiente() {
   V.firmaPendiente = null;
@@ -6047,7 +6050,7 @@ A.exportar = async () => {
   await sincronizarFichajes();
   const filas = [['Empleado', 'Fecha', 'Entrada', 'Salida', 'Horas']];
   S.fichajes.slice().sort((a, b) => a.entrada.localeCompare(b.entrada)).forEach((f) => {
-    filas.push([userById(f.userId).nombre, fechaLocal(f.entrada), hhmm(f.entrada), f.salida ? hhmm(f.salida) : '', f.salida ? durMin(minEntre(f.entrada, f.salida)) : '']);
+    filas.push([userById(f.userId).nombre, fechaLocal(f.entrada), hhmm(f.entrada), f.salida ? hhmm(f.salida) : '', f.salida ? durMin(minFichaje(f)) : '']);
   });
   const csv = '\uFEFF' + filas.map((r) => r.map((c) => '"' + String(c).replace(/"/g, '""') + '"').join(';')).join('\n');
   const a = document.createElement('a');
@@ -8238,7 +8241,7 @@ function planillaMes(userId, mes) {
     const entrada = fs[0].entrada;
     const cerrados = fs.filter((f) => f.salida);
     const salida = cerrados.length ? cerrados[cerrados.length - 1].salida : null;
-    const min = fs.reduce((t, f) => t + (f.salida ? minEntre(f.entrada, f.salida) : 0), 0);
+    const min = fs.reduce((t, f) => t + (f.salida ? minFichaje(f) : 0), 0);
     const abierto = fs.some((f) => !f.salida);
     if (min > 0) { totalMin += min; diasTrab++; }
     // Un día puede tener las dos cosas: media jornada y luego permiso.
@@ -8253,7 +8256,7 @@ function planillaMes(userId, mes) {
 function horasEmpleadoDesde(userId, desdeISO) {
   return S.fichajes
     .filter((f) => f.userId === userId && f.salida && (!desdeISO || f.entrada >= desdeISO))
-    .reduce((t, f) => t + minEntre(f.entrada, f.salida), 0);
+    .reduce((t, f) => t + minFichaje(f), 0);
 }
 function resumenPorMes(userId, nMeses) {
   const out = [];
@@ -8262,7 +8265,7 @@ function resumenPorMes(userId, nMeses) {
     const d = new Date(hoy.getFullYear(), hoy.getMonth() - k, 1);
     const mes = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
     const min = S.fichajes.filter((f) => f.userId === userId && f.salida && fechaLocal(f.entrada).slice(0, 7) === mes)
-      .reduce((t, f) => t + minEntre(f.entrada, f.salida), 0);
+      .reduce((t, f) => t + minFichaje(f), 0);
     out.push({ mes, min });
   }
   return out;
