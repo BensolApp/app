@@ -917,7 +917,8 @@ function estadoCargaHTML(k) {
   if (carga[k] === 'error') return `<div class="card" style="box-shadow:0 0 0 1.5px var(--rojo),var(--sh)"><div class="h2">No se pudo cargar</div>
     <div class="sub" style="margin-top:6px">Puede ser la conexión o el servidor. Lo que hay no se ha borrado.</div>
     <button class="btn" data-a="reintentarCarga" style="margin-top:12px;background:var(--tinta);color:#fff">Reintentar</button></div>`;
-  return '<div class="card"><div class="sub">Cargando…</div></div>';
+  // Esqueleto (auditoría INF-003): se ve dónde va a salir cada fila.
+  return '<div class="esqueleto" role="status" aria-label="Cargando"><div></div><div></div><div></div></div>';
 }
 
 // Recarga S.fichajes desde Supabase. No usa localStorage. Si falla (p. ej. sin
@@ -5035,6 +5036,30 @@ function precargarDeUltimoParte(d) {
   d.extras = d.incluidos.filter(esExterno);
   d.precargaDe = ult.fecha;
 }
+// «Como el último» (fase 4): copia trabajos y materiales del último parte de esa
+// obra (las horas ya se precargan solas). Solo si el parte está aún vacío.
+const ultimoParteDe = (obraId, fecha) => (S.partes || []).filter((p) => p.obraId === obraId && p.estado !== 'anulado' && p.fecha && p.fecha < fecha)
+  .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0] || null;
+A.parteComoUltimo = () => {
+  const d = V.draft; const u = d && ultimoParteDe(d.obraId, d.fecha); if (!u) return;
+  d.desc = u.desc || d.desc;
+  d.mats = (u.mats || []).map((m) => Object.assign({}, m, { id: uid() }));
+  d.copiaDe = u.fecha; programarBorradorParte(); render();
+  toast('Copiado el parte del ' + fechaCorta(u.fecha) + '. Revisa lo que cambie hoy.');
+};
+// Dictado (fase 4): micrófono del navegador, sin coste. Añade lo dictado al campo.
+const Dictado = window.SpeechRecognition || window.webkitSpeechRecognition;
+let dictando = null;
+A.dictar = (campo) => {
+  if (dictando) { dictando.stop(); return; }
+  if (!Dictado || !V.draft) return;
+  const r = new Dictado(); r.lang = 'es-ES'; r.interimResults = false; r.continuous = false;
+  r.onresult = (e) => { const t = Array.from(e.results).map((x) => x[0].transcript).join(' ').trim(); if (t) { const v = String(V.draft[campo] || '').trim(); V.draft[campo] = (v ? v + (/[.!?]$/.test(v) ? ' ' : '. ') : '') + t.charAt(0).toUpperCase() + t.slice(1); programarBorradorParte(); } };
+  r.onerror = (e) => { if (e.error === 'not-allowed') avisar('Para dictar, permite el micrófono en el navegador.'); };
+  r.onend = () => { dictando = null; render(); };
+  dictando = r; r.start(); render();
+};
+const dictarBtn = (campo) => (Dictado ? `<button type="button" class="pill dictar${dictando ? ' on' : ''}" data-a="dictar" data-c="${campo}" aria-label="Dictar">${dictando ? '● Parar' : '🎤 Dictar'}</button>` : '');
 A.nuevoParte = (obraId, planId, seguro) => {
   // Sin obra por defecto: un parte que sale con una obra puesta "porque sí" se
   // firma sin mirar y acaba con las horas en el cliente equivocado.
@@ -6800,8 +6825,10 @@ function render() {
   if (V.user && ficharPend) html += ficharDeshacerHTML();
   if (V.sheet) { try { html += sheet(); } catch (e) { V.sheet = null; } }
   app.innerHTML = html;
-  // Valores y componentes de css/bensol.css (fase 3): de momento en Hoy y en el parte.
-  app.classList.toggle('bs', ['hoy', 'p1', 'p2', 'p3', 'pEdit'].includes(v));
+  // Valores y componentes de css/bensol.css (fase 3): Hoy, parte y, desde la auditoría INF-003, listas de Obras, Partes y Horas.
+  app.classList.toggle('bs', ['hoy', 'p1', 'p2', 'p3', 'pEdit', 'obras', 'partes', 'horas'].includes(v));
+  // Clicables en <div>/<span> (≈310): botón para el lector de pantalla y el teclado (Intro/Espacio, ver keydown).
+  app.querySelectorAll('div[data-a]:not([role]),span[data-a]:not([role])').forEach((el) => { el.setAttribute('role', 'button'); el.tabIndex = 0; });
   escenasAnimar();
   if (V.view === 'p2') montarFirma();
   if (V.sheet && V.sheet.tipo === 'firmaPlanilla') montarFirmaPlanilla();
@@ -8780,8 +8807,9 @@ function vP1() {
     <div class="tiny" style="margin-bottom:18px">${d.fecha === hoyISO() ? 'Hoy. Cámbiala si el parte es de otro día.' : 'Parte de un día anterior. Las horas salen de las imputaciones de ese día.'}</div>
     ${(() => { const rep = partesMismoDia(d.obraId, d.fecha); return rep.length ? `<div class="card" style="margin:-8px 0 18px;padding:11px 13px;background:#f6eddb;color:var(--ambar-o);font:500 13px/1.35 var(--sans)">Ya hay ${rep.length === 1 ? 'un parte' : rep.length + ' partes'} de esta obra para este día (${rep.map((p) => esc(p.ref)).join(', ')}). Sigue solo si es otro distinto.</div>` : ''; })()}
     `}
-    <div class="lbl" style="margin-bottom:8px">Trabajos realizados</div>
-    <textarea class="inp" data-f="desc" rows="4" placeholder="Qué se ha hecho hoy en la obra...">${esc(d.desc)}</textarea>
+    ${(() => { const u = !ed && !String(d.desc || '').trim() && !d.mats.length ? ultimoParteDe(d.obraId, d.fecha) : null; return u ? `<button type="button" class="fila" data-a="parteComoUltimo" style="margin-bottom:18px"><span class="grow">Como el último parte<small>${esc(fechaCorta(u.fecha))} · copia trabajos y materiales</small></span></button>` : ''; })()}
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><label class="lbl" for="parte-desc">Trabajos realizados</label>${dictarBtn('desc')}</div>
+    <textarea class="inp" id="parte-desc" data-f="desc" rows="4" placeholder="Qué se ha hecho hoy en la obra...">${esc(d.desc)}</textarea>
     ${!ed ? repartoParteHTML(d) : ed.repOrig.length ? (Math.abs(total - ed.totalOrig) > 0.01 ? `<div class="card" style="margin-top:18px;padding:11px 13px;background:#f6eddb;color:var(--ambar-o);font:500 13px/1.35 var(--sans)">Has cambiado el total de horas (${fmtH(ed.totalOrig)} h → ${fmtH(total)} h). Revisa el reparto por partidas.</div>` : '') + repartoParteHTML(d) : ''}
     ${ed ? '' : zonaParteHTML(d)}
     ${ed ? '' : avanceParteHTML(d)}
@@ -8863,7 +8891,8 @@ function vP1() {
     ${d.nivel !== 'Sin incidencias' ? `<textarea class="inp" data-f="inc" rows="3" style="margin-top:10px" placeholder="Qué ha pasado, a quién afecta y qué hace falta para resolverlo...">${esc(d.inc)}</textarea>` : ''}
 
     <div class="lbl" style="margin:22px 0 8px">Observaciones <span class="tiny">(opcional)</span></div>
-    <textarea class="inp" data-f="obsTrabajo" rows="3" placeholder="Notas para la oficina: lo que queda pendiente, avisos… (no salen en el PDF del cliente)">${esc(d.obsTrabajo || '')}</textarea>
+    <div style="text-align:right;margin-bottom:6px">${dictarBtn('obsTrabajo')}</div>
+    <textarea class="inp" data-f="obsTrabajo" rows="3" aria-label="Observaciones para la oficina" placeholder="Notas para la oficina: lo que queda pendiente, avisos… (no salen en el PDF del cliente)">${esc(d.obsTrabajo || '')}</textarea>
 
     <div class="row" style="justify-content:space-between;margin:22px 0 8px">
       <div class="lbl">Adjuntos</div><div class="tiny">tickets, albaranes, fotos</div>
@@ -12016,7 +12045,7 @@ A.legBorrar = async () => {
  * La marca es fija en esta app; en MaresApp se pasa 'MARES'. */
 const FACTURA_MARCA = 'BENSOL';
 const facturaBotonHTML = () => (esComercial() ? `<div class="filas-2 sep-arriba">
-      <button class="fila" data-a="facturaNueva"><span class="grow">Subir factura<small>Foto o PDF</small></span></button>
+      <button class="fila" data-a="facturaNueva" ${navigator.onLine ? '' : 'disabled'}><span class="grow">Subir factura<small>${navigator.onLine ? 'Foto o PDF' : 'Necesita conexión'}</small></span></button>
       <button class="fila" data-a="facturasLista"><span class="grow">Facturas<small>Recibidas · revisar</small></span></button>
     </div>` : '');
 const facturaCamposDe = (f) => ({
@@ -12253,8 +12282,16 @@ function facturaSheetHTML(s) {
   }
   const f = s.factura || {};
   const c = s.campos;
-  const campo = (k, et, tipo = 'text', extra = '') => `<label class="col" style="gap:4px;margin-top:10px"><span class="lbl">${et}</span>
-    <input class="inp" data-f="facturaCampo" data-k="${k}" type="${tipo}" value="${esc(c[k] || '')}" ${extra} autocomplete="off"></label>`;
+  // Datos dudosos (auditoría INF-003): se resaltan solo los que hay que mirar.
+  const n = (k) => numES(c[k]), vacio = (k) => !String(c[k] || '').trim();
+  const duda = new Set();
+  ['proveedor', 'numero', 'fecha', 'total'].forEach((k) => { if (vacio(k)) duda.add(k); });
+  if (!/^[A-Z0-9]{8,10}$/.test(String(c.cif || '').replace(/[\s.-]/g, '').toUpperCase())) duda.add('cif');
+  if (c.fecha && c.fecha > hoyISO()) duda.add('fecha');
+  if (!vacio('base') && !vacio('total') && Math.abs(n('base') + (n('iva') || 0) - n('total')) > 0.02) ['base', 'iva', 'total'].forEach((k) => duda.add(k));
+  const campo = (k, et, tipo = 'text', extra = '') => `<label class="col${duda.has(k) ? ' dudoso' : ''}" style="gap:4px;margin-top:10px"><span class="lbl">${et}${duda.has(k) ? ' · revisar' : ''}</span>
+    <input class="inp" data-f="facturaCampo" data-k="${k}" type="${tipo}" value="${esc(c[k] || '')}" ${extra} autocomplete="off"${duda.has(k) ? ' aria-invalid="true"' : ''}></label>`;
+  const dudaTxt = () => (duda.size ? `<div class="aviso atencion sep-arriba" role="status">${duda.size === 1 ? 'Hay 1 dato' : 'Hay ' + duda.size + ' datos'} a revisar (marcados). Lo demás cuadra.</div>` : '<div class="aviso ok sep-arriba" role="status">Todo cuadra: base + IVA = total.</div>');
   if (s.paso === 'hecho') {
     const av = (s.avisos || []).filter(Boolean);
     return `<div class="sheet bs"><div>
@@ -12283,8 +12320,9 @@ function facturaSheetHTML(s) {
         <button class="btn btn-gris" data-a="facturaDescartar" ${s.busy ? 'disabled' : ''} style="border-radius:14px">Descartar esta</button>
         <button class="btn btn-gris" data-a="facturaDupSeguir" ${s.busy ? 'disabled' : ''} style="border-radius:14px">Subir igualmente</button>
       </div></div>`; })() : ''}
+    ${dudaTxt()}
     ${campo('proveedor', 'Proveedor')}
-    <div class="row g8">${campo('cif', 'CIF')}${campo('numero', 'Nº factura')}</div>
+    <div class="row g8">${campo('cif', 'CIF', 'text', 'autocapitalize="characters"')}${campo('numero', 'Nº factura')}</div>
     ${campo('fecha', 'Fecha', 'date')}
     <div class="row g8">${campo('base', 'Base', 'text', 'inputmode="decimal"')}${campo('iva', 'IVA', 'text', 'inputmode="decimal"')}</div>
     ${campo('total', 'TOTAL', 'text', 'inputmode="decimal" style="box-shadow:0 0 0 2px var(--ambar)"')}
@@ -16314,9 +16352,13 @@ function nav(v) {
     : id === 'tesoreria' ? ['tesoreria', 'librosIva', 'paqueteGestoria'].includes(hoja)
     : id === 'facturas' ? ['facturasLista', 'factura'].includes(hoja)
     : id === 'rapida' ? false : act(id);
-  const accion = { mas: 'navMas', rapida: 'rapida', tesoreria: 'tesoreria', facturas: 'facturasLista' };
+  const accion = PANEL_ADMIN ? { mas: 'navMas', rapida: 'rapida', tesoreria: 'navPanel', facturas: 'navPanel' }
+    : { mas: 'navMas', rapida: 'rapida', tesoreria: 'tesoreria', facturas: 'facturasLista' };
   return `<div class="nav">${items.map(([id, l]) => `<div class="${on(id) ? 'on' : ''}${id === 'rapida' ? ' nav-rapida' : ''}" data-a="${accion[id] || 'ir'}" data-v="${id}" role="button" tabindex="0" aria-label="${l}"${on(id) ? ' aria-current="page"' : ''}>${navIcono(id)}<span>${l}</span></div>`).join('')}</div>`;
 }
+// Panel /admin (PR #34): poner a true al fusionarlo; Tesorería y Facturas de la barra abren el panel.
+const PANEL_ADMIN = false;
+A.navPanel = (mod) => { location.href = '/admin/#/' + (mod === 'facturas' ? 'facturas' : 'tesoreria/movimientos'); };
 const navMasItems = () => (esAdmin()
   ? [['partes', 'Partes'], ['horas', 'Horas'], ['empleados', 'Empleados'], ['agenda', 'Citas'], ['ajustes', 'Ajustes']]
   : [['partes', 'Partes'], ['ajustes', 'Ajustes']]);
@@ -16366,7 +16408,7 @@ function sheet() {
       <div class="filas sep-arriba">
         ${op('parteDeHoy', 'partes', 'Parte de hoy', obra)}
         ${op('rapidaParte', 'foto', 'Foto a la obra', 'Va al parte de hoy · ' + obra, 'data-t="foto"')}
-        ${esComercial() ? op('facturaNueva', 'facturas', 'Factura', 'Foto o PDF' + (o ? ' · ' + obra : '')) : ''}
+        ${esComercial() ? (navigator.onLine ? op('facturaNueva', 'facturas', 'Factura', 'Foto o PDF' + (o ? ' · ' + obra : '')) : op('facturaNueva', 'facturas', 'Factura', 'Necesita conexión (la lee la IA)', 'disabled')) : ''}
         ${op('rapidaParte', 'material', 'Material que falta', 'Incidencia en el parte de hoy', 'data-t="material"')}
         ${puedeCrear() ? op('rapidaHoras', 'horas', 'Horas', 'Imputar las de hoy') : ''}
       </div>
@@ -17862,6 +17904,9 @@ document.addEventListener('click', (e) => {
   if (a === 'imputarTrasSalida') return A.imputarTrasSalida(d.id);
   if (a === 'nuevoParteElegir') return A.nuevoParteElegir();
   if (a === 'parteDeHoy') return A.parteDeHoy();
+  if (a === 'navPanel') return A.navPanel(d.v);
+  if (a === 'parteComoUltimo') return A.parteComoUltimo();
+  if (a === 'dictar') return A.dictar(d.c);
   if (a === 'nuevoParte') { e.stopPropagation(); return A.nuevoParte(d.id); }
   if (a === 'togglePersona') return A.togglePersona(d.id);
   if (a === 'abrirHorasGrupo') return A.abrirHorasGrupo();
