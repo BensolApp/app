@@ -260,3 +260,67 @@ export function resumen(movs, { cuentas = [], terceros = [], obras = [], desde =
   r.saldos = cuentas.filter((c) => saldo.has(c.id)).map((c) => ({ id: c.id, nombre: c.nombre, fecha: saldo.get(c.id).f, saldo: saldo.get(c.id).saldo }));
   return r;
 }
+
+/* --- registro de gastos (etapa135) ----------------------------------------- */
+export const DOC_TIPOS = { factura: 'Factura', ticket: 'Ticket', efectivo: 'Efectivo', nomina: 'Nómina', sin_documento: 'Sin documento' };
+export const PAGADORES = { bensol: 'BENSOL', socio: 'Socio', leandro: 'Leandro', pioneros: 'PIONEROS', efectivo: 'Efectivo', otro: 'Otro' };
+export const CATEGORIAS = { material: 'Material', subcontrata: 'Subcontrata', mano_obra: 'Mano de obra', transporte: 'Transporte', maquinaria: 'Maquinaria', general: 'General', otro: 'Otro' };
+const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+export const lineasCuadran = (base, lineas) => Math.abs(r2(lineas.reduce((a, l) => a + (Number(l.importe) || 0), 0)) - r2(base)) < 0.011;
+
+export async function gastos(supabase, { desde, hasta }) {
+  let q = supabase.from('teso_gastos').select('*, lineas:teso_gasto_lineas(*), conc:teso_conciliacion(id, importe, movimiento_id, mov:teso_movimientos(f_operacion, concepto, importe))');
+  if (desde) q = q.gte('fecha', desde);
+  if (hasta) q = q.lte('fecha', hasta);
+  return ok(await q.order('fecha', { ascending: false }).order('creado_en', { ascending: false }).limit(5000));
+}
+// f: { obra: '' | 'sin' | id, estado: '' | 'pendiente_factura' | 'sin_banco', pagador, texto }. Totales sobre lo filtrado.
+export function filtrarGastos(lista, f = {}, terceros = []) {
+  const tx = norm(f.texto);
+  const nom = (id) => { const t = id && terceros.find((x) => x.id === id); return t ? t.nombre : ''; };
+  const filas = lista.filter((g) => {
+    const ls = g.lineas || [];
+    if (f.obra === 'sin' && !ls.some((l) => !l.obra_id)) return false;
+    if (f.obra && f.obra !== 'sin' && !ls.some((l) => l.obra_id === f.obra)) return false;
+    if (f.estado === 'pendiente_factura' && g.estado !== 'pendiente_factura') return false;
+    if (f.estado === 'sin_banco' && (g.conc || []).length) return false;
+    if (f.pagador && g.pagador !== f.pagador) return false;
+    return !tx || norm([nom(g.tercero_id), g.concepto, g.nota, g.numero].join(' ')).includes(tx);
+  });
+  const sum = (k) => r2(filas.reduce((a, g) => a + (Number(g[k]) || 0), 0));
+  return { filas, n: filas.length, base: sum('base'), iva: sum('iva'), total: sum('total') };
+}
+// g: campos de teso_gastos (con id para editar); lineas: [{ obra_id, categoria, capitulo, importe }].
+export async function guardarGasto(supabase, g, lineas) {
+  const { id, lineas: _l, conc: _c, ...campos } = g;
+  const t = supabase.from('teso_gastos');
+  const fila = ok(await (id ? t.update({ ...campos, actualizado_en: new Date().toISOString() }).eq('id', id) : t.insert(campos)).select().single());
+  ok(await supabase.from('teso_gasto_lineas').delete().eq('gasto_id', fila.id));
+  if (lineas.length) ok(await supabase.from('teso_gasto_lineas').insert(lineas.map((l) => ({ gasto_id: fila.id, obra_id: l.obra_id || null, categoria: l.categoria || 'otro', capitulo: l.capitulo || null, importe: r2(l.importe) }))));
+  return fila;
+}
+export async function borrarGasto(supabase, id) { ok(await supabase.from('teso_gastos').delete().eq('id', id)); }
+// Solo gastos con una línea; si tienen un único movimiento conciliado, también se le pone la obra.
+export async function asignarObra(supabase, lista, obraId) {
+  let hechos = 0, saltados = 0;
+  for (const g of lista) {
+    if ((g.lineas || []).length !== 1) { saltados++; continue; }
+    ok(await supabase.from('teso_gasto_lineas').update({ obra_id: obraId || null }).eq('id', g.lineas[0].id));
+    if ((g.conc || []).length === 1) ok(await supabase.from('teso_movimientos').update({ obra_id: obraId || null, actualizado_en: new Date().toISOString() }).eq('id', g.conc[0].movimiento_id));
+    hechos++;
+  }
+  return { hechos, saltados };
+}
+const masDias = (f, d) => { const x = new Date(f + 'T12:00:00'); x.setDate(x.getDate() + d); return ymd(x); };
+// Movimientos con importe = −total (±0,01) y fecha ±7 días que aún tengan importe sin conciliar.
+export async function candidatosBanco(supabase, g) {
+  const imp = -r2(g.total);
+  const filas = ok(await supabase.from('teso_movimientos').select('id, f_operacion, concepto, ordenante, importe, conc:teso_conciliacion(gasto_id, importe)')
+    .gte('importe', imp - 0.01).lte('importe', imp + 0.01).gte('f_operacion', masDias(g.fecha, -7)).lte('f_operacion', masDias(g.fecha, 7)).limit(50));
+  return filas.filter((m) => !(m.conc || []).some((c) => c.gasto_id === g.id)
+    && (m.conc || []).reduce((a, c) => a + Math.abs(Number(c.importe) || 0), 0) < Math.abs(Number(m.importe)) - 0.01);
+}
+export async function conciliar(supabase, gastoId, movimientoId, importe) {
+  return ok(await supabase.from('teso_conciliacion').insert({ gasto_id: gastoId, movimiento_id: movimientoId, importe: r2(importe) }).select().single());
+}
+export async function desconciliar(supabase, id) { ok(await supabase.from('teso_conciliacion').delete().eq('id', id)); }

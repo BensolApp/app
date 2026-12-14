@@ -12212,7 +12212,8 @@ const tesoHoja = () => (V.sheet && V.sheet.tipo === 'tesoreria' && esAdmin() ? V
 const tesoNum = (v) => { const n = teso.numero(v); return Number.isFinite(n) ? n : null; };
 A.tesoreria = async () => {
   if (!esAdmin()) return;
-  const s = V.sheet = { tipo: 'tesoreria', pest: 'resumen', res: { per: 'mes', ...teso.periodo('mes'), cuentaId: '' }, movs: null, cuentaId: '', datos: null, facturas: [], filas: null, edit: null, imp: null, cta: {}, ter: {}, busy: false, error: null };
+  const s = V.sheet = { tipo: 'tesoreria', pest: 'resumen', res: { per: 'mes', ...teso.periodo('mes'), cuentaId: '' }, movs: null, cuentaId: '', datos: null, facturas: [], filas: null, edit: null, imp: null, cta: {}, ter: {}, busy: false, error: null,
+    gas: { per: 'anio', ...teso.periodo('anio'), obra: '', estado: '', pagador: '', texto: '', sel: {}, lista: null, ed: null, cand: null, borrar: false, loteObra: '', busy: false } };
   render();
   try {
     s.datos = await teso.cargar(supabase, FACTURA_MARCA);
@@ -12229,6 +12230,7 @@ A.tesoRecargar = async () => {
     try { s.movs = await teso.movimientosPeriodo(supabase, s.res); } catch (e) { s.movs = []; s.error = msgError(e); }
     return V.sheet === s ? render() : undefined;
   }
+  if (s.pest === 'gastos') { s.gas.lista = null; render(); return A.tesoGasRefrescar(); }
   if (s.pest === 'ajustes' || !s.cuentaId) { s.filas = []; return render(); }
   try { s.filas = await teso.movimientos(supabase, { cuentaId: s.cuentaId, estado: s.pest }); }
   catch (e) { s.filas = []; s.error = msgError(e); }
@@ -12333,6 +12335,191 @@ A.tesoReglaBorrar = async (id) => {
 };
 const tesoOpciones = (obj, valor, vacio) => (vacio == null ? '' : `<option value="">${esc(vacio)}</option>`) + Object.entries(obj).map(([k, t]) => `<option value="${esc(k)}"${k === valor ? ' selected' : ''}>${esc(t)}</option>`).join('');
 const tesoImporte = (n) => `<b style="color:${n < 0 ? 'var(--tinta)' : '#1B7F3B'}">${n > 0 ? '+' : ''}${eur(n)}</b>`;
+/* --- Tesorería · Gastos (etapa135): lista con filtros, alta/edición con reparto por obra y cuadre con el banco --- */
+const tesoGas = () => { const s = tesoHoja(); return s && s.gas; };
+const tesoHoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const tesoComa = (n) => (n == null || n === '' ? '' : String(Number(n)).replace('.', ','));
+A.tesoGasRefrescar = async () => {
+  const s = tesoHoja(); const g = s && s.gas; if (!g) return;
+  try { g.lista = await teso.gastos(supabase, g); } catch (e) { g.lista = []; s.error = msgError(e); }
+  if (g.ed && g.ed.id) { const x = g.lista.find((y) => y.id === g.ed.id); if (x) g.ed.conc = x.conc || []; }
+  if (V.sheet === s) render();
+};
+A.tesoGasPer = (e) => { const g = tesoGas(); if (!g) return; Object.assign(g, { per: e, ...teso.periodo(e) }); A.tesoRecargar(); };
+A.tesoGasEditor = (x) => {
+  const g = tesoGas(); if (!g) return;
+  g.cand = null; g.borrar = false;
+  g.ed = x ? {
+    id: x.id, conc: x.conc || [], error: '',
+    c: { tercero_id: x.tercero_id || '', concepto: x.concepto || '', doc_tipo: x.doc_tipo, numero: x.numero || '', fecha: x.fecha, base: tesoComa(x.base), iva: tesoComa(x.iva), deducible: !!x.deducible, pagador: x.pagador, drive_url: x.drive_url || '', estado: x.estado, nota: x.nota || '' },
+    lineas: (x.lineas || []).map((l) => ({ obra_id: l.obra_id || '', categoria: l.categoria, capitulo: l.capitulo || '', importe: tesoComa(l.importe) })),
+  } : {
+    id: null, conc: [], error: '',
+    c: { tercero_id: '', concepto: '', doc_tipo: 'factura', numero: '', fecha: tesoHoy(), base: '', iva: '', deducible: true, pagador: 'bensol', drive_url: '', estado: 'completo', nota: '' },
+    lineas: [{ obra_id: '', categoria: 'material', capitulo: '', importe: '' }],
+  };
+  render();
+};
+A.tesoGasAbrir = (id) => { const g = tesoGas(); const x = g && (g.lista || []).find((y) => y.id === id); if (x) A.tesoGasEditor(x); };
+A.tesoGasCerrar = () => { const g = tesoGas(); if (!g) return; g.ed = null; g.cand = null; render(); };
+A.tesoGasLinea = (e, i) => {
+  const g = tesoGas(); const ed = g && g.ed; if (!ed) return;
+  if (e === 'add') ed.lineas.push({ obra_id: '', categoria: (ed.lineas[0] || {}).categoria || 'material', capitulo: '', importe: '' });
+  else ed.lineas.splice(Number(i), 1);
+  render();
+};
+A.tesoGasIguales = () => {
+  const g = tesoGas(); const ed = g && g.ed; if (!ed || !ed.lineas.length) return;
+  const base = tesoNum(ed.c.base); if (base == null) return avisar('Indica primero la base.');
+  const n = ed.lineas.length, parte = Math.floor((base / n) * 100) / 100;
+  ed.lineas.forEach((l, i) => { l.importe = tesoComa(i === n - 1 ? Math.round((base - parte * (n - 1)) * 100) / 100 : parte); });
+  render();
+};
+A.tesoGasGuardar = async () => {
+  const s = tesoHoja(); const g = s && s.gas; const ed = g && g.ed; if (!ed || g.busy) return;
+  const c = ed.c, base = tesoNum(c.base), iva = tesoNum(c.iva) ?? 0;
+  ed.error = '';
+  if (!c.fecha) ed.error = 'Falta la fecha.';
+  else if (base == null) ed.error = 'Falta la base.';
+  else if (!c.tercero_id && !c.concepto.trim()) ed.error = 'Elige el proveedor o escribe el concepto.';
+  if (!ed.error) {
+    if (ed.lineas.length === 1 && !String(ed.lineas[0].importe).trim()) ed.lineas[0].importe = tesoComa(base);
+    const lineas = ed.lineas.map((l) => ({ ...l, importe: tesoNum(l.importe) }));
+    if (!lineas.length) ed.error = 'Añade al menos una línea de reparto.';
+    else if (lineas.some((l) => l.importe == null)) ed.error = 'Falta el importe de alguna línea.';
+    else if (!teso.lineasCuadran(base, lineas)) ed.error = `Las líneas suman ${eur(lineas.reduce((a, l) => a + l.importe, 0))} y la base es ${eur(base)}.`;
+    if (!ed.error) {
+      g.busy = true; render();
+      try {
+        await teso.guardarGasto(supabase, {
+          ...(ed.id ? { id: ed.id } : { marca: FACTURA_MARCA }), tercero_id: c.tercero_id || null, concepto: c.concepto.trim() || null, doc_tipo: c.doc_tipo, numero: c.numero.trim() || null,
+          fecha: c.fecha, base, iva, total: Math.round((base + iva) * 100) / 100, deducible: !!c.deducible, pagador: c.pagador, drive_url: c.drive_url.trim() || null, estado: c.estado, nota: c.nota.trim() || null,
+        }, lineas);
+        g.busy = false; g.ed = null; toast('Gasto guardado.'); return A.tesoGasRefrescar();
+      } catch (e) { g.busy = false; ed.error = msgError(e); }
+    }
+  }
+  render();
+};
+A.tesoGasBorrar = async (e) => {
+  const g = tesoGas(); const ed = g && g.ed; if (!ed || !ed.id || g.busy) return;
+  if (e !== 'si') { g.borrar = e !== 'no'; return render(); }
+  g.busy = true; render();
+  try { await teso.borrarGasto(supabase, ed.id); g.ed = null; toast('Gasto borrado.'); } catch (err) { ed.error = msgError(err); }
+  g.busy = false; g.borrar = false; A.tesoGasRefrescar();
+};
+A.tesoGasBanco = async () => {
+  const g = tesoGas(); const ed = g && g.ed; if (!ed || !ed.id) return;
+  const x = (g.lista || []).find((y) => y.id === ed.id); if (!x) return;
+  g.cand = { cargando: true, filas: [] }; render();
+  try { g.cand = { filas: (await teso.candidatosBanco(supabase, x)).map((m) => ({ ...m, aplicar: tesoComa(x.total) })) }; }
+  catch (e) { g.cand = null; ed.error = msgError(e); }
+  render();
+};
+A.tesoGasConciliar = async (movId) => {
+  const g = tesoGas(); const ed = g && g.ed; const m = g && g.cand && g.cand.filas.find((y) => y.id === movId); if (!m || g.busy) return;
+  const imp = tesoNum(m.aplicar); if (imp == null) return avisar('Indica el importe aplicado.');
+  g.busy = true; render();
+  try { await teso.conciliar(supabase, ed.id, movId, imp); g.cand = null; toast('Enlazado con el banco.'); } catch (e) { ed.error = msgError(e); }
+  g.busy = false; A.tesoGasRefrescar();
+};
+A.tesoGasDesc = async (concId) => {
+  const g = tesoGas(); const ed = g && g.ed; if (!ed || g.busy) return;
+  try { await teso.desconciliar(supabase, concId); } catch (e) { ed.error = msgError(e); }
+  A.tesoGasRefrescar();
+};
+A.tesoGasLote = async () => {
+  const g = tesoGas(); if (!g || g.busy) return;
+  const sel = (g.lista || []).filter((x) => g.sel[x.id]);
+  if (!sel.length) return;
+  if (!g.loteObra) return avisar('Elige la obra.');
+  g.busy = true; render();
+  try {
+    const r = await teso.asignarObra(supabase, sel, g.loteObra === 'sin' ? null : g.loteObra);
+    toast(`${r.hechos} gasto${r.hechos === 1 ? '' : 's'} asignado${r.hechos === 1 ? '' : 's'}` + (r.saltados ? ` · ${r.saltados} con varias líneas sin tocar (edítalos uno a uno)` : '') + '.');
+    g.sel = {}; g.loteObra = '';
+  } catch (e) { avisar(msgError(e)); }
+  g.busy = false; A.tesoGasRefrescar();
+};
+const tesoGasObrasOpc = (sel, vacio) => tesoOpciones(Object.fromEntries(S.obras.filter((o) => !obraCerrada(o) || o.id === sel).sort(porNumeroDesc).map((o) => [o.id, nombreObra(o)])), sel, vacio);
+function tesoGasEditorHTML(s) {
+  const g = s.gas, ed = g.ed, c = ed.c, d = s.datos;
+  const campo = (k, html) => `<label class="col" style="gap:4px;margin-top:8px"><span class="tiny">${k}</span>${html}</label>`;
+  const inp = (k, extra = '') => `<input class="inp" data-f="tesoGasCampo" data-k="${k}" value="${esc(c[k])}" autocomplete="off" ${extra}>`;
+  const sel = (k, opc) => `<select class="inp" data-f="tesoGasCampo" data-k="${k}">${opc}</select>`;
+  const total = (tesoNum(c.base) ?? 0) + (tesoNum(c.iva) ?? 0);
+  const lin = ed.lineas.map((l, i) => `<div class="row g8" style="margin-top:6px;flex-wrap:wrap">
+      <select class="inp" data-f="tesoGasLin" data-i="${i}" data-k="obra_id" style="flex:2 1 160px">${tesoGasObrasOpc(l.obra_id, 'Sin obra (gastos generales)')}</select>
+      <select class="inp" data-f="tesoGasLin" data-i="${i}" data-k="categoria" style="flex:1 1 110px">${tesoOpciones(teso.CATEGORIAS, l.categoria)}</select>
+      <input class="inp" data-f="tesoGasLin" data-i="${i}" data-k="capitulo" value="${esc(l.capitulo)}" placeholder="Capítulo (opcional)" autocomplete="off" style="flex:1 1 110px">
+      <input class="inp" data-f="tesoGasLin" data-i="${i}" data-k="importe" value="${esc(l.importe)}" placeholder="Importe" inputmode="decimal" autocomplete="off" style="flex:0 1 100px">
+      ${ed.lineas.length > 1 ? `<button class="pill pill-borde" data-a="tesoGasLinea" data-e="del" data-i="${i}">Quitar</button>` : ''}
+    </div>`).join('');
+  const conc = ed.conc.map((x) => `<div class="row g8" style="align-items:center;padding:6px 0;border-top:1px solid var(--linea,#eee)"><div class="sub grow">${x.mov ? `${esc(fechaDoc(x.mov.f_operacion))} · ${tesoImporte(Number(x.mov.importe))}<br>${esc(x.mov.concepto || '')}` : 'Movimiento de otra cuenta'} · aplicado ${eur(x.importe)}</div><button class="pill pill-borde" data-a="tesoGasDesc" data-id="${x.id}">Quitar</button></div>`).join('');
+  const cand = !g.cand ? '' : g.cand.cargando ? '<div class="sub" style="padding:8px 0">Buscando…</div>'
+    : !g.cand.filas.length ? '<div class="sub" style="padding:8px 0">No hay movimientos del mismo importe ±7 días sin cuadrar.</div>'
+    : g.cand.filas.map((m) => `<div class="row g8" style="align-items:center;padding:6px 0;border-top:1px solid var(--linea,#eee)"><div class="sub grow">${esc(fechaDoc(m.f_operacion))} · ${tesoImporte(Number(m.importe))}<br>${esc([m.concepto, m.ordenante].filter(Boolean).join(' · '))}</div>
+        <input class="inp" data-f="tesoGasCand" data-id="${m.id}" value="${esc(m.aplicar)}" inputmode="decimal" autocomplete="off" style="width:96px;flex:none"><button class="pill pill-borde" data-a="tesoGasConciliar" data-id="${m.id}">Enlazar</button></div>`).join('');
+  return `<div class="card" style="margin-top:12px;padding:12px">
+    <div class="lbl">${ed.id ? 'Editar gasto' : 'Nuevo gasto'}</div>
+    ${campo('Proveedor, subcontrata o persona', sel('tercero_id', tesoOpciones(Object.fromEntries(d.terceros.map((t) => [t.id, t.nombre])), c.tercero_id, 'Otro (escríbelo en el concepto)')))}
+    ${campo('Concepto', inp('concepto'))}
+    <div class="row g8">${campo('Documento', sel('doc_tipo', tesoOpciones(teso.DOC_TIPOS, c.doc_tipo)))}${campo('Número', inp('numero'))}</div>
+    <div class="row g8">${campo('Fecha', inp('fecha', 'type="date"'))}${campo('Pagado por', sel('pagador', tesoOpciones(teso.PAGADORES, c.pagador)))}</div>
+    <div class="row g8">${campo('Base', inp('base', 'inputmode="decimal"'))}${campo('IVA', inp('iva', 'inputmode="decimal"'))}${campo('Total', `<div class="inp" id="teso-gas-total" style="display:flex;align-items:center">${eur(total)}</div>`)}</div>
+    <div class="row g8">${campo('Estado', sel('estado', tesoOpciones({ completo: 'Completo', pendiente_factura: 'Falta la factura' }, c.estado)))}
+      <label class="row g8" style="align-items:center;margin-top:24px"><input type="checkbox" data-f="tesoGasCampo" data-k="deducible" ${c.deducible ? 'checked' : ''}><span class="tiny">Deducible</span></label></div>
+    ${campo('Enlace al PDF en Drive', inp('drive_url', 'inputmode="url" placeholder="https://…"'))}
+    ${campo('Nota', inp('nota'))}
+    <div class="lbl" style="margin-top:14px">Reparto por obra (debe sumar la base)</div>
+    ${lin}
+    <div class="row g8" style="margin-top:8px"><button class="pill pill-borde" data-a="tesoGasLinea" data-e="add">Añadir línea</button><button class="pill pill-borde" data-a="tesoGasIguales">Repartir a partes iguales</button></div>
+    ${ed.id ? `<div class="lbl" style="margin-top:14px">Pagos en el banco</div>
+      ${conc || '<div class="sub" style="padding:6px 0">Sin cuadrar con el banco.</div>'}
+      <button class="pill pill-borde" data-a="tesoGasBanco" style="margin-top:6px">Buscar en banco</button>${cand}` : ''}
+    ${ed.error ? `<div class="sub" style="margin-top:10px;color:#B3261E">${esc(ed.error)}</div>` : ''}
+    <div class="row g8" style="margin-top:12px">
+      <button class="btn btn-gris" data-a="tesoGasCerrar" style="border-radius:99px">Cerrar</button>
+      <button class="btn btn-verde" data-a="tesoGasGuardar" ${g.busy ? 'disabled' : ''} style="font-size:14px">${g.busy ? 'Guardando…' : 'Guardar'}</button>
+    </div>
+    ${ed.id ? (g.borrar ? `<div class="row g8" style="margin-top:8px;align-items:center"><span class="sub grow">¿Borrar este gasto, su reparto y su cuadre con el banco?</span><button class="pill pill-borde" data-a="tesoGasBorrar" data-e="no">No</button><button class="btn btn-gris" data-a="tesoGasBorrar" data-e="si" style="border-radius:99px;color:#B3261E">Sí, borrar</button></div>`
+      : `<button class="btn btn-gris" data-a="tesoGasBorrar" style="margin-top:8px;border-radius:14px">Borrar gasto</button>`) : ''}
+  </div>`;
+}
+function tesoGasListaHTML(s) {
+  const g = s.gas, d = s.datos;
+  if (g.lista === null) return '<div class="sub" style="padding:14px 4px">Cargando…</div>';
+  const r = teso.filtrarGastos(g.lista, g, d.terceros);
+  const terc = (id) => { const t = id && d.terceros.find((x) => x.id === id); return t ? t.nombre : ''; };
+  const obra = (id) => { const o = id && S.obras.find((x) => x.id === id); return o ? nombreObra(o) : 'Sin obra'; };
+  const nSel = r.filas.filter((x) => g.sel[x.id]).length;
+  return `<div class="row g8" style="flex-wrap:wrap;margin-top:10px;font:400 13px/1.3 var(--sans)">
+      <span class="grow">${r.n} gasto${r.n === 1 ? '' : 's'} · base ${eur(r.base)} · IVA ${eur(r.iva)}</span><b style="border-bottom:2px solid #FABF10">TOTAL ${eur(r.total)}</b></div>
+    ${nSel ? `<div class="row g8" style="margin-top:8px;align-items:center"><span class="tiny">${nSel} marcado${nSel === 1 ? '' : 's'}</span>
+      <select class="inp" data-f="tesoGasLoteObra" style="flex:1">${tesoOpciones({ sin: 'Sin obra (gastos generales)', ...Object.fromEntries(S.obras.filter((o) => !obraCerrada(o)).sort(porNumeroDesc).map((o) => [o.id, nombreObra(o)])) }, g.loteObra, 'Asignar a la obra…')}</select>
+      <button class="pill pill-borde" data-a="tesoGasLote" ${g.busy ? 'disabled' : ''}>Asignar</button></div>` : ''}
+    <div class="lista-obras" style="margin-top:8px">${!r.filas.length ? '<div class="sub" style="padding:14px 4px">No hay ninguno.</div>' : r.filas.map((x) => {
+      const obras = [...new Set((x.lineas || []).map((l) => obra(l.obra_id)))].join(', ');
+      const marcas = [x.estado === 'pendiente_factura' ? 'falta factura' : '', (x.conc || []).length ? '' : 'sin banco', teso.PAGADORES[x.pagador] && x.pagador !== 'bensol' ? 'pagó ' + teso.PAGADORES[x.pagador] : ''].filter(Boolean).join(' · ');
+      return `<div class="row g8" style="align-items:center"><input type="checkbox" data-f="tesoGasSel" data-id="${x.id}" ${g.sel[x.id] ? 'checked' : ''}>
+        <button class="fila-obra grow" data-a="tesoGasAbrir" data-id="${x.id}">${esc(fechaDoc(x.fecha))} · <b>${eur(x.total)}</b>${Number(x.iva) ? ` <span class="tiny">(base ${eur(x.base)} + IVA ${eur(x.iva)})</span>` : ''}<small>${esc([terc(x.tercero_id) || x.concepto, obras].filter(Boolean).join(' · '))}</small>${marcas ? `<small style="color:var(--ambar-o)">${esc(marcas)}</small>` : ''}</button>
+        ${x.drive_url && /^https:\/\//.test(x.drive_url) ? `<a class="pill pill-borde" href="${esc(x.drive_url)}" target="_blank" rel="noopener">PDF</a>` : ''}</div>`;
+    }).join('')}</div>`;
+}
+function tesoGastosHTML(s) {
+  const g = s.gas;
+  const per = [['mes', 'Este mes'], ['trim', 'Trimestre'], ['anio', 'Año'], ['todo', 'Todo']].map(([k, t]) => `<span class="${g.per === k ? 'on' : ''}" data-a="tesoGasPer" data-e="${k}">${t}</span>`).join('');
+  return `<div class="ag-seg" style="margin-top:10px">${per}</div>
+    <div class="row g8" style="margin-top:8px"><input class="inp" type="date" data-f="tesoGasF" data-k="desde" value="${esc(g.desde)}"><input class="inp" type="date" data-f="tesoGasF" data-k="hasta" value="${esc(g.hasta)}"></div>
+    <div class="row g8" style="margin-top:8px;flex-wrap:wrap">
+      <select class="inp" data-f="tesoGasF" data-k="obra" style="flex:1 1 150px">${tesoOpciones({ sin: 'Sin obra', ...Object.fromEntries(S.obras.slice().sort(porNumeroDesc).map((o) => [o.id, nombreObra(o)])) }, g.obra, 'Todas las obras')}</select>
+      <select class="inp" data-f="tesoGasF" data-k="estado" style="flex:1 1 150px">${tesoOpciones({ pendiente_factura: 'Falta la factura', sin_banco: 'Sin cuadrar con el banco' }, g.estado, 'Todos')}</select>
+      <select class="inp" data-f="tesoGasF" data-k="pagador" style="flex:1 1 120px">${tesoOpciones(teso.PAGADORES, g.pagador, 'Pagado por cualquiera')}</select>
+    </div>
+    <input class="inp" data-f="tesoGasTxt" value="${esc(g.texto)}" placeholder="Buscar proveedor, concepto, número o nota" autocomplete="off" style="margin-top:8px">
+    ${g.ed ? tesoGasEditorHTML(s) : `<button class="btn btn-gris" data-a="tesoGasNuevo" style="margin-top:10px;border-radius:14px">Nuevo gasto (efectivo, ticket, factura…)</button>`}
+    <div id="teso-gas-lista">${tesoGasListaHTML(s)}</div>`;
+}
 function tesoEditorHTML(s, m) {
   const c = s.edit.c;
   const campo = (k, html) => `<label class="col" style="gap:4px;margin-top:8px"><span class="tiny">${k}</span>${html}</label>`;
@@ -12403,13 +12590,14 @@ function tesoResumenHTML(s) {
 }
 function tesoreriaHTML(s) {
   const d = s.datos, i = s.imp;
-  const pest = [['resumen', 'Resumen'], ['pendiente', 'Pendientes'], ['provisional', 'Provisionales'], ['clasificado', 'Clasificados'], ['ignorado', 'Descartados'], ['ajustes', 'Ajustes']].map(([k, t]) => `<span class="${s.pest === k ? 'on' : ''}" style="flex:1 0 auto;padding:10px 10px" data-a="tesoPest" data-e="${k}">${t}</span>`).join('');
+  const pest = [['resumen', 'Resumen'], ['gastos', 'Gastos'], ['pendiente', 'Pendientes'], ['provisional', 'Provisionales'], ['clasificado', 'Clasificados'], ['ignorado', 'Descartados'], ['ajustes', 'Ajustes']].map(([k, t]) => `<span class="${s.pest === k ? 'on' : ''}" style="flex:1 0 auto;padding:10px 10px" data-a="tesoPest" data-e="${k}">${t}</span>`).join('');
   const terc = (id) => { const t = id && d.terceros.find((x) => x.id === id); return t ? t.nombre : ''; };
   const obra = (id) => { const o = id && S.obras.find((x) => x.id === id); return o ? nombreObra(o) : ''; };
   let cuerpo;
   if (!d) cuerpo = '<div class="sub" style="padding:14px 4px">Cargando…</div>';
   else if (s.pest === 'ajustes') cuerpo = tesoAjustesHTML(s);
   else if (s.pest === 'resumen') cuerpo = tesoResumenHTML(s);
+  else if (s.pest === 'gastos') cuerpo = tesoGastosHTML(s);
   else if (i) {
     cuerpo = i.busy && !i.movs ? '<div class="sub" style="padding:14px 4px">Leyendo el extracto…</div>' : `<div class="card" style="margin-top:12px;padding:12px">
       <div class="lbl">${esc(i.archivo)}</div>
@@ -17720,6 +17908,18 @@ document.addEventListener('click', (e) => {
   if (a === 'tesoTerceroEditar') return A.tesoTerceroEditar(d.id);
   if (a === 'tesoTerceroGuardar') return A.tesoTerceroGuardar();
   if (a === 'tesoReglaBorrar') return A.tesoReglaBorrar(d.id);
+  if (a === 'tesoGasPer') return A.tesoGasPer(d.e);
+  if (a === 'tesoGasNuevo') return A.tesoGasEditor(null);
+  if (a === 'tesoGasAbrir') return A.tesoGasAbrir(d.id);
+  if (a === 'tesoGasCerrar') return A.tesoGasCerrar();
+  if (a === 'tesoGasLinea') return A.tesoGasLinea(d.e, d.i);
+  if (a === 'tesoGasIguales') return A.tesoGasIguales();
+  if (a === 'tesoGasGuardar') return A.tesoGasGuardar();
+  if (a === 'tesoGasBorrar') return A.tesoGasBorrar(d.e);
+  if (a === 'tesoGasBanco') return A.tesoGasBanco();
+  if (a === 'tesoGasConciliar') return A.tesoGasConciliar(d.id);
+  if (a === 'tesoGasDesc') return A.tesoGasDesc(d.id);
+  if (a === 'tesoGasLote') return A.tesoGasLote();
   if (a === 'paqueteTrim') return A.paqueteTrim(d.v);
   if (a === 'paqueteGenerar') return A.paqueteGenerar();
   if (a === 'facturasCorreo') return A.facturasCorreo();
@@ -17997,6 +18197,13 @@ document.addEventListener('input', (e) => {
   if (f === 'tesoForm') { if (V.sheet && V.sheet.tipo === 'tesoreria') V.sheet[t.dataset.g][t.dataset.k] = t.value; return; }
   if (f === 'tesoImpOk') { const x = V.sheet && V.sheet.imp && V.sheet.imp.movs && V.sheet.imp.movs[Number(t.dataset.i)]; if (x) x.ok = t.checked; return; }
   if (f === 'tesoRes') { const s = tesoHoja(); if (s) { s.res = { ...s.res, [t.dataset.k]: t.value, ...(t.dataset.k === 'cuentaId' ? {} : { per: 'libre' }) }; A.tesoRecargar(); } return; }
+  if (f === 'tesoGasF') { const g = tesoGas(); if (g) { g[t.dataset.k] = t.value; if (t.dataset.k === 'desde' || t.dataset.k === 'hasta') { g.per = 'libre'; A.tesoRecargar(); } else render(); } return; }
+  if (f === 'tesoGasTxt') { const g = tesoGas(); if (g) { g.texto = t.value; const caja = document.getElementById('teso-gas-lista'); if (caja) caja.innerHTML = tesoGasListaHTML(V.sheet); } return; }
+  if (f === 'tesoGasSel') { const g = tesoGas(); if (g) { g.sel[t.dataset.id] = t.checked; const caja = document.getElementById('teso-gas-lista'); if (caja) caja.innerHTML = tesoGasListaHTML(V.sheet); } return; }
+  if (f === 'tesoGasLoteObra') { const g = tesoGas(); if (g) g.loteObra = t.value; return; }
+  if (f === 'tesoGasCampo') { const g = tesoGas(); const ed = g && g.ed; if (ed) { ed.c[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; if (t.dataset.k === 'base' || t.dataset.k === 'iva') { const el = document.getElementById('teso-gas-total'); if (el) el.textContent = eur((tesoNum(ed.c.base) ?? 0) + (tesoNum(ed.c.iva) ?? 0)); } } return; }
+  if (f === 'tesoGasLin') { const g = tesoGas(); const l = g && g.ed && g.ed.lineas[Number(t.dataset.i)]; if (l) l[t.dataset.k] = t.value; return; }
+  if (f === 'tesoGasCand') { const g = tesoGas(); const m = g && g.cand && g.cand.filas.find((x) => x.id === t.dataset.id); if (m) m.aplicar = t.value; return; }
   if (f === 'tesoCuenta') { if (V.sheet && V.sheet.tipo === 'tesoreria') { V.sheet.cuentaId = t.value; A.tesoRecargar(); } return; }
   if (f === 'facturaCampo') { if (V.sheet && V.sheet.tipo === 'factura') V.sheet.campos[t.dataset.k] = t.value; return; }
   if (f === 'facturasCorreoCampo') { const c = V.sheet && V.sheet.correo; if (c && !c.busy) c[t.dataset.k] = t.value; return; }
