@@ -201,3 +201,62 @@ export async function importar(supabase, { cuentaId, archivo, filas, movs }) {
   }
   return movs.length;
 }
+
+/* --- resumen por periodo ----------------------------------------------------- */
+const AL_SOCIO = ['prestamo_a_socio', 'devolucion_socio', 'prestamo_socio', 'traspaso'];
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// clave: mes | mes_ant | trim | anio | todo → { desde, hasta } (fechas 'AAAA-MM-DD'; '' = sin límite)
+export function periodo(clave, hoy = new Date()) {
+  const y = hoy.getFullYear(), m = hoy.getMonth();
+  if (clave === 'mes') return { desde: ymd(new Date(y, m, 1)), hasta: ymd(new Date(y, m + 1, 0)) };
+  if (clave === 'mes_ant') return { desde: ymd(new Date(y, m - 1, 1)), hasta: ymd(new Date(y, m, 0)) };
+  if (clave === 'trim') { const t = m - (m % 3); return { desde: ymd(new Date(y, t, 1)), hasta: ymd(new Date(y, t + 3, 0)) }; }
+  if (clave === 'anio') return { desde: `${y}-01-01`, hasta: `${y}-12-31` };
+  return { desde: '', hasta: '' };
+}
+export async function movimientosPeriodo(supabase, { desde, hasta }) {
+  let q = supabase.from('teso_movimientos').select('id,cuenta_id,f_operacion,importe,saldo,tipo,tercero_id,obra_id,factura_id,base,estado');
+  if (desde) q = q.gte('f_operacion', desde);
+  if (hasta) q = q.lte('f_operacion', hasta);
+  return ok(await q.neq('estado', 'ignorado').order('f_operacion', { ascending: false }).order('creado_en', { ascending: false }).limit(10000));
+}
+// Pagado (en positivo), cobrado, base e IVA agrupado por tipo, tercero y obra.
+// IVA solo cuando hay base (factura enlazada); sin factura, todo el importe es base.
+// cuentaId vacío = todas: de la cuenta de un socio solo cuenta lo clasificado como gasto de la empresa.
+export function resumen(movs, { cuentas = [], terceros = [], obras = [], desde = '', hasta = '', cuentaId = '' } = {}) {
+  const socio = new Set(cuentas.filter((c) => c.tipo === 'socio').map((c) => c.id));
+  const nombre = (lista, id, f = (x) => x.nombre) => { const x = id && lista.find((o) => o.id === id); return x ? f(x) : ''; };
+  const r = { pagado: 0, cobrado: 0, neto: 0, pendientes: 0, porTipo: [], porTercero: [], porObra: [], cobros: [], socio: [], saldos: [], pagadoBase: 0, pagadoIva: 0, cobradoBase: 0, cobradoIva: 0 };
+  const grupos = { porTipo: new Map(), porTercero: new Map(), porObra: new Map(), cobros: new Map(), socio: new Map() };
+  const sumar = (g, clave, txt, total, base, est) => {
+    const f = grupos[g].get(clave) || { clave, nombre: txt, total: 0, base: 0, iva: 0, est: false, n: 0 };
+    f.total += total; f.base += base; f.iva += total - base; f.est = f.est || est; f.n++; grupos[g].set(clave, f);
+  };
+  const saldo = new Map();
+  for (const m of movs) {
+    if (m.estado === 'ignorado') continue;
+    if ((desde && m.f_operacion < desde) || (hasta && m.f_operacion > hasta)) continue;
+    if (cuentaId && m.cuenta_id !== cuentaId) continue;
+    if (m.saldo != null && !saldo.has(m.cuenta_id)) saldo.set(m.cuenta_id, { f: m.f_operacion, saldo: Number(m.saldo) });
+    else if (m.saldo != null && m.f_operacion > saldo.get(m.cuenta_id).f) saldo.set(m.cuenta_id, { f: m.f_operacion, saldo: Number(m.saldo) });
+    if (m.estado === 'pendiente') r.pendientes++;
+    const imp = Number(m.importe) || 0;
+    if (!cuentaId && socio.has(m.cuenta_id) && (!m.tipo || m.tipo === 'personal' || m.tipo === 'traspaso')) continue;
+    if (AL_SOCIO.includes(m.tipo)) { sumar('socio', m.tipo, TIPOS[m.tipo], imp, imp, false); continue; }
+    const total = m.tipo === 'cobro_cliente' ? imp : -imp;
+    const base = m.base != null ? Math.sign(total) * Math.abs(Number(m.base)) : total;
+    if (m.tipo === 'cobro_cliente') {
+      r.cobrado += total; r.cobradoBase += base;
+      sumar('cobros', m.tercero_id || '', nombre(terceros, m.tercero_id) || 'Sin cliente', total, base, false);
+      continue;
+    }
+    r.pagado += total; r.pagadoBase += base;
+    sumar('porTipo', m.tipo || '', TIPOS[m.tipo] || 'Sin clasificar', total, base, false);
+    sumar('porTercero', m.tercero_id || '', nombre(terceros, m.tercero_id) || 'Sin tercero', total, base, false);
+    sumar('porObra', m.obra_id || '', nombre(obras, m.obra_id, (o) => o.nombre) || 'Sin obra', total, base, false);
+  }
+  for (const g of Object.keys(grupos)) r[g] = [...grupos[g].values()].sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
+  r.pagadoIva = r.pagado - r.pagadoBase; r.cobradoIva = r.cobrado - r.cobradoBase; r.neto = r.cobrado - r.pagado;
+  r.saldos = cuentas.filter((c) => saldo.has(c.id)).map((c) => ({ id: c.id, nombre: c.nombre, fecha: saldo.get(c.id).f, saldo: saldo.get(c.id).saldo }));
+  return r;
+}
