@@ -47,7 +47,7 @@ Negro `#1A1A1A`; amarillo `#FABF10` solo en acentos y TOTAL; gris de etiquetas `
    - revisar el `git diff` completo;
    - subir la caché de `sw.js`;
    - commit en español y push a `main` (nunca `--force`).
-2. **Base de datos**: migración nueva `etapaNNN_descripcion` (aplicadas hasta la 127; la siguiente libre es la 128; la `etapa124_facturas_imap.sql` de la rama `facturas-imap` choca con la 124 aplicada (externos): renumerarla a 128 antes de aplicarla; comprobar siempre con `list_migrations`), aditiva, con cabecera que explique qué hace y cómo revertir; aplicar con `apply_migration`. Revisar RLS y permisos (`anon` no debe tener acceso nuevo). Probar con SQL dentro de una transacción con `ROLLBACK`.
+2. **Base de datos**: migración nueva `etapaNNN_descripcion` (aplicadas hasta la 133; la siguiente libre es la 134; la `etapa124_facturas_imap.sql` de la rama `facturas-imap` choca con la 124 aplicada (externos): renumerarla a 128 antes de aplicarla; comprobar siempre con `list_migrations`), aditiva, con cabecera que explique qué hace y cómo revertir; aplicar con `apply_migration`. Revisar RLS y permisos (`anon` no debe tener acceso nuevo). Probar con SQL dentro de una transacción con `ROLLBACK`.
 3. **Edge Functions**: leer el código desplegado, cambio mínimo, comprobar sintaxis (`deno check` o `esbuild`), desplegar con `verify_jwt: false` (validan la sesión y el rol dentro del código), y revisar logs tras el despliegue. Guardar copia de la versión anterior.
 4. **Comprobar antes de dar algo por hecho**: SQL, logs de Supabase, estado en Resend (si pone «delivered» y no llega, mirar spam).
 5. Al cerrar un tema, resumir en 3-5 líneas qué cambia en «Pendiente».
@@ -70,6 +70,7 @@ Negro `#1A1A1A`; amarillo `#FABF10` solo en acentos y TOTAL; gris de etiquetas `
 - Etapas 110, 117, 118, 119 y 120 aplicadas. Queda: desplegar `presupuesto-cliente` con la propuesta de `supabase/functions/presupuesto-cliente/index.ts` (comparar antes con `get_edge_function`); `enviar-parte` aún pone «cliente no presente» cuando no hay firma (usar `datos.conformidad`); fichaje sin red: hora del servidor o del móvil (decidir).
 - Drive: las carpetas por obra que crean `parte-drive`/`factura-recibida` quedan sueltas en la raíz de partes (p. ej. «Finca limonada»); decidir estructura.
 
+- Tesorería (solo Administración; rama `claude/tesoreria`): `etapa133_tesoreria` **aplicada** (14-12; tablas `teso_*`), `tesoreria.js` (lector .xlsx en el navegador + clasificación) y pantalla en el menú de perfil. Falta: fusionar la PR #25 (web) con el OK del dueño; probar con un extracto real; PR 2 con adelantos (apunte manual al hacer la transferencia), cuenta corriente del socio y coste de tesorería en `v_obra_margen`.
 - Importar la base de precios del colegio (COAATMCA 2026) desde la app y probar un presupuesto completo de principio a fin.
 - Probar en uso real: firma de presupuesto, envío de presupuesto y de parte, visita nueva con la toma de datos por capítulos, obra nueva con categorías BENSOL.
 - Precargar el buscador de partidas con los capítulos de la visita (`capitulosDeFicha`).

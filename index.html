@@ -559,6 +559,7 @@ import * as visitasDB from './visitas-db.js';
 import * as idiomas from './presu-idiomas.js';
 import * as pcalc from './partidas-calc.js';
 import * as facturasRec from './facturas-recibidas.js';
+import * as teso from './tesoreria.js';
 import * as sinRed from './sin-red.js';
 
 // Capa Supabase disponible para la Etapa 3 (integración progresiva) y pruebas.
@@ -12197,6 +12198,208 @@ function facturaSheetHTML(s) {
     </div>
   </div></div>`;
 }
+/* --- tesorería (solo Administración) -----------------------------------------
+ * Extracto .xlsx del banco → movimientos (tesoreria.js, tablas teso_*) →
+ * clasificar por tipo, tercero, obra y factura. De una cuenta de socio se
+ * guarda todo: lo que no se marque como gasto de empresa queda como
+ * «personal» y solo lo ve su dueño (RLS, etapa133). */
+const tesoHoja = () => (V.sheet && V.sheet.tipo === 'tesoreria' && esAdmin() ? V.sheet : null);
+const tesoNum = (v) => { const n = teso.numero(v); return Number.isFinite(n) ? n : null; };
+A.tesoreria = async () => {
+  if (!esAdmin()) return;
+  const s = V.sheet = { tipo: 'tesoreria', pest: 'pendiente', cuentaId: '', datos: null, facturas: [], filas: null, edit: null, imp: null, cta: {}, ter: {}, busy: false, error: null };
+  render();
+  try {
+    s.datos = await teso.cargar(supabase, FACTURA_MARCA);
+    s.facturas = await facturasRec.listar(supabase, { marca: FACTURA_MARCA, estado: 'revisada', limite: 500 }).catch(() => []);
+    if (s.datos.cuentas[0]) s.cuentaId = s.datos.cuentas[0].id; else s.pest = 'ajustes';
+  } catch (e) { s.error = msgError(e); s.datos = { cuentas: [], terceros: [], reglas: [] }; }
+  if (V.sheet === s) A.tesoRecargar();
+};
+A.tesoRecargar = async () => {
+  const s = tesoHoja(); if (!s) return;
+  s.edit = null; s.filas = null; render();
+  if (s.pest === 'ajustes' || !s.cuentaId) { s.filas = []; return render(); }
+  try { s.filas = await teso.movimientos(supabase, { cuentaId: s.cuentaId, estado: s.pest }); }
+  catch (e) { s.filas = []; s.error = msgError(e); }
+  if (V.sheet === s) render();
+};
+A.tesoPest = (e) => { const s = tesoHoja(); if (!s) return; s.pest = e; s.imp = null; s.error = null; A.tesoRecargar(); };
+A.tesoCtx = (s) => ({ reglas: s.datos.reglas, terceros: s.datos.terceros, facturas: s.facturas, obras: S.obras.filter((o) => !obraCerrada(o)).map((o) => ({ id: o.id, claves: [o.nombre, o.titulo, o.poblacion] })) });
+A.tesoImportar = () => {
+  const s = tesoHoja(); if (!s || !s.cuentaId) return;
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  inp.onchange = async () => {
+    const archivo = inp.files && inp.files[0]; if (!archivo || V.sheet !== s) return;
+    s.error = null; s.imp = { busy: true }; render();
+    try {
+      const cuenta = s.datos.cuentas.find((c) => c.id === s.cuentaId);
+      const ex = teso.parsearExtracto(await teso.leerXlsx(archivo));
+      if (!ex.movs.length) throw new Error('El extracto no tiene movimientos.');
+      if (cuenta.iban_fin && ex.ibanFin && cuenta.iban_fin !== ex.ibanFin) throw new Error(`El extracto es de otra cuenta (termina en ${ex.ibanFin}, no en ${cuenta.iban_fin}).`);
+      const fechas = ex.movs.map((m) => m.f_operacion).sort();
+      const ya = await teso.huellasGuardadas(supabase, cuenta.id, fechas[0], fechas[fechas.length - 1]);
+      const ctx = A.tesoCtx(s);
+      const movs = ex.movs.filter((m) => !ya.has(m.huella)).map((m) => {
+        const p = teso.proponer(m, ctx);
+        return { m, p, ok: cuenta.tipo === 'empresa' || !!(p.porRegla || p.tercero_id || p.factura_id) };
+      });
+      s.imp = { busy: false, archivo: archivo.name, total: ex.movs.length, movs, socio: cuenta.tipo === 'socio' };
+    } catch (e) { s.imp = null; s.error = msgError(e); }
+    if (V.sheet === s) render();
+  };
+  abrirSelectorArchivo(inp);
+};
+A.tesoImpConfirmar = async () => {
+  const s = tesoHoja(); const i = s && s.imp; if (!i || i.busy) return;
+  i.busy = true; render();
+  try {
+    const movs = i.movs.map(({ m, p, ok }) => {
+      if (!ok) return { ...m, tipo: 'personal', estado: 'clasificado' };
+      const { porRegla, ...campos } = p;
+      return { ...m, ...campos, estado: porRegla && campos.tipo ? 'clasificado' : 'pendiente' };
+    });
+    const n = await teso.importar(supabase, { cuentaId: s.cuentaId, archivo: i.archivo, filas: i.total, movs });
+    toast(n ? `${n} movimientos guardados.` : 'No había nada nuevo que guardar.');
+    s.imp = null; s.pest = 'pendiente'; A.tesoRecargar();
+  } catch (e) { i.busy = false; s.error = msgError(e); render(); }
+};
+A.tesoAbrir = (id) => {
+  const s = tesoHoja(); const m = s && (s.filas || []).find((x) => x.id === id); if (!m) return;
+  const p = m.estado === 'pendiente' ? teso.proponer(m, A.tesoCtx(s)) : {};
+  const de = (k) => m[k] || p[k] || '';
+  const base = m.base != null ? m.base : p.base;
+  s.edit = { id, c: { tipo: de('tipo'), tercero_id: de('tercero_id'), obra_id: de('obra_id'), factura_id: de('factura_id'), base: base == null ? '' : String(base).replace('.', ','), nota: m.nota || '', regla: false, patron: (m.ordenante || m.concepto || '').toLowerCase() } };
+  render();
+};
+A.tesoGuardar = async (estado) => {
+  const s = tesoHoja(); const ed = s && s.edit; if (!ed || s.busy) return;
+  const c = ed.c;
+  const socio = (s.datos.cuentas.find((x) => x.id === s.cuentaId) || {}).tipo === 'socio';
+  if (estado === 'ignorado' && socio) { estado = 'clasificado'; Object.assign(c, { tipo: 'personal', tercero_id: '', obra_id: '', factura_id: '', base: '', regla: false }); }
+  if (estado !== 'ignorado' && !c.tipo) return avisar('Elige el tipo de movimiento.');
+  s.busy = true; render();
+  try {
+    const f = c.factura_id ? s.facturas.find((x) => x.id === c.factura_id) : null;
+    await teso.guardar(supabase, 'movimientos', {
+      id: ed.id, estado, tipo: c.tipo || null, tercero_id: c.tercero_id || null, obra_id: c.obra_id || (f && f.obra_id) || null,
+      factura_id: c.factura_id || null, base: tesoNum(c.base) ?? (f && f.base != null ? Number(f.base) : null), nota: c.nota.trim() || null, actualizado_en: new Date().toISOString(),
+    });
+    if (estado === 'clasificado' && f) { await facturasRec.marcarEstado(supabase, f.id, 'pagada'); s.facturas = s.facturas.filter((x) => x.id !== f.id); }
+    if (estado === 'clasificado' && c.regla && c.patron.trim().length >= 3) {
+      s.datos.reglas.push(await teso.guardar(supabase, 'reglas', { marca: FACTURA_MARCA, patron: c.patron.trim(), tipo: c.tipo, tercero_id: c.tercero_id || null, obra_id: c.obra_id || null }));
+    }
+    s.busy = false; toast('Guardado.'); A.tesoRecargar();
+  } catch (e) { s.busy = false; avisar('No se pudo guardar: ' + msgError(e)); render(); }
+};
+A.tesoCuentaGuardar = async () => {
+  const s = tesoHoja(); if (!s) return; const c = s.cta;
+  if (!(c.nombre || '').trim()) return avisar('Pon un nombre a la cuenta.');
+  if (c.iban_fin && !/^\d{4}$/.test(c.iban_fin)) return avisar('Del IBAN, solo los 4 últimos dígitos.');
+  try {
+    const fila = await teso.guardar(supabase, 'cuentas', { marca: FACTURA_MARCA, nombre: c.nombre.trim(), tipo: c.tipo || 'empresa', iban_fin: c.iban_fin || null });
+    s.datos.cuentas.push(fila); if (!s.cuentaId) s.cuentaId = fila.id; s.cta = {}; render();
+  } catch (e) { avisar('No se pudo guardar: ' + msgError(e)); }
+};
+A.tesoTerceroEditar = (id) => {
+  const s = tesoHoja(); const t = s && s.datos.terceros.find((x) => x.id === id); if (!t) return;
+  s.ter = { id: t.id, nombre: t.nombre, tipo: t.tipo, alias: (t.alias || []).join(', ') }; render();
+};
+A.tesoTerceroGuardar = async () => {
+  const s = tesoHoja(); if (!s) return; const c = s.ter;
+  if (!(c.nombre || '').trim()) return avisar('Pon el nombre.');
+  try {
+    const fila = await teso.guardar(supabase, 'terceros', { ...(c.id ? { id: c.id } : {}), marca: FACTURA_MARCA, nombre: c.nombre.trim(), tipo: c.tipo || 'proveedor', alias: (c.alias || '').split(',').map((x) => x.trim()).filter(Boolean) });
+    s.datos.terceros = s.datos.terceros.filter((x) => x.id !== fila.id).concat(fila).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    s.ter = {}; render();
+  } catch (e) { avisar('No se pudo guardar: ' + msgError(e)); }
+};
+A.tesoReglaBorrar = async (id) => {
+  const s = tesoHoja(); if (!s) return;
+  try { await teso.borrar(supabase, 'reglas', id); s.datos.reglas = s.datos.reglas.filter((r) => r.id !== id); render(); }
+  catch (e) { avisar('No se pudo borrar: ' + msgError(e)); }
+};
+const tesoOpciones = (obj, valor, vacio) => (vacio == null ? '' : `<option value="">${esc(vacio)}</option>`) + Object.entries(obj).map(([k, t]) => `<option value="${esc(k)}"${k === valor ? ' selected' : ''}>${esc(t)}</option>`).join('');
+const tesoImporte = (n) => `<b style="color:${n < 0 ? 'var(--tinta)' : '#1B7F3B'}">${n > 0 ? '+' : ''}${eur(n)}</b>`;
+function tesoEditorHTML(s, m) {
+  const c = s.edit.c;
+  const campo = (k, html) => `<label class="col" style="gap:4px;margin-top:8px"><span class="tiny">${k}</span>${html}</label>`;
+  const sel = (k, opciones) => `<select class="inp" data-f="tesoCampo" data-k="${k}">${opciones}</select>`;
+  const obras = S.obras.filter((o) => !obraCerrada(o) || o.id === c.obra_id).sort(porNumeroDesc);
+  const facs = m.importe < 0 ? teso.facturasDelImporte(s.facturas, m.importe) : [];
+  return `<div class="card" style="margin-top:8px;padding:12px">
+    <div class="lbl">${esc(fechaDoc(m.f_operacion))} · ${tesoImporte(m.importe)}</div>
+    <div style="font:600 14px/1.35 var(--sans);margin-top:6px">${esc(m.concepto || '')}</div>
+    ${m.ordenante ? `<div class="sub">${esc(m.ordenante)}</div>` : ''}
+    ${campo('Tipo', sel('tipo', tesoOpciones(teso.TIPOS, c.tipo, 'Elegir…')))}
+    ${campo('Proveedor, subcontrata o persona', sel('tercero_id', tesoOpciones(Object.fromEntries(s.datos.terceros.map((t) => [t.id, t.nombre])), c.tercero_id, 'Sin asignar')))}
+    ${campo('Obra (si es de varias, la más grande)', sel('obra_id', tesoOpciones(Object.fromEntries(obras.map((o) => [o.id, nombreObra(o)])), c.obra_id, 'Sin obra (gasto general)')))}
+    ${facs.length || c.factura_id ? campo('Factura recibida que paga', sel('factura_id', tesoOpciones(Object.fromEntries(facs.map((f) => [f.id, [f.proveedor, f.numero, f.fecha ? fechaDoc(f.fecha) : ''].filter(Boolean).join(' · ')])), c.factura_id, 'Ninguna'))) : ''}
+    ${campo('Base sin IVA (vacío si no lleva IVA o va con factura)', `<input class="inp" data-f="tesoCampo" data-k="base" inputmode="decimal" value="${esc(c.base)}" autocomplete="off">`)}
+    ${campo('Nota', `<input class="inp" data-f="tesoCampo" data-k="nota" value="${esc(c.nota)}" autocomplete="off">`)}
+    <label class="row g8" style="align-items:center;margin-top:10px"><input type="checkbox" data-f="tesoCampo" data-k="regla" ${c.regla ? 'checked' : ''}><span class="tiny">Recordar para los próximos cuyo concepto contenga:</span></label>
+    <input class="inp" data-f="tesoCampo" data-k="patron" value="${esc(c.patron)}" autocomplete="off" style="margin-top:6px">
+    <div class="row g8" style="margin-top:12px">
+      <button class="btn btn-gris" data-a="tesoGuardar" data-e="ignorado" ${s.busy ? 'disabled' : ''} style="border-radius:99px">No es de empresa</button>
+      <button class="btn btn-verde" data-a="tesoGuardar" data-e="clasificado" ${s.busy ? 'disabled' : ''} style="font-size:14px">${s.busy ? 'Guardando…' : 'Guardar'}</button>
+    </div>
+    ${m.estado === 'clasificado' ? '' : `<button class="btn btn-gris" data-a="tesoGuardar" data-e="provisional" ${s.busy ? 'disabled' : ''} style="margin-top:8px;border-radius:14px">Guardar como provisional (pendiente de confirmar)</button>`}
+  </div>`;
+}
+function tesoAjustesHTML(s) {
+  const d = s.datos, inp = (g, k, ph, extra = '') => `<input class="inp" data-f="tesoForm" data-g="${g}" data-k="${k}" placeholder="${ph}" value="${esc(s[g][k] || '')}" autocomplete="off" ${extra}>`;
+  const nombreDe = (lista, id, f) => { const x = lista.find((y) => y.id === id); return x ? f(x) : ''; };
+  return `<div class="lbl" style="margin-top:16px">Cuentas</div>
+    ${d.cuentas.map((c) => `<div class="sub" style="padding:6px 4px">${esc(c.nombre)} · ${c.tipo === 'socio' ? 'cuenta de socio' : 'cuenta de empresa'}${c.iban_fin ? ' · ···' + esc(c.iban_fin) : ''}</div>`).join('')}
+    <div class="row g8" style="margin-top:6px">${inp('cta', 'nombre', 'Nombre de la cuenta')}${inp('cta', 'iban_fin', 'IBAN: 4 últimos', 'inputmode="numeric" maxlength="4" style="width:130px;flex:none"')}</div>
+    <div class="row g8" style="margin-top:6px"><select class="inp" data-f="tesoForm" data-g="cta" data-k="tipo">${tesoOpciones({ empresa: 'Cuenta de empresa', socio: 'Cuenta personal de socio' }, s.cta.tipo || 'empresa')}</select>
+      <button class="pill pill-borde" data-a="tesoCuentaGuardar">Añadir cuenta</button></div>
+    <div class="lbl" style="margin-top:20px">Proveedores, subcontratas y personas</div>
+    <div class="lista-obras" style="margin-top:6px">${d.terceros.map((t) => `<button class="fila-obra" data-a="tesoTerceroEditar" data-id="${t.id}">${esc(t.nombre)}<small>${esc([teso.TIPOS_TERCERO[t.tipo], ...(t.alias || [])].join(' · '))}</small></button>`).join('')}</div>
+    <div class="row g8" style="margin-top:6px">${inp('ter', 'nombre', 'Nombre')}<select class="inp" data-f="tesoForm" data-g="ter" data-k="tipo">${tesoOpciones(teso.TIPOS_TERCERO, s.ter.tipo || 'proveedor')}</select></div>
+    <div class="row g8" style="margin-top:6px">${inp('ter', 'alias', 'Otros nombres en el extracto o personas de su cuadrilla, separados por comas')}
+      <button class="pill pill-borde" data-a="tesoTerceroGuardar">${s.ter.id ? 'Guardar' : 'Añadir'}</button></div>
+    <div class="lbl" style="margin-top:20px">Reglas</div>
+    ${d.reglas.length ? d.reglas.map((r) => `<div class="row g8" style="align-items:center;padding:6px 4px"><div class="sub grow">«${esc(r.patron)}» → ${esc([teso.TIPOS[r.tipo], nombreDe(d.terceros, r.tercero_id, (t) => t.nombre), nombreDe(S.obras, r.obra_id, nombreObra)].filter(Boolean).join(' · '))}</div><button class="pill pill-borde" data-a="tesoReglaBorrar" data-id="${r.id}">Quitar</button></div>`).join('')
+      : '<div class="sub" style="padding:6px 4px">Se crean al clasificar un movimiento con «Recordar».</div>'}`;
+}
+function tesoreriaHTML(s) {
+  const d = s.datos, i = s.imp;
+  const pest = [['pendiente', 'Pendientes'], ['provisional', 'Provisionales'], ['clasificado', 'Clasificados'], ['ignorado', 'Descartados'], ['ajustes', 'Ajustes']].map(([k, t]) => `<span class="${s.pest === k ? 'on' : ''}" data-a="tesoPest" data-e="${k}">${t}</span>`).join('');
+  const terc = (id) => { const t = id && d.terceros.find((x) => x.id === id); return t ? t.nombre : ''; };
+  const obra = (id) => { const o = id && S.obras.find((x) => x.id === id); return o ? nombreObra(o) : ''; };
+  let cuerpo;
+  if (!d) cuerpo = '<div class="sub" style="padding:14px 4px">Cargando…</div>';
+  else if (s.pest === 'ajustes') cuerpo = tesoAjustesHTML(s);
+  else if (i) {
+    cuerpo = i.busy && !i.movs ? '<div class="sub" style="padding:14px 4px">Leyendo el extracto…</div>' : `<div class="card" style="margin-top:12px;padding:12px">
+      <div class="lbl">${esc(i.archivo)}</div>
+      <div class="sub" style="margin-top:6px">${i.total} movimientos en el archivo · ${i.movs.length} nuevos · ${i.total - i.movs.length} ya guardados · ${i.movs.filter((x) => x.p.porRegla).length} clasificados por reglas</div>
+      ${i.socio ? `<div class="tiny" style="margin-top:8px">Cuenta personal: marca los gastos de la empresa. Lo demás se guarda como gasto personal y solo lo ves tú.</div>
+        ${i.movs.map((x, n) => `<label class="row g8" style="align-items:flex-start;padding:8px 0;border-top:1px solid var(--linea,#eee)"><input type="checkbox" data-f="tesoImpOk" data-i="${n}" ${x.ok ? 'checked' : ''}><span class="sub grow">${esc(fechaDoc(x.m.f_operacion))} · ${tesoImporte(x.m.importe)}<br>${esc([x.m.concepto, x.m.ordenante].filter(Boolean).join(' · '))}</span></label>`).join('')}` : ''}
+      <div class="row g8" style="margin-top:12px">
+        <button class="btn btn-gris" data-a="tesoPest" data-e="${s.pest}" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-verde" data-a="tesoImpConfirmar" ${i.busy || !i.movs.length ? 'disabled' : ''} style="font-size:14px">${i.busy ? 'Guardando…' : `Guardar ${i.movs.length}`}</button>
+      </div></div>`;
+  } else {
+    const filas = s.filas;
+    cuerpo = `${d.cuentas.length > 1 ? `<select class="inp" data-f="tesoCuenta" style="margin-top:10px">${tesoOpciones(Object.fromEntries(d.cuentas.map((c) => [c.id, c.nombre])), s.cuentaId)}</select>` : ''}
+      <button class="btn btn-gris" data-a="tesoImportar" style="margin-top:10px;border-radius:14px">Importar extracto (.xlsx)</button>
+      <div class="lista-obras" style="margin-top:12px">
+      ${filas === null ? '<div class="sub" style="padding:14px 4px">Cargando…</div>'
+        : !filas.length ? '<div class="sub" style="padding:14px 4px">No hay ninguno.</div>'
+        : filas.map((m) => (s.edit && s.edit.id === m.id ? tesoEditorHTML(s, m)
+          : `<button class="fila-obra" data-a="tesoAbrir" data-id="${m.id}">${esc(fechaDoc(m.f_operacion))} · ${tesoImporte(m.importe)}<small>${esc([m.concepto, m.ordenante].filter(Boolean).join(' · '))}</small>${m.tipo || m.tercero_id || m.obra_id ? `<small>${esc([teso.TIPOS[m.tipo], terc(m.tercero_id), obra(m.obra_id), m.factura_id ? 'con factura' : '', m.nota].filter(Boolean).join(' · '))}</small>` : ''}</button>`)).join('')}
+      </div>`;
+  }
+  return `<div class="sheet"><div>
+    <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Tesorería</div>
+    <div class="ag-seg" style="margin-top:12px">${pest}</div>
+    ${s.error ? `<div class="sub" style="margin-top:10px;color:#B3261E">${esc(s.error)}</div>` : ''}
+    ${cuerpo}
+  </div></div>`;
+}
 function facturasListaHTML(s) {
   const pest = Object.entries(facturasRec.ESTADOS).map(([k, t]) => `<span class="${s.estado === k ? 'on' : ''}" data-a="facturasLista" data-e="${k}">${t}</span>`).join('');
   const filas = s.filas;
@@ -15743,6 +15946,7 @@ function sheet() {
   if (SHEETS_GF[s.tipo]) return SHEETS_GF[s.tipo](s);
   if (s.tipo === 'factura') return facturaSheetHTML(s);
   if (s.tipo === 'facturasLista') return facturasListaHTML(s);
+  if (s.tipo === 'tesoreria') return tesoreriaHTML(s);
   if (s.tipo === 'paqueteGestoria') return paqueteGestoriaHTML(s);
   if (s.tipo === 'navMas') {
     return `<div class="sheet"><div>
@@ -15760,6 +15964,7 @@ function sheet() {
       <button class="btn btn-gris" data-a="abrirAvatar" style="margin-top:18px;border-radius:14px">Cambiar mi foto</button>
       ${esAdmin() ? '' : '<button class="btn btn-gris" data-a="gf_misDocs" style="margin-top:8px;border-radius:14px">Mis documentos</button>'}
       ${esComercial() ? '<button class="btn btn-gris" data-a="facturaNueva" style="margin-top:8px;border-radius:14px">Subir factura</button><button class="btn btn-gris" data-a="facturasLista" style="margin-top:8px;border-radius:14px">Facturas recibidas</button>' : ''}
+      ${esAdmin() ? '<button class="btn btn-gris" data-a="tesoreria" style="margin-top:8px;border-radius:14px">Tesorería</button>' : ''}
       <div class="row g8" style="margin-top:8px">
         <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
         <button class="btn btn-rojo" data-a="salir" style="font-size:14px">Salir</button>
@@ -17466,6 +17671,16 @@ document.addEventListener('click', (e) => {
   if (a === 'facturaAbrir') return A.facturaAbrir(d.id);
   if (a === 'facturaEstado') return A.facturaEstado(d.id, d.e);
   if (a === 'paqueteGestoria') return A.paqueteGestoria();
+  if (a === 'tesoreria') return A.tesoreria();
+  if (a === 'tesoPest') return A.tesoPest(d.e);
+  if (a === 'tesoImportar') return A.tesoImportar();
+  if (a === 'tesoImpConfirmar') return A.tesoImpConfirmar();
+  if (a === 'tesoAbrir') return A.tesoAbrir(d.id);
+  if (a === 'tesoGuardar') return A.tesoGuardar(d.e);
+  if (a === 'tesoCuentaGuardar') return A.tesoCuentaGuardar();
+  if (a === 'tesoTerceroEditar') return A.tesoTerceroEditar(d.id);
+  if (a === 'tesoTerceroGuardar') return A.tesoTerceroGuardar();
+  if (a === 'tesoReglaBorrar') return A.tesoReglaBorrar(d.id);
   if (a === 'paqueteTrim') return A.paqueteTrim(d.v);
   if (a === 'paqueteGenerar') return A.paqueteGenerar();
   if (a === 'facturasCorreo') return A.facturasCorreo();
@@ -17739,6 +17954,10 @@ document.addEventListener('input', (e) => {
   if (f === 'legEmpresa') { S.leg = S.leg || {}; S.leg[t.dataset.k] = t.value; return; }
   if (f === 'legBuscar') { if (V.sheet && V.sheet.tipo === 'legCliente') V.sheet.buscar = t.value; return; }
   if (f === 'buscarObraLeg') { if (V.sheet && V.sheet.tipo === 'legObra') { V.sheet.buscar = t.value; const caja = document.querySelector('.lista-obras'); if (caja) { const tmp = document.createElement('div'); tmp.innerHTML = sheet(); const nueva = tmp.querySelector('.lista-obras'); if (nueva) caja.innerHTML = nueva.innerHTML; } } return; }
+  if (f === 'tesoCampo') { const ed = V.sheet && V.sheet.tipo === 'tesoreria' && V.sheet.edit; if (ed) ed.c[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; return; }
+  if (f === 'tesoForm') { if (V.sheet && V.sheet.tipo === 'tesoreria') V.sheet[t.dataset.g][t.dataset.k] = t.value; return; }
+  if (f === 'tesoImpOk') { const x = V.sheet && V.sheet.imp && V.sheet.imp.movs && V.sheet.imp.movs[Number(t.dataset.i)]; if (x) x.ok = t.checked; return; }
+  if (f === 'tesoCuenta') { if (V.sheet && V.sheet.tipo === 'tesoreria') { V.sheet.cuentaId = t.value; A.tesoRecargar(); } return; }
   if (f === 'facturaCampo') { if (V.sheet && V.sheet.tipo === 'factura') V.sheet.campos[t.dataset.k] = t.value; return; }
   if (f === 'facturasCorreoCampo') { const c = V.sheet && V.sheet.correo; if (c && !c.busy) c[t.dataset.k] = t.value; return; }
   if (f === 'buscarObraParte') {
