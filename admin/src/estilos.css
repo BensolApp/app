@@ -185,3 +185,10 @@ input:disabled { background: var(--gris); color: var(--t3); }
   .alerta-roja .alerta-ir { margin-left: 0; }
 }
 .paleta-fondo { z-index: 20; }   /* por encima de la banda roja */
+
+/* Personal */
+.personal .acciones { margin-top: var(--e-2); margin-bottom: var(--e-3); }
+.epi-linea { margin-top: var(--e-3); padding-top: var(--e-2); border-top: 1px solid var(--l1); }
+.chip.falta { background: var(--rojo-cl); }
+@media (max-width: 900px) { .personal .btn { min-height: 44px; } }
+.personal .c-corta { width: 92px; }
