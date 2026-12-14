@@ -122,6 +122,7 @@ end $$;
 drop trigger if exists teso_cuentas_dueno on public.teso_cuentas;
 create trigger teso_cuentas_dueno before insert on public.teso_cuentas
   for each row execute function public.teso_cuentas_dueno();
+revoke all on function public.teso_cuentas_dueno() from public, anon;
 
 -- true si la cuenta es personal de otro socio (security definer: la consulta
 -- no depende de las políticas de teso_cuentas).
