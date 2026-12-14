@@ -1721,6 +1721,20 @@ function cargarLeaflet() {
   });
   return libMapa;
 }
+// Capas: callejero (OpenStreetMap) y satélite (ortofoto PNOA del IGN, CC BY 4.0, sin clave).
+// Se recuerda la última elegida; data-capa="satelite" en el contenedor la pone por defecto.
+const PNOA = 'https://www.ign.es/wmts/pnoa-ma?service=WMTS&request=GetTile&version=1.0.0&format=image/jpeg&layer=OI.OrthoimageCoverage&style=default&tilematrixset=GoogleMapsCompatible&tilematrix={z}&tilerow={y}&tilecol={x}';
+function capasMapa(L, m, porDefecto) {
+  const capas = {
+    Mapa: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }),
+    'Satélite': L.tileLayer(PNOA, { maxZoom: 20, maxNativeZoom: 19, attribution: 'PNOA © IGN' }),
+  };
+  let elegida = porDefecto === 'satelite' ? 'Satélite' : 'Mapa';
+  try { const g = localStorage.getItem('bensol.mapaCapa'); if (capas[g]) elegida = g; } catch (e) {}
+  capas[elegida].addTo(m);
+  L.control.layers(capas, null, { position: 'topright', collapsed: false }).addTo(m);
+  m.on('baselayerchange', (e) => { try { localStorage.setItem('bensol.mapaCapa', e.name); } catch (er) {} });
+}
 async function montarMapa(id, pintar) {
   const el = document.getElementById(id);
   if (!el || el.dataset.montado) return;
@@ -1730,7 +1744,7 @@ async function montarMapa(id, pintar) {
   const L = window.L;
   L.Icon.Default.imagePath = 'vendor/leaflet/images/';
   const m = L.map(el);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
+  capasMapa(L, m, el.dataset.capa);
   const puntos = pintar(m, L) || [];
   if (puntos.length > 1) m.fitBounds(puntos, { padding: [30, 30], maxZoom: 17 });
   else if (puntos.length === 1) m.setView(puntos[0], 16);
@@ -1763,7 +1777,7 @@ function ubicacionObraHTML(o) {
   return `<div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin:22px 0 8px">Ubicación para fichar</div>
   <div class="card" style="padding:12px">
     <div class="tiny">${tiene ? (o.geoOrigen === 'manual' ? 'Punto puesto a mano.' : 'Punto buscado por la dirección.') + ' Arrastra el marcador o toca el mapa para corregirlo.' : 'Sin punto: búscalo por la dirección o toca el mapa donde está la obra.'}</div>
-    <div id="obraMapa" style="height:260px;margin-top:10px;border-radius:var(--r-0);background:#F2F2F2"></div>
+    <div id="obraMapa" data-capa="satelite" style="height:260px;margin-top:10px;border-radius:var(--r-0);background:#F2F2F2"></div>
     <div class="row g8" style="margin-top:10px;align-items:center">
       <span class="tiny">Radio</span>
       <input class="inp" data-f="gf_radio" inputmode="numeric" value="${g ? g.radio : (o.radioM || 100)}" style="width:90px">

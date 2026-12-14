@@ -168,7 +168,13 @@ function Mapa({ f, o }) {
       if (!vivo || !ref.current) return;
       L.Icon.Default.imagePath = '/vendor/leaflet/images/';
       mapa = L.map(ref.current);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
+      // Satélite (ortofoto PNOA del IGN) por defecto: se ve si el fichaje cae en la obra; callejero para orientarse.
+      const capas = {
+        'Satélite': L.tileLayer('https://www.ign.es/wmts/pnoa-ma?service=WMTS&request=GetTile&version=1.0.0&format=image/jpeg&layer=OI.OrthoimageCoverage&style=default&tilematrixset=GoogleMapsCompatible&tilematrix={z}&tilerow={y}&tilecol={x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'PNOA © IGN' }),
+        Mapa: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }),
+      };
+      capas['Satélite'].addTo(mapa);
+      L.control.layers(capas, null, { position: 'topright', collapsed: false }).addTo(mapa);
       if (o && o.lat != null) L.circle([o.lat, o.lng], { radius: o.radio_m || 100, color: '#1A1A1A', weight: 1, fillColor: '#FABF10', fillOpacity: 0.18 }).addTo(mapa).bindTooltip(nombreObra(o) + ' · radio ' + (o.radio_m || 100) + ' m');
       pts.filter((x) => x[0] !== 'obra').forEach(([t, la, ln]) => L.circleMarker([la, ln], { radius: 8, color: '#fff', weight: 2, fillColor: t === 'entrada' ? '#1A1A1A' : '#7D5410', fillOpacity: 1 }).addTo(mapa).bindTooltip(t));
       const b = pts.map((x) => [x[1], x[2]]);

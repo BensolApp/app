@@ -140,3 +140,7 @@ input:disabled { background: var(--gris); color: var(--t3); }
   .usuario { display: none; }
   .filtros .buscar, .filtros select { width: 100%; }
 }
+
+/* selector de capas del mapa (Satélite / Mapa) */
+.leaflet-control-layers-base label { display: flex; align-items: center; gap: var(--e-2); min-height: 32px; font: 600 var(--f-s) var(--texto); cursor: pointer; }
+.leaflet-control-layers input { width: auto; height: auto; accent-color: var(--tinta); }
