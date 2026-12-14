@@ -14,18 +14,14 @@
 <link rel="icon" href="icon-192.png?v=5">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/componentes.css">
 <style>
 :root{
-  --tinta:#1a1a1a; --acento:#fabf10; --papel:#f2f2f2; --blanco:#fff;
-  --verde:#206028; --verde-c:#3d8f4a; --verde-o:#164a1d;
-  --ambar:#fabf10; --ambar-o:#7d5410;
-  --rojo:#a8402a; --rojo-cl:#f7eae6;
-  --l1:rgba(20,23,15,.07); --l2:rgba(20,23,15,.14);
-  --t2:rgba(20,23,15,.66); --t3:rgba(20,23,15,.62);
+  /* Valores comunes (color, letra, espacio, radio): css/tokens.css, único origen con /admin. Aquí solo los propios de la app. */
+  --papel:var(--gris); --verde-c:#3d8f4a; --ambar:var(--acento);
   --sh:0 2px 8px rgba(20,23,15,.06);
   --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
-  --sans:Arial,Helvetica,system-ui,-apple-system,sans-serif;
-  --cond:"Arial Narrow","Barlow Semi Condensed",sans-serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden}
@@ -40,7 +36,6 @@ a:hover{color:var(--tinta)}
 .pad{padding:18px 20px}
 .pb-nav{padding-bottom:calc(96px + var(--safe-b))}
 
-.lbl{font:600 12px/1.2 var(--sans);color:var(--t2)}
 /* Ficha de visita (visitas-form.js): un campo = etiqueta + control + ayuda, con aire entre ellos */
 .campo{margin-top:20px}
 .campo:first-of-type{margin-top:14px}
@@ -51,15 +46,9 @@ a:hover{color:var(--tinta)}
 .vf-sec{margin-top:34px;padding-top:22px;border-top:1px solid var(--l1)}
 .vf-sec:first-child{margin-top:8px;padding-top:0;border-top:0}
 .vf-sec>.h2{margin-bottom:4px}
-.h1{font:700 30px/1.05 var(--cond);letter-spacing:-.01em}
-.h2{font:600 19px/1.15 var(--sans)}
 .num{font-family:var(--cond);font-weight:600}
-.sub{font:400 13px/1.4 var(--sans);color:var(--t2)}
-.tiny{font:400 12px/1.3 var(--sans);color:var(--t3)}
 
-.card{background:var(--blanco);border-radius:18px;padding:15px;box-shadow:var(--sh)}
 /* Tarjeta marcable (categorías de la visita): elegida = borde y fondo verdes, y el tick en un círculo verde. */
-.card.elegida{background:#eaf3ec;box-shadow:var(--sh),inset 0 0 0 2px var(--verde)}
 .tick{width:30px;height:30px;border-radius:50%;flex:none;align-self:center;display:flex;align-items:center;justify-content:center;margin-left:10px}
 .tick.no{background:var(--l1)}
 .tick.si{background:var(--verde)}
@@ -69,14 +58,12 @@ a:hover{color:var(--tinta)}
 .grow{flex:1;min-width:0}
 .ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-.btn{display:block;width:100%;text-align:center;font:700 17px/1 var(--cond);letter-spacing:.06em;text-transform:uppercase;padding:18px;border-radius:99px;cursor:pointer;background:var(--tinta);color:#fff}
-.btn:active{transform:scale(.985)}
 .btn[disabled]{background:rgba(20,23,15,.11);color:rgba(20,23,15,.4)}
 .btn-verde{background:var(--tinta)} /* CTA en negro de marca; el verde queda para estados */
 .btn-enviar{font-size:21px;padding:22px 18px;background:linear-gradient(180deg,#2a7a34,var(--verde-o,#206028));box-shadow:0 6px 18px rgba(32,96,40,.35);border:2px solid #fff;display:flex;align-items:center;justify-content:center;gap:12px}
 .btn-enviar:active{transform:scale(.985)}
 .btn-enviar svg{width:26px;height:26px;flex:none}
-.btn-reenviar{display:inline-flex;align-items:center;gap:8px;margin-top:10px;padding:11px 16px;border-radius:99px;background:var(--verde);color:#fff;font:700 14px var(--sans);cursor:pointer}
+.btn-reenviar{display:inline-flex;align-items:center;gap:8px;margin-top:10px;padding:11px 16px;border-radius:var(--r-0);background:var(--verde);color:#fff;font:700 14px var(--sans);cursor:pointer}
 .btn-reenviar svg{width:18px;height:18px}
 .btn-rojo{background:var(--rojo)}
 .btn-gris{background:rgba(20,23,15,.06);color:var(--tinta);font-size:15px;padding:15px 14px}
@@ -85,13 +72,9 @@ a:hover{color:var(--tinta)}
    vuelven a ir en fila. */
 .botonera{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 .botonera .pill{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.pill{font:700 13px/1 var(--cond);letter-spacing:.05em;text-transform:uppercase;padding:10px 14px;min-height:44px;border-radius:99px;cursor:pointer;background:rgba(20,23,15,.06);color:var(--tinta);border:none;white-space:nowrap}
 .pill-borde{background:#fff;box-shadow:inset 0 0 0 1.5px var(--tinta)}
 .pill-verde{background:var(--verde);color:#fff}
 .pill-rojo{background:var(--rojo-cl);color:var(--rojo)}
-.chip{font:500 13px/1 var(--sans);padding:10px 13px;border-radius:99px;cursor:pointer;background:#fff;color:var(--t2);border:1px solid var(--l2)}
-.chip.on{background:var(--tinta);color:#fff;border-color:var(--tinta)}
-.chip.sel{background:var(--tinta);color:#fff;border-color:var(--tinta)} /* el elegido en el presupuesto suelto */
 /* El camino del cliente: contacto → cita → visita → presupuesto → enviado → respuesta → obra */
 .camino{display:flex;gap:4px;align-items:flex-start}
 .camino .p{flex:1;min-width:0}
@@ -109,14 +92,9 @@ a:hover{color:var(--tinta)}
 .camino.oscuro .p b{color:rgba(255,255,255,.62)}
 .camino.oscuro .p.hecho b{color:rgba(255,255,255,.75)}
 .camino.oscuro .p.ahora b{color:var(--ambar)}
-.chip.alerta{background:var(--rojo);color:#fff;border-color:var(--rojo)}
-.chip.ok{background:var(--verde);color:#fff;border-color:var(--verde)}
 .wrap{display:flex;flex-wrap:wrap;gap:7px}
-.inp{width:100%;background:#fff;border:1px solid var(--l2);border-radius:14px;padding:14px}
 .inp-lg{font:600 22px var(--cond)}
 .dot{width:9px;height:9px;border-radius:99px;flex:none}
-.badge{font:600 11px/1 var(--sans);padding:6px 8px;border-radius:99px;flex:none}
-.badge::first-letter{text-transform:uppercase}
 .av{border-radius:99px;flex:none;display:flex;align-items:center;justify-content:center;font-weight:600;font-family:var(--sans);overflow:hidden;background-size:cover;background-position:center}
 .av.emoji{font-weight:400;line-height:1}
 .sw{width:44px;height:26px;border-radius:99px;flex:none;padding:3px;display:flex;transition:.15s}
@@ -197,7 +175,7 @@ a:hover{color:var(--tinta)}
 .sel-obra[disabled]{cursor:default;opacity:.7}
 @keyframes fade{from{opacity:0}}
 @keyframes up{from{transform:translateY(18px)}}
-.toast{position:fixed;left:20px;right:20px;top:calc(56px + var(--safe-t));max-width:520px;margin:0 auto;background:var(--tinta);color:#fff;padding:14px 16px;border-radius:14px;font:500 14px/1.4 var(--sans);z-index:70;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:toastIn .2s ease-out}
+.toast{position:fixed;left:20px;right:20px;top:calc(56px + var(--safe-t));max-width:520px;margin:0 auto;background:var(--tinta);color:#fff;padding:14px 16px;border-radius:var(--r-0);font:500 14px/1.4 var(--sans);z-index:70;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:toastIn .2s ease-out}
 /* Aviso de error: rojo, más grande y con temblor, para que no pase inadvertido
    cuando bloquea una acción (falta la descripción, falta la firma…). */
 .toast.err{background:var(--rojo);font:600 15px/1.35 var(--sans);padding:15px 17px;box-shadow:0 10px 30px rgba(168,64,42,.45);display:flex;gap:10px;align-items:flex-start}
@@ -512,7 +490,6 @@ body:not(.heredado) :is([data-a="enviarVisita"],[data-a="tlTraerCliente"],[data-
 /* Segmentado: altura táctil */
 .ag-seg span{display:flex;align-items:center;justify-content:center;min-height:42px;padding:0 4px}
 /* Objetivos táctiles de 44 px */
-.chip{display:inline-flex;align-items:center;min-height:44px}
 [data-a="abrirHorasGrupo"],div[data-a="addMat"]:not(.chip){display:inline-flex;align-items:center;min-height:44px;font-size:14px!important;font-weight:600!important}
 [data-a="togglePersona"]{min-height:44px}
 [data-a="tabHoras"]{padding-top:15px}
@@ -1397,7 +1374,7 @@ const abrirAparteIcono = (oscuro) => (window.innerWidth >= 600 || !enAppInstalad
   ? `<span data-a="abrirAparte" title="Abrir esta pantalla en otra pestaña" style="display:inline-flex;align-items:center;margin-left:4px;padding:2px 4px;cursor:pointer;color:${oscuro ? 'rgba(255,255,255,.5)' : 'var(--t3)'}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 3.5 14h8a1.5 1.5 0 0 0 1.5-1.5V10"/><path d="M9.5 2H14v4.5"/><path d="M14 2 7.5 8.5"/></svg></span>`
   : '');
 const marcaBensol = (oscuro) => `<div class="row g8" style="margin-bottom:9px">
-    <img src="icon-512.png?v=5" alt="" style="width:16px;height:16px;border-radius:5px;flex:none">
+    <img src="icon-512.png?v=5" alt="" style="width:16px;height:16px;border-radius:var(--r-0);flex:none">
     <span style="font:700 12px/1 var(--cond);letter-spacing:.04em;color:${oscuro ? 'rgba(255,255,255,.5)' : 'var(--t3)'}">BENSOL</span>${abrirAparteIcono(oscuro)}
   </div>`;
 
@@ -1642,7 +1619,7 @@ function vControlHorario() {
       <div class="chip ${V.chSolo ? 'on' : ''}" data-a="gf_chSolo">Solo fuera de rango / pendientes</div>
       <div class="chip ${V.chMapa ? 'on' : ''}" data-a="gf_chMapa">Mapa del día</div>
     </div>
-    ${V.chMapa ? '<div id="chMapa" style="height:340px;border-radius:6px;margin-bottom:12px;background:#F2F2F2"></div>' : ''}
+    ${V.chMapa ? '<div id="chMapa" style="height:340px;border-radius:var(--r-0);margin-bottom:12px;background:#F2F2F2"></div>' : ''}
     <div class="col g8">${delDia.length ? delDia.map((f) => filaFichajeHTML(f)).join('') : '<div class="card"><div class="sub">Ningún fichaje ' + (V.chSolo ? 'fuera de rango ni pendiente ' : '') + 'este día.</div></div>'}</div>
     <div class="tiny" style="margin-top:12px">Se ven los fichajes ya cargados en la app (los últimos meses).</div>
   </div>`;
@@ -1704,7 +1681,7 @@ function fichajeGeoSheetHTML(s) {
     <div class="row" style="justify-content:space-between;align-items:center"><div style="font:600 22px/1.15 var(--cond)">${esc(nombreFichaje(f))}</div>${estadoFichajeChip(f)}</div>
     <div class="sub" style="margin-top:4px">${esc(fechaLarga(fechaLocal(f.entrada)))}</div>
     ${linea(false)}${f.salida ? linea(true) : ''}
-    <div id="fgMapa" style="height:240px;border-radius:6px;margin-top:12px;background:#F2F2F2"></div>
+    <div id="fgMapa" style="height:240px;border-radius:var(--r-0);margin-top:12px;background:#F2F2F2"></div>
     ${f.estado === 'pendiente_validar' ? `<textarea class="inp" data-f="gf_coment" rows="2" placeholder="Comentario (obligatorio para rechazar)" style="margin-top:12px">${esc(V.gf.gf_coment || '')}</textarea>
       <div class="row g8" style="margin-top:10px">
         <button class="btn btn-rojo" data-a="gf_rechazar" style="font-size:14px" ${s.busy ? 'disabled' : ''}>Rechazar</button>
@@ -1722,7 +1699,7 @@ function fichajeGeoSheetHTML(s) {
       </div>
       <div class="tiny" style="margin-top:6px">La entrada y la salida reales no cambian; queda registrado quién, cuándo y por qué.</div>
     </div>` : ''}
-    <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:12px;opacity:.7">Cerrar</button>
+    <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0);margin-top:12px;opacity:.7">Cerrar</button>
   </div></div>`;
 }
 
@@ -1782,7 +1759,7 @@ function ubicacionObraHTML(o) {
   return `<div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin:22px 0 8px">Ubicación para fichar</div>
   <div class="card" style="padding:12px">
     <div class="tiny">${tiene ? (o.geoOrigen === 'manual' ? 'Punto puesto a mano.' : 'Punto buscado por la dirección.') + ' Arrastra el marcador o toca el mapa para corregirlo.' : 'Sin punto: búscalo por la dirección o toca el mapa donde está la obra.'}</div>
-    <div id="obraMapa" style="height:260px;margin-top:10px;border-radius:6px;background:#F2F2F2"></div>
+    <div id="obraMapa" style="height:260px;margin-top:10px;border-radius:var(--r-0);background:#F2F2F2"></div>
     <div class="row g8" style="margin-top:10px;align-items:center">
       <span class="tiny">Radio</span>
       <input class="inp" data-f="gf_radio" inputmode="numeric" value="${g ? g.radio : (o.radioM || 100)}" style="width:90px">
@@ -1998,7 +1975,7 @@ const SHEETS_GF = {
     return `<div class="sheet"><div>
       <div style="font:600 22px/1.15 var(--cond)">${esc(a.titulo || 'Geolocalización al fichar')}</div>
       <div class="tiny" style="margin-top:2px">${esc(a.version || '')}</div>
-      <div style="max-height:34vh;overflow-y:auto;margin-top:10px;font:400 13px/1.5 var(--sans);border:1px solid var(--l2);border-radius:6px;padding:10px 12px;background:#fff">
+      <div style="max-height:34vh;overflow-y:auto;margin-top:10px;font:400 13px/1.5 var(--sans);border:1px solid var(--l2);border-radius:var(--r-0);padding:10px 12px;background:#fff">
         ${String(a.texto || '').split('\n\n').map((p) => '<p style="margin:0 0 8px">' + esc(p) + '</p>').join('')}
       </div>
       <div class="row" style="justify-content:space-between;align-items:center;margin:12px 0 6px">
@@ -2007,7 +1984,7 @@ const SHEETS_GF = {
       </div>
       <div class="firma-box"><canvas id="firmaGeo" width="700" height="380"></canvas>${V.geoFirma ? '' : '<div class="ph">Firme con el dedo</div>'}<div class="linea"></div></div>
       <div class="row g8" style="margin-top:14px">
-        <button class="btn btn-gris" data-a="gf_geoAhoraNo" style="border-radius:99px;font-size:13px" ${s.busy ? 'disabled' : ''}>Ahora no, fichar</button>
+        <button class="btn btn-gris" data-a="gf_geoAhoraNo" style="border-radius:var(--r-0);font-size:13px" ${s.busy ? 'disabled' : ''}>Ahora no, fichar</button>
         <button class="btn btn-verde" id="gfGeoFirmar" data-a="gf_geoFirmar" style="font-size:14px" ${V.geoFirma && !s.busy ? '' : 'disabled'}>${s.busy ? 'Guardando…' : 'Firmar y fichar'}</button>
       </div>
     </div></div>`;
@@ -2017,8 +1994,8 @@ const SHEETS_GF = {
     <div style="font:600 22px/1.15 var(--cond)">${esc(s.titulo)}</div>
     <a class="btn btn-verde" href="${esc(s.url)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:16px;text-decoration:none">Abrir el PDF</a>
     <div class="tiny" style="margin-top:6px">El enlace caduca en 5 minutos.</div>
-    ${s.firmar ? `<button class="btn btn-gris" data-a="gf_docFirmar" data-id="${esc(s.firmar)}" style="margin-top:10px;border-radius:14px">Firmar acuse de recibo</button>` : ''}
-    <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:8px;opacity:.7">Cerrar</button>
+    ${s.firmar ? `<button class="btn btn-gris" data-a="gf_docFirmar" data-id="${esc(s.firmar)}" style="margin-top:10px;border-radius:var(--r-0)">Firmar acuse de recibo</button>` : ''}
+    <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0);margin-top:8px;opacity:.7">Cerrar</button>
   </div></div>`,
   docFirma: (s) => {
     const x = (V.misDocs || []).find((y) => y.id === s.id) || {};
@@ -2032,7 +2009,7 @@ const SHEETS_GF = {
       <div class="firma-box"><canvas id="firmaDoc" width="700" height="380"></canvas>${V.docFirma ? '' : '<div class="ph">Firme con el dedo</div>'}<div class="linea"></div></div>
       <div class="tiny" style="margin-top:8px">Se guarda un PDF con tu firma, la fecha y hora y la huella del documento.</div>
       <div class="row g8" style="margin-top:14px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" id="gfDocFirmar" data-a="gf_docFirmarOk" style="font-size:14px" ${V.docFirma && !s.busy ? '' : 'disabled'}>${s.busy ? 'Guardando…' : 'Firmar'}</button>
       </div>
     </div></div>`;
@@ -4117,14 +4094,14 @@ function sheetPptoImportar(s) {
   return `<div class="sheet"><div>
     <div style="font:600 23px/1.15 var(--cond)">Importar presupuesto de la obra</div>
     <div class="sub" style="margin-top:6px">Columnas: capítulo, código, resumen, unidad, medición, precio (y «origen», opcional). Los códigos PC / AD entran como contradictorios. Lo que ya exista con el mismo código se actualiza; no se borra nada.</div>
-    <button class="btn btn-gris" data-a="pptoArchivo" style="margin-top:14px;border-radius:14px">Elegir archivo CSV</button>
+    <button class="btn btn-gris" data-a="pptoArchivo" style="margin-top:14px;border-radius:var(--r-0)">Elegir archivo CSV</button>
     <div class="lbl" style="margin:14px 0 6px">O pega aquí las celdas copiadas del Excel</div>
     <textarea class="inp" data-f="pptoPegar" rows="4" placeholder="Copia las columnas en el Excel (con la fila de títulos) y pega">${esc(s.pegado || "")}</textarea>
     ${r ? (r.error ? `<div class="card" style="margin-top:12px;color:var(--rojo)">${esc(r.error)}</div>`
       : `<div class="card" style="margin-top:12px">${s.archivo ? esc(s.archivo) + ': ' : ''}<b>${r.caps.length}</b> capítulos, <b>${r.partidas.length}</b> partidas${r.contradictorios ? ' (' + r.contradictorios + ' contradictorios)' : ''}.
         ${r.avisos.length ? `<div class="tiny" style="margin-top:6px;color:var(--ambar-o)">${r.avisos.slice(0, 5).map(esc).join('<br>')}${r.avisos.length > 5 ? '<br>…' : ''}</div>` : ''}</div>`) : ''}
     <div class="row g8" style="margin-top:16px">
-      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
       <button class="btn btn-verde" data-a="pptoImportarSi" ${r && !r.error && !s.busy ? '' : 'disabled'}>${s.busy ? 'Importando…' : 'Importar'}</button>
     </div>
   </div></div>`;
@@ -4157,9 +4134,9 @@ function sheetRepReclasificar(s) {
     <select class="inp" data-f="rcCap"><option value="">— Elige —</option>${pp.caps.map((c) => `<option value="${c.id}" ${s.cap === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
     ${s.cap ? `<div class="lbl" style="margin:14px 0 6px">Partida</div>
     <select class="inp" data-f="rcPar"><option value="">— Elige —</option>${partidasDeCap(pp, s.cap).map((p) => `<option value="${p.id}" ${s.par === p.id ? 'selected' : ''}>${esc(etiquetaPartida(p))}</option>`).join('')}</select>
-    <button class="btn btn-gris" data-a="repReclasificarCrear" style="margin-top:10px;border-radius:14px" ${s.busy ? 'disabled' : ''}>Crear partida «a mano» con este texto</button>` : ''}
+    <button class="btn btn-gris" data-a="repReclasificarCrear" style="margin-top:10px;border-radius:var(--r-0)" ${s.busy ? 'disabled' : ''}>Crear partida «a mano» con este texto</button>` : ''}
     <div class="row g8" style="margin-top:16px">
-      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
       <button class="btn btn-verde" data-a="repReclasificarSi" ${s.busy ? 'disabled' : ''}>Guardar</button>
     </div>
   </div></div>`;
@@ -4583,7 +4560,7 @@ function planHoyHTML() {
       <div class="row g8" style="align-items:center"><span class="lbl" style="color:${fecha === hoy ? 'var(--verde-o)' : 'var(--t2)'}">${etiqueta}${f.hora_prevista ? ' · ' + esc(String(f.hora_prevista).slice(0, 5)) : ''}</span><span class="grow"></span>${(f.categorias || []).map((k) => `<span class="badge" style="background:rgba(20,23,15,.07);color:var(--t2)">${esc(k)}</span>`).join('')}</div>
       <div class="row g8" style="align-items:baseline;margin-top:8px"><span style="font:600 22px/1.1 var(--cond)">${esc(f.codigo || '')}</span><span style="font:600 16px/1.3 var(--sans)">${esc(f.cliente || f.obra || '')}</span></div>
       ${[f.direccion, f.poblacion].filter(Boolean).length ? `<div style="font:400 15px/1.35 var(--sans);color:var(--t2);margin-top:3px">${esc([f.direccion, f.poblacion].filter(Boolean).join(' · '))}</div>` : ''}
-      ${f.nota ? `<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#f8efdc;color:var(--ambar-o);font:500 13px/1.4 var(--sans)">${esc(f.nota)}${f.planificador ? ` <span class="tiny">· ${esc(f.planificador)}</span>` : ''}</div>` : ''}
+      ${f.nota ? `<div style="margin-top:8px;padding:8px 10px;border-radius:var(--r-0);background:#f8efdc;color:var(--ambar-o);font:500 13px/1.4 var(--sans)">${esc(f.nota)}${f.planificador ? ` <span class="tiny">· ${esc(f.planificador)}</span>` : ''}</div>` : ''}
       ${avanceLineaHTML(f.obra_id)}
       <div class="row g8" style="margin-top:10px">
         ${f.direccion ? `<a class="pill grow" style="text-align:center;padding:9px" href="${esc(urlComoLlegar([f.direccion, f.poblacion].filter(Boolean).join(', ')))}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}
@@ -6512,7 +6489,7 @@ function partidasPresuPanelHTML() {
     : partidasBuscadorHTML(est);
   return `<div style="margin-top:18px;padding-top:12px;border-top:1px solid var(--l1)">
     <div class="lbl" style="font-size:11px">Partidas de la base de precios</div>
-    <button class="btn btn-gris" data-a="partidasPresuAbrir" style="margin-top:8px;border-radius:99px">${est.abierto ? 'Cerrar el buscador de partidas' : 'Añadir partida de la base'}</button>
+    <button class="btn btn-gris" data-a="partidasPresuAbrir" style="margin-top:8px;border-radius:var(--r-0)">${est.abierto ? 'Cerrar el buscador de partidas' : 'Añadir partida de la base'}</button>
     ${cuerpo}</div>`;
 }
 /** Ajustes de precio opcionales (a 0 = sin efecto). Solo afectan a las líneas que vienen de la base de precios; el coste no cambia. */
@@ -6617,8 +6594,8 @@ function partidasBuscadorHTML(est) {
       : `<b style="color:var(--tinta)">${esc(m[2])}</b>`)).join('')}${k.cap ? `<span style="margin-left:auto">${nav('raiz', '', 'Cambiar capítulo', false)}</span>` : ''}</div>`;
   const selBase = bases.length > 1 ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">${bases.map((b) => nav('base', b.id, b.nombre, b.id === baseId)).join('')}</div>` : '';
   const tarjetas = (lista, n) => `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px">${lista.map((x) => x.n > 0
-      ? `<div data-a="partidaNav" data-id="${id}" data-n="${n}" data-g="${esc(x.clave)}" style="cursor:pointer;border:1px solid var(--l2);border-radius:14px;padding:12px;background:#fff"><div style="font:500 14px/1.3 var(--sans)">${esc(x.nombre)}</div><div class="tiny" style="margin-top:4px">${Number(x.n).toLocaleString('es-ES')} partidas</div></div>`
-      : `<div style="border:1px dashed var(--l2);border-radius:14px;padding:12px;opacity:.5"><div style="font:500 14px/1.3 var(--sans)">${esc(x.nombre)}</div><div class="tiny" style="margin-top:4px">sin partidas en la base</div></div>`).join('')}</div>`;
+      ? `<div data-a="partidaNav" data-id="${id}" data-n="${n}" data-g="${esc(x.clave)}" style="cursor:pointer;border:1px solid var(--l2);border-radius:var(--r-0);padding:12px;background:#fff"><div style="font:500 14px/1.3 var(--sans)">${esc(x.nombre)}</div><div class="tiny" style="margin-top:4px">${Number(x.n).toLocaleString('es-ES')} partidas</div></div>`
+      : `<div style="border:1px dashed var(--l2);border-radius:var(--r-0);padding:12px;opacity:.5"><div style="font:500 14px/1.3 var(--sans)">${esc(x.nombre)}</div><div class="tiny" style="margin-top:4px">sin partidas en la base</div></div>`).join('')}</div>`;
   if (k.paso === 1) return selBase + tarjetas(k.caps, 'cap');
   if (k.paso === 2) return selBase + rastro + tarjetas(k.cap.subs, 'sub');
   const chip = (n, x, on) => `<span class="chip${on ? ' on' : ''}" data-a="partidaNav" data-id="${id}" data-n="${n}" data-g="${esc(x.clave)}">${esc(x.nombre)} · ${Number(x.n).toLocaleString('es-ES')}</span>`;
@@ -6834,8 +6811,8 @@ function render() {
   if (V.user && ficharPend) html += ficharDeshacerHTML();
   if (V.sheet) { try { html += sheet(); } catch (e) { V.sheet = null; } }
   app.innerHTML = html;
-  // Valores y componentes de css/bensol.css (fase 3): Hoy, parte y, desde la auditoría INF-003, listas de Obras, Partes y Horas.
-  app.classList.toggle('bs', ['hoy', 'p1', 'p2', 'p3', 'pEdit', 'obras', 'partes', 'horas'].includes(v));
+  // Valores y componentes de css/bensol.css en toda la app con sesión.
+  app.classList.toggle('bs', !['login', 'pin'].includes(v));   // todas las pantallas con sesión (auditoría INF-003)
   // Clicables en <div>/<span> (≈310): botón para el lector de pantalla y el teclado (Intro/Espacio, ver keydown).
   app.querySelectorAll('div[data-a]:not([role]),span[data-a]:not([role])').forEach((el) => { el.setAttribute('role', 'button'); el.tabIndex = 0; });
   escenasAnimar();
@@ -7094,7 +7071,7 @@ function vHoy() {
         <div class="tiny" style="margin-top:4px">${fx ? 'Entrada ' + hhmm(fx.entrada) + ' · ' + durMin(minEntre(fx.entrada, new Date().toISOString())) : (minutosDia(x.id, hoyISO()) ? 'Hoy ' + durMin(minutosDia(x.id, hoyISO())) + ' · fuera' : 'Sin fichar')}</div></div>
         <button class="pill ${fx ? '' : 'pill-verde'}" data-a="pedirFichaje" data-id="${x.id}">${ficharPend && ficharPend.userId === x.id ? 'Deshacer' : fx ? 'Salida' : 'Entrada'}</button>
       </div>`; }).join('')}</div>`
-    : ((V.planMio || []).some((f) => f.fecha === hoyISO()) ? '' : `<div style="margin-top:16px;padding:15px;border-radius:16px;border:1px dashed var(--l2);font:400 13px/1.5 var(--sans);color:var(--t2)">Los partes de trabajo los crea el jefe de obra, o tú mismo el día que estés planificado en una obra. Lo que siempre toca es fichar bien tus horas.</div>`)}
+    : ((V.planMio || []).some((f) => f.fecha === hoyISO()) ? '' : `<div style="margin-top:16px;padding:15px;border-radius:var(--r-0);border:1px dashed var(--l2);font:400 13px/1.5 var(--sans);color:var(--t2)">Los partes de trabajo los crea el jefe de obra, o tú mismo el día que estés planificado en una obra. Lo que siempre toca es fichar bien tus horas.</div>`)}
   </div></div>`;
 }
 
@@ -7272,9 +7249,9 @@ function vObra() {
     ${puedeCrear() || veCostes() ? docsObraHTML(o) : ''}
     <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin:22px 0 10px">Partes de esta obra</div>
     ${partes.length ? partes.map(cardParte).join('') : '<div class="card"><div class="sub">Todavía no hay partes en esta obra.</div></div>'}
-    ${puedeCrear() ? `<button class="btn btn-gris" data-a="cerrarObra" data-id="${o.id}" style="margin-top:14px;border-radius:99px">${obraCerrada(o) ? 'Reabrir obra' : 'Marcar obra como cerrada'}</button>
-    ${partes.some((p) => p.estado !== 'anulado') ? `<button class="btn btn-gris" data-a="moverPartesObra" data-id="${o.id}" style="margin-top:10px;border-radius:99px">Mover todos los partes a otra obra</button>` : ''}
-    <button class="btn" data-a="borrarObra" data-id="${o.id}" style="margin-top:10px;border-radius:99px;background:none;color:var(--rojo);box-shadow:inset 0 0 0 1.5px var(--rojo)">Borrar obra</button>
+    ${puedeCrear() ? `<button class="btn btn-gris" data-a="cerrarObra" data-id="${o.id}" style="margin-top:14px;border-radius:var(--r-0)">${obraCerrada(o) ? 'Reabrir obra' : 'Marcar obra como cerrada'}</button>
+    ${partes.some((p) => p.estado !== 'anulado') ? `<button class="btn btn-gris" data-a="moverPartesObra" data-id="${o.id}" style="margin-top:10px;border-radius:var(--r-0)">Mover todos los partes a otra obra</button>` : ''}
+    <button class="btn" data-a="borrarObra" data-id="${o.id}" style="margin-top:10px;border-radius:var(--r-0);background:none;color:var(--rojo);box-shadow:inset 0 0 0 1.5px var(--rojo)">Borrar obra</button>
     <div class="tiny" style="text-align:center;margin-top:8px">Solo se puede borrar una obra sin partes ni horas. Si se creó dos veces, borra la que esté vacía.</div>` : ''}
   </div>`;
 }
@@ -7442,8 +7419,8 @@ function docsObraHTML(o) {
   const fila = (d, i) => {
     const url = V.obraDocsUrls[d.ruta];
     const miniatura = d.es_imagen && url
-      ? `<div style="width:46px;height:46px;border-radius:10px;flex:none;background:#2b3024 center/cover no-repeat;background-image:url('${url}')"></div>`
-      : `<div style="width:46px;height:46px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;background:rgba(20,23,15,.06);font:600 11px var(--sans);color:var(--t2)">${d.es_imagen ? 'FOTO' : 'PDF'}</div>`;
+      ? `<div style="width:46px;height:46px;border-radius:var(--r-0);flex:none;background:#2b3024 center/cover no-repeat;background-image:url('${url}')"></div>`
+      : `<div style="width:46px;height:46px;border-radius:var(--r-0);flex:none;display:flex;align-items:center;justify-content:center;background:rgba(20,23,15,.06);font:600 11px var(--sans);color:var(--t2)">${d.es_imagen ? 'FOTO' : 'PDF'}</div>`;
     const cuerpo = `${miniatura}
       <div class="grow">
         <div class="row g8"><span class="badge" style="background:rgba(20,23,15,.06);color:var(--tinta)">${esc(docTipoNombre(d.tipo))}</span><span class="tiny" style="white-space:nowrap">${d.fecha ? fechaCorta(d.fecha + 'T12:00') : ''}</span></div>
@@ -8139,7 +8116,7 @@ function vImputarGrupo() {
     <div class="lbl" style="margin-bottom:8px">Quiénes estuvieron (desmarca quien no)</div>
     <div class="col g8" style="margin-bottom:18px">
       ${cand.map((x) => { const on = sel.includes(x.u.id); return `<div class="card row" data-a="impGrupoToggle" data-id="${x.u.id}" style="padding:12px 14px;cursor:pointer">
-        <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:#fff;background:${on ? 'var(--verde)' : 'transparent'};border:1.5px solid ${on ? 'var(--verde)' : 'rgba(20,23,15,.25)'}">${on ? '✓' : ''}</div>
+        <div style="width:22px;height:22px;border-radius:var(--r-0);flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:#fff;background:${on ? 'var(--verde)' : 'transparent'};border:1.5px solid ${on ? 'var(--verde)' : 'rgba(20,23,15,.25)'}">${on ? '✓' : ''}</div>
         <div class="grow" style="font:500 15px var(--sans)">${esc(x.u.nombre)}</div>
         <div class="tiny">${durMin(x.restante)} pendiente</div>
       </div>`; }).join('')}
@@ -8148,7 +8125,7 @@ function vImputarGrupo() {
       <div class="lbl">Reparto</div>
       <div class="tiny"><span data-num="grupoAsignado">${durMin(asignado)}</span> de ${durMin(tope)} · <span data-num="grupoLibre">${durMin(libre)}</span> sin repartir</div>
     </div>
-    ${V.impGrupoNota ? `<div style="margin-bottom:10px;padding:9px 12px;border-radius:12px;background:#e3efe5;color:var(--verde-o);font:500 13px/1.4 var(--sans)">${esc(V.impGrupoNota)}</div>` : ''}
+    ${V.impGrupoNota ? `<div style="margin-bottom:10px;padding:9px 12px;border-radius:var(--r-0);background:#e3efe5;color:var(--verde-o);font:500 13px/1.4 var(--sans)">${esc(V.impGrupoNota)}</div>` : ''}
     ${lineas.map((l, i) => `<div class="card" style="margin-bottom:10px">
       <div class="wrap">${IMP_CATS.map(([c, lab]) => `<div class="chip ${l.categoria === c ? 'on' : ''}" data-a="impGrupoCat" data-i="${i}" data-c="${c}">${lab}</div>`).join('')}</div>
       ${l.categoria === 'obra' ? `<div class="lbl" style="margin:12px 0 7px">Obra</div>
@@ -8157,7 +8134,7 @@ function vImputarGrupo() {
       ${relojHTML('impGrupo', i, l.minutos || 0, RELOJ_MAX_DEFECTO, seleccionados.length > 0, 15)}
       ${lineas.length > 1 ? `<button class="pill pill-rojo" data-a="impGrupoDelLinea" data-i="${i}" style="display:block;margin:2px auto 0">Quitar línea</button>` : ''}
     </div>`).join('')}
-    <button class="btn btn-gris" data-a="impGrupoAddLinea" style="border-radius:14px;margin-top:4px">+ Añadir categoría</button>
+    <button class="btn btn-gris" data-a="impGrupoAddLinea" style="border-radius:var(--r-0);margin-top:4px">+ Añadir categoría</button>
     ${exceso ? `<div class="tiny" style="text-align:center;color:var(--rojo);margin-top:10px">El total supera lo pendiente de alguien del grupo. Baja el tiempo o desmárcalo.</div>` : ''}
     ` : `<div class="card"><div class="sub">Nadie tiene horas pendientes de imputar este día.</div></div>`}
   </div>
@@ -8201,7 +8178,7 @@ function vImputarEmpleado() {
       ${relojHTML('imp', i, l.minutos || 0, RELOJ_MAX_DEFECTO, editable, 15)}
       ${editable ? `<button class="pill pill-rojo" data-a="impDelLinea" data-i="${i}" style="display:block;margin:2px auto 0">Quitar línea</button>` : ''}
     </div>`).join('') : '<div class="card"><div class="sub">Sin líneas. Añade las categorías donde estuvo.</div></div>') : ''}
-    ${editable ? '<button class="btn btn-gris" data-a="impAddLinea" style="border-radius:14px;margin-top:4px">+ Añadir categoría</button>' : ''}
+    ${editable ? '<button class="btn btn-gris" data-a="impAddLinea" style="border-radius:var(--r-0);margin-top:4px">+ Añadir categoría</button>' : ''}
   </div>
   ${editable ? `<div style="flex:none;padding:12px 20px calc(12px + var(--safe-b));background:rgba(247,246,243,.96);border-top:1px solid var(--l1)">
     ${exceso ? `<div class="tiny" style="text-align:center;color:var(--rojo);margin-bottom:8px">Excede la disponibilidad en ${durMin(imp - disp)}. Ajusta antes de guardar.</div>` : ''}
@@ -8318,7 +8295,7 @@ function vEmpleado() {
     </div>` : ''}
 
     <div class="tiny" style="margin-top:14px">${altaEmp(row) ? 'Alta: ' + fechaConAnio(altaEmp(row)) : ''}${row && row.fecha_baja ? ' · Baja: ' + fechaConAnio(row.fecha_baja + 'T12:00') : ''}</div>
-    <button class="btn btn-gris" data-a="abrirPlanilla" data-id="${V.empEmp}" style="margin-top:16px;border-radius:14px">Ver planilla de horas</button>` : `<div class="tiny" style="margin-top:16px">Al guardar se crea el perfil. Para que pueda iniciar sesión hay que crear su acceso (te lo indicaremos).</div>`}
+    <button class="btn btn-gris" data-a="abrirPlanilla" data-id="${V.empEmp}" style="margin-top:16px;border-radius:var(--r-0)">Ver planilla de horas</button>` : `<div class="tiny" style="margin-top:16px">Al guardar se crea el perfil. Para que pueda iniciar sesión hay que crear su acceso (te lo indicaremos).</div>`}
   </div>`;
 }
 
@@ -8693,7 +8670,7 @@ function vAjustes() {
     ${esAdmin() ? vCopiasSeguridad() : ''}
     ${esAdmin() ? vListaCompraAjustes() : ''}
 
-    <button class="btn btn-gris" data-a="instalar" style="margin-top:20px;border-radius:99px">Instalar en la pantalla de inicio</button>
+    <button class="btn btn-gris" data-a="instalar" style="margin-top:20px;border-radius:var(--r-0)">Instalar en la pantalla de inicio</button>
     <div class="lbl" style="text-align:center;margin-top:18px">Versión ${APP_VERSION} · datos sincronizados</div>
   </div>`;
 }
@@ -8816,8 +8793,8 @@ function vP1() {
     <div class="tiny" style="margin-bottom:18px">${d.fecha === hoyISO() ? 'Hoy. Cámbiala si el parte es de otro día.' : 'Parte de un día anterior. Las horas salen de las imputaciones de ese día.'}</div>
     ${(() => { const rep = partesMismoDia(d.obraId, d.fecha); return rep.length ? `<div class="card" style="margin:-8px 0 18px;padding:11px 13px;background:#f6eddb;color:var(--ambar-o);font:500 13px/1.35 var(--sans)">Ya hay ${rep.length === 1 ? 'un parte' : rep.length + ' partes'} de esta obra para este día (${rep.map((p) => esc(p.ref)).join(', ')}). Sigue solo si es otro distinto.</div>` : ''; })()}
     `}
-    ${(() => { const u = !ed && !String(d.desc || '').trim() && !d.mats.length ? ultimoParteDe(d.obraId, d.fecha) : null; return u ? `<button type="button" class="fila" data-a="parteComoUltimo" style="margin-bottom:18px"><span class="grow">Como el último parte<small>${esc(fechaCorta(u.fecha))} · copia trabajos y materiales</small></span></button>` : ''; })()}
-    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><label class="lbl" for="parte-desc">Trabajos realizados</label>${dictarBtn('desc')}</div>
+    ${(() => { const u = !ed && !String(d.desc || '').trim() && !d.mats.length ? ultimoParteDe(d.obraId, d.fecha) : null; return u ? `<button type="button" class="fila sep-abajo" data-a="parteComoUltimo"><span class="grow">Como el último parte<small>${esc(fechaCorta(u.fecha))} · copia trabajos y materiales</small></span></button>` : ''; })()}
+    <div class="campo-cab"><label class="lbl" for="parte-desc">Trabajos realizados</label>${dictarBtn('desc')}</div>
     <textarea class="inp" id="parte-desc" data-f="desc" rows="4" placeholder="Qué se ha hecho hoy en la obra...">${esc(d.desc)}</textarea>
     ${!ed ? repartoParteHTML(d) : ed.repOrig.length ? (Math.abs(total - ed.totalOrig) > 0.01 ? `<div class="card" style="margin-top:18px;padding:11px 13px;background:#f6eddb;color:var(--ambar-o);font:500 13px/1.35 var(--sans)">Has cambiado el total de horas (${fmtH(ed.totalOrig)} h → ${fmtH(total)} h). Revisa el reparto por partidas.</div>` : '') + repartoParteHTML(d) : ''}
     ${ed ? '' : zonaParteHTML(d)}
@@ -8832,7 +8809,7 @@ function vP1() {
     <div class="card" style="padding:0;overflow:hidden">
       ${(puedeCrear() ? equipo() : equipo().filter((uu) => uu.id === V.user.id)).map((uu, i) => { const id = uu.id; const on = d.incluidos.includes(id); return `<div style="padding:12px 13px;${i ? 'border-top:1px solid var(--l1)' : ''}">
         <div class="row" data-a="togglePersona" data-id="${id}" style="gap:10px;cursor:pointer;padding:4px 0">
-          <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:#fff;background:${on ? 'var(--verde)' : 'transparent'};border:1.5px solid ${on ? 'var(--verde)' : 'rgba(20,23,15,.5)'}">${on ? '✓' : ''}</div>
+          <div style="width:22px;height:22px;border-radius:var(--r-0);flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:#fff;background:${on ? 'var(--verde)' : 'transparent'};border:1.5px solid ${on ? 'var(--verde)' : 'rgba(20,23,15,.5)'}">${on ? '✓' : ''}</div>
           <div class="grow" style="font:500 15px/1.1 var(--sans);color:${on ? 'var(--tinta)' : 'var(--t2)'}">${esc(uu.nombre)}</div>
           <div class="num" data-num="parteHoras" data-id="${id}" style="font-size:16px;color:${on ? 'var(--tinta)' : 'var(--t2)'}">${on ? fmtH(d.horas[id] || 0) + ' h' : 'tocar para incluir'}</div>
         </div>
@@ -8849,7 +8826,7 @@ function vP1() {
       ${abierto ? lista.map((id) => { const on = d.incluidos.includes(id); return `<div style="padding:12px 13px;border-top:1px solid var(--l1)">
         <div class="row" style="gap:10px;padding:4px 0;align-items:center">
           <div class="row grow" data-a="togglePersona" data-id="${esc(id)}" style="gap:10px;cursor:pointer;align-items:center">
-            <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:var(--tinta);background:${on ? 'var(--ambar)' : 'transparent'};border:1.5px solid ${on ? 'var(--ambar)' : 'rgba(20,23,15,.5)'}">${on ? '✓' : ''}</div>
+            <div style="width:22px;height:22px;border-radius:var(--r-0);flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:var(--tinta);background:${on ? 'var(--ambar)' : 'transparent'};border:1.5px solid ${on ? 'var(--ambar)' : 'rgba(20,23,15,.5)'}">${on ? '✓' : ''}</div>
             <div class="grow" style="font:500 15px/1.1 var(--sans);color:${on ? 'var(--tinta)' : 'var(--t2)'}">${esc(etiquetaExterno(id))}</div>
             <div class="num" data-num="parteHoras" data-id="${esc(id)}" style="font-size:16px;color:${on ? 'var(--tinta)' : 'var(--t2)'}">${on ? fmtH(d.horas[id] || 0) + ' h' : 'tocar para incluir'}</div>
           </div>
@@ -8900,7 +8877,7 @@ function vP1() {
     ${d.nivel !== 'Sin incidencias' ? `<textarea class="inp" data-f="inc" rows="3" style="margin-top:10px" placeholder="Qué ha pasado, a quién afecta y qué hace falta para resolverlo...">${esc(d.inc)}</textarea>` : ''}
 
     <div class="lbl" style="margin:22px 0 8px">Observaciones <span class="tiny">(opcional)</span></div>
-    <div style="text-align:right;margin-bottom:6px">${dictarBtn('obsTrabajo')}</div>
+    <div class="a-dcha">${dictarBtn('obsTrabajo')}</div>
     <textarea class="inp" data-f="obsTrabajo" rows="3" aria-label="Observaciones para la oficina" placeholder="Notas para la oficina: lo que queda pendiente, avisos… (no salen en el PDF del cliente)">${esc(d.obsTrabajo || '')}</textarea>
 
     <div class="row" style="justify-content:space-between;margin:22px 0 8px">
@@ -9041,14 +9018,14 @@ function docParteHTML(d, previa) {
       <div class="tot"><div>Total horas</div><div>${fmtH(total)} h</div></div>
       ${d.mats.filter((m) => m.nombre && m.nombre.trim()).length ? `<div class="hr"></div><div class="lbl" style="margin-bottom:7px">Materiales utilizados</div>
         ${d.mats.filter((m) => m.nombre && m.nombre.trim()).map((m) => `<div class="fila"><div>${esc(m.nombre)}</div><span>${m.cant ? esc(m.cant) : '—'}</span></div>`).join('')}` : ''}
-      ${d.nivel !== 'Sin incidencias' ? `<div style="margin-top:14px;padding:11px 13px;border-radius:8px;background:var(--rojo-cl)">
+      ${d.nivel !== 'Sin incidencias' ? `<div style="margin-top:14px;padding:11px 13px;border-radius:var(--r-0);background:var(--rojo-cl)">
         <div class="lbl" style="color:var(--rojo)">Incidencia · ${esc(d.nivel)}</div>
         <div style="font:400 13px/1.45 var(--sans);color:rgba(20,23,15,.78);margin-top:6px">${esc(d.inc || '—')}</div></div>` : ''}
       ${d.adjuntos.length ? `<div class="lbl" style="margin:14px 0 7px">Adjuntos · ${d.adjuntos.length}</div>
-        <div class="wrap">${d.adjuntos.map((a) => a.img ? `<img src="${a.data}" style="width:64px;height:64px;object-fit:cover;border-radius:6px">` : `<div class="tiny" style="padding:8px 10px;background:#efede6;border-radius:6px">${esc(a.nombre)}</div>`).join('')}</div>` : ''}
+        <div class="wrap">${d.adjuntos.map((a) => a.img ? `<img src="${a.data}" style="width:64px;height:64px;object-fit:cover;border-radius:var(--r-0)">` : `<div class="tiny" style="padding:8px 10px;background:#efede6;border-radius:var(--r-0)">${esc(a.nombre)}</div>`).join('')}</div>` : ''}
       ${d.pedirFirma ? `<div class="hr"></div>
       <div class="lbl">Conforme el cliente</div>
-      ${previa && !d.firma && !d.clienteAusente ? '<div style="margin-top:8px;height:64px;border:1.5px dashed rgba(20,23,15,.3);border-radius:8px;display:flex;align-items:center;justify-content:center;font:600 13px var(--sans);color:var(--t2);letter-spacing:.04em">FIRMA PENDIENTE</div>' : d.clienteAusente ? '<div class="sub" style="font-size:13px;margin-top:4px">Cliente no presente en la finalización de los trabajos. Parte emitido sin firma del cliente.</div>' : (imgFirma(d.firma) ? `<img src="${esc(imgFirma(d.firma))}" style="width:100%;max-height:90px;object-fit:contain;margin-top:4px">` : '')}
+      ${previa && !d.firma && !d.clienteAusente ? '<div style="margin-top:8px;height:64px;border:1.5px dashed rgba(20,23,15,.3);border-radius:var(--r-0);display:flex;align-items:center;justify-content:center;font:600 13px var(--sans);color:var(--t2);letter-spacing:.04em">FIRMA PENDIENTE</div>' : d.clienteAusente ? '<div class="sub" style="font-size:13px;margin-top:4px">Cliente no presente en la finalización de los trabajos. Parte emitido sin firma del cliente.</div>' : (imgFirma(d.firma) ? `<img src="${esc(imgFirma(d.firma))}" style="width:100%;max-height:90px;object-fit:contain;margin-top:4px">` : '')}
       <div class="tiny" style="margin-top:2px">${d.clienteAusente ? 'Sin firma' : esc(d.firmante || 'Firmado por el cliente')} · ${new Date().toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
     </div>`;
 }
@@ -9068,7 +9045,7 @@ function vP3() {
     <div class="lbl" style="margin:20px 0 8px">Enviar PDF a</div>
     <input class="inp" data-f="email" value="${esc(d.email)}" type="email" inputmode="email" autocapitalize="off" placeholder="cliente@correo.es">
     <div class="sub" style="font-size:12px;margin-top:10px">${d.pedirFirma ? 'Al pulsar «Firmar y enviar informe», el PDF firmado llega' : 'Al pulsar «Guardar y enviar informe», el PDF llega'} a este correo desde noreply@bensolic.es. Viene puesto el correo de la obra; si está vacío, escríbelo.</div>
-    <button class="btn btn-gris" data-a="guardarEnviar" data-enviar="" style="margin-top:14px;border-radius:99px" ${V.parteBusy ? 'disabled' : ''}>Guardar sin enviar</button>
+    <button class="btn btn-gris" data-a="guardarEnviar" data-enviar="" style="margin-top:14px;border-radius:var(--r-0)" ${V.parteBusy ? 'disabled' : ''}>Guardar sin enviar</button>
   </div>
   <div style="flex:none;padding:14px 20px calc(14px + var(--safe-b));background:rgba(247,246,243,.96);border-top:1px solid var(--l1)">
     <button class="btn btn-verde" data-a="guardarEnviar" data-enviar="1" ${V.parteBusy ? 'disabled' : ''}>${V.parteBusy ? 'Guardando…' : d.pedirFirma ? 'Firmar y enviar informe' : 'Guardar y enviar informe'}</button>
@@ -10372,7 +10349,7 @@ function costeMargenHTML(coste, venta, sinCoste, ventaSinDto, cat) {
   const dtoMax = (mg) => Math.max(0, Math.round((1 - c / (base * (1 - mg / 100))) * 1000) / 10);
   const fv = cat === 'solar';
   const bien = fv ? pct >= MARGEN_OBJETIVO_FV : m >= 0;
-  return `<div style="margin-top:10px;padding:9px 11px;border-radius:12px;background:rgba(20,23,15,.045)">
+  return `<div style="margin-top:10px;padding:9px 11px;border-radius:var(--r-0);background:rgba(20,23,15,.045)">
     <div class="row" style="justify-content:space-between">
       <span class="tiny" style="font-size:12px">Interno · coste ${eur(c)} · venta ${eur(v)}${sinCoste ? ' · ' + sinCoste + ' línea' + (sinCoste === 1 ? '' : 's') + ' sin coste' : ''}</span>
       <span class="tiny" style="font-size:12px;font-weight:600;color:${bien ? 'var(--verde-o)' : 'var(--rojo)'}">beneficio ${eur(m)} · margen ${String(pct).replace('.', ',')} %${fv ? ' (objetivo ' + MARGEN_OBJETIVO_FV + ' %)' : ''}</span>
@@ -10455,7 +10432,7 @@ function presuPanelHTML() {
       ${opcionesAeroHTML()}
       ${(d.incidencias || []).concat(Object.keys(p.fusion || {}).flatMap((c) => p.fusion[c].incidencias || [])).length ? `<div style="margin-top:12px">${(d.incidencias || []).concat(Object.keys(p.fusion || {}).flatMap((c) => p.fusion[c].incidencias || [])).map((i) => `<div class="tiny" style="margin-top:6px;color:${i.nivel === 'error' ? 'var(--rojo)' : 'var(--ambar-o)'}">${i.nivel === 'error' ? '⚠' : '·'} ${esc(i.mensaje)}</div>`).join('')}</div>` : ''}
 
-      ${!(d.lineas || []).length ? `<div class="sub" style="margin-top:14px;padding:12px 14px;border-radius:12px;background:rgba(20,23,15,.045)">${enLibre() ? 'Presupuesto vacío: busca abajo en el catálogo o crea un concepto nuevo. Cada línea que añadas aparece aquí con su precio.' : 'El motor no ha propuesto ninguna línea.'}</div>` : ''}
+      ${!(d.lineas || []).length ? `<div class="sub" style="margin-top:14px;padding:12px 14px;border-radius:var(--r-0);background:rgba(20,23,15,.045)">${enLibre() ? 'Presupuesto vacío: busca abajo en el catálogo o crea un concepto nuevo. Cada línea que añadas aparece aquí con su precio.' : 'El motor no ha propuesto ninguna línea.'}</div>` : ''}
       ${grupos.map((g) => `${grupos.length > 1 ? `<div style="margin-top:24px;padding-top:12px;border-top:3px solid var(--tinta)"><div style="font:600 19px/1.1 var(--cond)">${esc(g.titulo)}</div>${g.total != null ? `<div class="tiny" style="margin-top:3px">${eur(g.total)} sin IVA</div>` : ''}</div>` : ''}${g.secciones.map((s) => `<div style="margin-top:16px">
         <div class="lbl" style="font-size:11px">${esc(s.nombre)}</div>
         ${s.lineas.map((l) => `<div style="padding:9px 0;border-bottom:1px solid var(--l1)">
@@ -10469,9 +10446,9 @@ function presuPanelHTML() {
         </div>`).join('')}
         ${conCapitulos ? `<div class="row" style="justify-content:space-between;margin-top:8px"><span class="tiny" style="font-weight:600">Subtotal ${esc(s.nombre)}</span><span class="num" style="font-size:14px">${eur(s.lineas.reduce((t, l) => t + importeLinea(l), 0))}</span></div>` : ''}
       </div>`).join('')}`).join('')}
-      ${conCapitulos && secciones.length > 1 ? `<div style="margin-top:18px;padding:10px 12px;border-radius:12px;background:rgba(20,23,15,.045)"><div class="lbl" style="font-size:11px">Resumen por capítulos</div>
+      ${conCapitulos && secciones.length > 1 ? `<div style="margin-top:18px;padding:10px 12px;border-radius:var(--r-0);background:rgba(20,23,15,.045)"><div class="lbl" style="font-size:11px">Resumen por capítulos</div>
         ${secciones.map((x) => `<div class="row tiny" style="justify-content:space-between;gap:10px;margin-top:6px"><span>${esc(x.nombre)}</span><span style="font-weight:600">${eur(x.lineas.reduce((t, l) => t + importeLinea(l), 0))}</span></div>`).join('')}</div>` : ''}
-      ${(p.quitadas || []).length ? `<div style="margin-top:14px;padding:10px 12px;border-radius:12px;background:rgba(20,23,15,.045)">
+      ${(p.quitadas || []).length ? `<div style="margin-top:14px;padding:10px 12px;border-radius:var(--r-0);background:rgba(20,23,15,.045)">
         <div class="lbl" style="font-size:11px">Quitadas de este presupuesto · ${(p.quitadas || []).length}</div>
         ${(p.quitadas || []).map((k) => `<div class="row tiny" style="justify-content:space-between;gap:10px;margin-top:6px"><span style="text-decoration:line-through;color:var(--t2)">${esc(k.split('|').slice(1).join('|') || k)}</span><span data-a="presuRecuperarLinea" data-clave="${esc(k)}" style="color:var(--verde-o);cursor:pointer;flex:none">Recuperar</span></div>`).join('')}
       </div>` : ''}
@@ -10682,7 +10659,7 @@ function opcionesAeroHTML() {
   const p = t.holder;
   const ficha = fichaVisitaActual('aerotermia');
   const actual = (p.opcion && p.opcion.marca_aerotermia) || (ficha && ficha.datos && ficha.datos.marca_aerotermia) || (enSuelto() && V.suelto.marca_aerotermia) || 'vaillant';
-  return `<div style="margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(20,23,15,.045)">
+  return `<div style="margin-top:12px;padding:10px 12px;border-radius:var(--r-0);background:rgba(20,23,15,.045)">
     ${t.conjunto ? '<div class="lbl" style="font-size:11px;margin-bottom:8px;color:var(--verde-o)">Aerotermia · dentro del conjunto</div>' : ''}
     <div class="row g8" style="align-items:center;flex-wrap:wrap">
       <span class="lbl" style="font-size:11px">Bomba de calor</span>
@@ -10724,7 +10701,7 @@ function opcionesMarcaHTML() {
   const t = fvObjetivo(); if (!t) return '';
   const p = t.holder;
   const actual = (p.opcion && p.opcion.inversor_marca) || marcaBaseFV();
-  return `<div style="margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(20,23,15,.045)">
+  return `<div style="margin-top:12px;padding:10px 12px;border-radius:var(--r-0);background:rgba(20,23,15,.045)">
     ${t.conjunto ? '<div class="lbl" style="font-size:11px;margin-bottom:8px;color:var(--verde-o)">Paneles solares · dentro del conjunto</div>' : ''}
     <div class="row g8" style="align-items:center;flex-wrap:wrap">
       <span class="lbl" style="font-size:11px">Opción con</span>
@@ -11218,7 +11195,7 @@ function fv2DesgloseSheetHTML(s) {
     ${r.completo ? '' : '<div class="tiny" style="margin-top:10px;color:var(--ambar-o)">Esta línea es de antes de este cambio: lo que se quite seguirá en la descripción larga para el cliente. Retócala a mano si hace falta.</div>'}
     <div id="fvd-pie" class="tiny" style="margin-top:12px;color:var(--tinta);font-size:14px">${fv2PieHTML(r)}</div>
     <div class="row g8" style="margin-top:14px">
-      <button class="btn btn-gris" data-a="fv2DesgloseVolver" style="border-radius:99px">Cancelar</button>
+      <button class="btn btn-gris" data-a="fv2DesgloseVolver" style="border-radius:var(--r-0)">Cancelar</button>
       <button class="btn btn-verde" data-a="fv2DesgloseAplicar">Aplicar</button>
     </div>
   </div></div>`;
@@ -11457,7 +11434,7 @@ function docsClienteHTML(c) {
   if (!(esAdmin() || puedeCrear() || rol() === 'presupuestos')) return '';
   const docs = V.cliDocs[c.id]; const err = V.cliDocsError[c.id];
   const fila = (d) => { const url = V.cliDocsUrls[d.ruta]; const conf = V.confirmarBorrarCliDoc === d.id;
-    const cuerpo = `${d.es_imagen && url ? `<div style="width:46px;height:46px;border-radius:10px;flex:none;background:#2b3024 center/cover no-repeat;background-image:url('${url}')"></div>` : `<div style="width:46px;height:46px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;background:rgba(20,23,15,.06);font:600 11px var(--sans);color:var(--t2)">${d.es_imagen ? 'FOTO' : 'PDF'}</div>`}
+    const cuerpo = `${d.es_imagen && url ? `<div style="width:46px;height:46px;border-radius:var(--r-0);flex:none;background:#2b3024 center/cover no-repeat;background-image:url('${url}')"></div>` : `<div style="width:46px;height:46px;border-radius:var(--r-0);flex:none;display:flex;align-items:center;justify-content:center;background:rgba(20,23,15,.06);font:600 11px var(--sans);color:var(--t2)">${d.es_imagen ? 'FOTO' : 'PDF'}</div>`}
       <div class="grow" style="min-width:0"><div class="row g8"><span class="badge" style="background:rgba(20,23,15,.06);color:var(--tinta)">${esc(cliDocTipoNombre(d.tipo))}</span><span class="tiny">${fechaCorta(d.creado_en)}</span></div>
       <div class="ell" style="font:500 14px/1.25 var(--sans);margin-top:5px">${esc(d.nombre || 'Documento')}</div></div>`;
     return `<div class="row" style="gap:10px;padding:10px 0;border-top:1px solid var(--l1)">
@@ -11640,7 +11617,7 @@ function presuCategoriaSheetHTML(s) {
     <div class="tiny" style="margin-top:6px">Cambia la cabecera del PDF y cómo se agrupan las líneas. Las líneas y los precios no se tocan. Si ya está en Teamleader, la oportunidad se mueve al embudo de la categoría nueva.</div>
     <div class="lista-obras" style="margin-top:12px">${vSchemas.CATEGORIAS.filter((c) => !c.oculto || (d && d.categoria === c.key)).map((c) => `<button class="fila-obra" data-a="presuCatDe" data-cat="${c.key}" ${s.busy ? 'disabled' : ''}>${esc(nombreCatPresu(c.key))}${d && d.categoria === c.key ? '<small>✓ la de ahora</small>' : ''}</button>`).join('')}</div>
     ${s.busy ? '<div class="sub" style="margin-top:8px;color:var(--verde-o)">Cambiando…</div>' : ''}
-    <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:14px">Cancelar</button>
+    <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0);margin-top:14px">Cancelar</button>
   </div></div>`;
 }
 function presuClienteSheetHTML(s) {
@@ -11653,7 +11630,7 @@ function presuClienteSheetHTML(s) {
     <div class="tiny" style="margin-top:6px">Abajo, los clientes de la app. El botón CRM busca en Teamleader, particulares y empresas, y se lo trae a la app.${s.modo === 'copia' ? ' Al elegirlo se crea un presupuesto <b>nuevo</b> para ese cliente con las mismas líneas, y se sube a Teamleader como oportunidad y oferta nuevas. El de ahora se queda como está.' : ''}</div>
     <div class="lista-obras" id="presu-cli-lista">${presuCliListaHTML(s)}</div>
     ${s.busy ? '<div class="sub" style="margin-top:8px;color:var(--verde-o)">Un momento…</div>' : ''}
-    <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:14px">Cancelar</button>
+    <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0);margin-top:14px">Cancelar</button>
   </div></div>`;
 }
 A.presuCliBuscar = (t) => {
@@ -11788,7 +11765,7 @@ function sincronizarEnlace() {
   } catch (_) { /* sin history (vista embebida) se sigue igual */ }
 }
 const abrirAparteBtn = () => (window.innerWidth >= 600
-  ? '<button class="btn btn-gris" data-a="presuAbrirAparte" style="border-radius:99px" title="Abre este presupuesto en otra ventana, para ponerlo al lado de otro">Abrir aparte</button>'
+  ? '<button class="btn btn-gris" data-a="presuAbrirAparte" style="border-radius:var(--r-0)" title="Abre este presupuesto en otra ventana, para ponerlo al lado de otro">Abrir aparte</button>'
   : '');
 A.abrirAparte = () => {
   const url = location.href.replace(/#.*$/, '') + enlaceDePantalla();
@@ -12218,7 +12195,7 @@ function paqueteGestoriaHTML(s) {
     ${pend.length ? `<div class="lbl" style="margin-top:12px">Pendientes de revisar (no van en el paquete)</div>
       <div class="tiny" style="margin-top:4px">${pend.map((p) => esc([p.fecha ? fechaCorta(p.fecha) : '', p.proveedor || 'Sin leer', p.numero, p.total != null ? eur(p.total) : ''].filter(Boolean).join(' · '))).join('<br>')}</div>` : ''}
     <div class="row g8" style="margin-top:16px">
-      <button class="btn btn-gris" data-a="facturasLista" style="border-radius:99px;width:auto;flex:none;padding:15px 22px">‹ Facturas</button>
+      <button class="btn btn-gris" data-a="facturasLista" style="border-radius:var(--r-0);width:auto;flex:none;padding:15px 22px">‹ Facturas</button>
       <button class="btn btn-verde" data-a="paqueteGenerar" ${s.busy ? 'disabled' : ''} style="font-size:14px">${s.busy ? 'Preparando… (puede tardar)' : r ? 'Volver a generar' : 'Generar paquete'}</button>
     </div>
   </div></div>`;
@@ -12252,7 +12229,7 @@ function librosIvaHTML(s) {
     <div class="ag-seg" style="margin-top:8px">${trims}</div>
     ${s.error ? `<div class="sub" style="margin-top:12px;color:var(--rojo)">${esc(s.error)}</div>` : ''}
     <div class="row g8" style="margin-top:16px">
-      <button class="btn btn-gris" data-a="tesoreria" style="border-radius:99px;width:auto;flex:none;padding:15px 22px">‹ Tesorería</button>
+      <button class="btn btn-gris" data-a="tesoreria" style="border-radius:var(--r-0);width:auto;flex:none;padding:15px 22px">‹ Tesorería</button>
       <button class="btn btn-verde" data-a="librosIvaDescargar" ${s.busy ? 'disabled' : ''} style="font-size:14px">${s.busy ? 'Preparando…' : 'Descargar CSV'}</button>
     </div>
   </div></div>`;
@@ -12279,12 +12256,12 @@ function facturaSheetHTML(s) {
         ${leyendo ? '' : `<button class="pill" data-a="facturaQuitar" data-i="${i}">Quitar</button>`}</div>`).join('')}</div>
       ${leyendo ? '<div class="sub" style="margin-top:16px">Preparando el PDF y leyendo la factura… (unos segundos)</div>' : `
       <div class="row g8" style="margin-top:12px">
-        <button class="btn btn-gris" data-a="facturaAnadir" data-s="foto" style="border-radius:14px">${s.archivos.length ? '+ Otra foto' : 'Hacer foto'}</button>
-        <button class="btn btn-gris" data-a="facturaAnadir" data-s="pdf" style="border-radius:14px">Elegir archivo</button>
+        <button class="btn btn-gris" data-a="facturaAnadir" data-s="foto" style="border-radius:var(--r-0)">${s.archivos.length ? '+ Otra foto' : 'Hacer foto'}</button>
+        <button class="btn btn-gris" data-a="facturaAnadir" data-s="pdf" style="border-radius:var(--r-0)">Elegir archivo</button>
       </div>`}
       ${err}
       <div class="row g8" style="margin-top:16px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="facturaLeer" ${leyendo || !s.archivos.length ? 'disabled' : ''} style="font-size:14px">Leer factura</button>
       </div>
     </div></div>`;
@@ -12312,7 +12289,7 @@ function facturaSheetHTML(s) {
       ${av.length ? `<div class="tiny" style="margin-top:12px;color:var(--ambar-o)">${esc(av.join(' '))}</div><button class="pill" data-a="facturaConfirmar" style="margin-top:8px">Reintentar Drive</button>` : ''}
       ${err}
       <div class="row g8" style="margin-top:16px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cerrar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cerrar</button>
         <button class="btn btn-verde" data-a="facturaNueva" style="font-size:14px">Subir otra</button>
       </div>
     </div></div>`;
@@ -12326,8 +12303,8 @@ function facturaSheetHTML(s) {
     ${s.duplicada && !s.dupOk ? (() => { const d = s.duplicada; return `<div class="card" style="margin-top:12px;padding:12px;border:2px solid var(--ambar);background:#fff8e1">
       <div style="font:600 14px/1.35 var(--sans)">Ojo: parece repetida. Ya existe la factura nº ${esc(d.numero || '—')} de ${esc(d.proveedor || 'este proveedor')}${d.fecha ? ' del ' + esc(fechaDoc(d.fecha)) : ''} (${d.total != null ? eur(d.total) : '— €'}, ${esc((facturasRec.ESTADOS[d.estado] || d.estado || '').toLowerCase())}).</div>
       <div class="row g8" style="margin-top:10px">
-        <button class="btn btn-gris" data-a="facturaDescartar" ${s.busy ? 'disabled' : ''} style="border-radius:14px">Descartar esta</button>
-        <button class="btn btn-gris" data-a="facturaDupSeguir" ${s.busy ? 'disabled' : ''} style="border-radius:14px">Subir igualmente</button>
+        <button class="btn btn-gris" data-a="facturaDescartar" ${s.busy ? 'disabled' : ''} style="border-radius:var(--r-0)">Descartar esta</button>
+        <button class="btn btn-gris" data-a="facturaDupSeguir" ${s.busy ? 'disabled' : ''} style="border-radius:var(--r-0)">Subir igualmente</button>
       </div></div>`; })() : ''}
     ${dudaTxt()}
     ${campo('proveedor', 'Proveedor')}
@@ -12341,7 +12318,7 @@ function facturaSheetHTML(s) {
     ${sug ? `<button class="pill" data-a="facturaUsarSugerida" style="margin-top:8px;white-space:normal;text-align:left;width:100%">La IA sugiere: ${esc(nombreObra(sug))}</button>` : ''}
     ${err}
     <div class="row g8" style="margin-top:16px">
-      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;width:auto;flex:none;padding:15px 22px">Luego</button>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0);width:auto;flex:none;padding:15px 22px">Luego</button>
       <button class="btn btn-verde" data-a="facturaConfirmar" ${s.busy ? 'disabled' : ''} style="font-size:14px">${s.busy ? 'Guardando…' : 'Confirmar y archivar'}</button>
     </div>
   </div></div>`;
@@ -12634,11 +12611,11 @@ function tesoGasEditorHTML(s) {
       <button class="pill pill-borde" data-a="tesoGasBanco" style="margin-top:6px">Buscar en banco</button>${cand}` : ''}
     ${ed.error ? `<div class="sub" style="margin-top:10px;color:#B3261E">${esc(ed.error)}</div>` : ''}
     <div class="row g8" style="margin-top:12px">
-      <button class="btn btn-gris" data-a="tesoGasCerrar" style="border-radius:99px">Cerrar</button>
+      <button class="btn btn-gris" data-a="tesoGasCerrar" style="border-radius:var(--r-0)">Cerrar</button>
       <button class="btn btn-verde" data-a="tesoGasGuardar" ${g.busy ? 'disabled' : ''} style="font-size:14px">${g.busy ? 'Guardando…' : 'Guardar'}</button>
     </div>
-    ${ed.id ? (g.borrar ? `<div class="row g8" style="margin-top:8px;align-items:center"><span class="sub grow">¿Borrar este gasto, su reparto y su cuadre con el banco?</span><button class="pill pill-borde" data-a="tesoGasBorrar" data-e="no">No</button><button class="btn btn-gris" data-a="tesoGasBorrar" data-e="si" style="border-radius:99px;color:#B3261E">Sí, borrar</button></div>`
-      : `<button class="btn btn-gris" data-a="tesoGasBorrar" style="margin-top:8px;border-radius:14px">Borrar gasto</button>`) : ''}
+    ${ed.id ? (g.borrar ? `<div class="row g8" style="margin-top:8px;align-items:center"><span class="sub grow">¿Borrar este gasto, su reparto y su cuadre con el banco?</span><button class="pill pill-borde" data-a="tesoGasBorrar" data-e="no">No</button><button class="btn btn-gris" data-a="tesoGasBorrar" data-e="si" style="border-radius:var(--r-0);color:#B3261E">Sí, borrar</button></div>`
+      : `<button class="btn btn-gris" data-a="tesoGasBorrar" style="margin-top:8px;border-radius:var(--r-0)">Borrar gasto</button>`) : ''}
   </div>`;
 }
 function tesoGasListaHTML(s) {
@@ -12673,7 +12650,7 @@ function tesoGastosHTML(s) {
       <select class="inp" data-f="tesoGasF" data-k="pagador" style="flex:1 1 120px">${tesoOpciones(teso.PAGADORES, g.pagador, 'Pagado por cualquiera')}</select>
     </div>
     <input class="inp" data-f="tesoGasTxt" value="${esc(g.texto)}" placeholder="Buscar proveedor, concepto, número o nota" autocomplete="off" style="margin-top:8px">
-    ${g.ed ? tesoGasEditorHTML(s) : `<button class="btn btn-gris" data-a="tesoGasNuevo" style="margin-top:10px;border-radius:14px">Nuevo gasto (efectivo, ticket, factura…)</button>`}
+    ${g.ed ? tesoGasEditorHTML(s) : `<button class="btn btn-gris" data-a="tesoGasNuevo" style="margin-top:10px;border-radius:var(--r-0)">Nuevo gasto (efectivo, ticket, factura…)</button>`}
     <div id="teso-gas-lista">${tesoGasListaHTML(s)}</div>`;
 }
 function tesoEditorHTML(s, m) {
@@ -12695,10 +12672,10 @@ function tesoEditorHTML(s, m) {
     <label class="row g8" style="align-items:center;margin-top:10px"><input type="checkbox" data-f="tesoCampo" data-k="regla" ${c.regla ? 'checked' : ''}><span class="tiny">Recordar para los próximos cuyo concepto contenga:</span></label>
     <input class="inp" data-f="tesoCampo" data-k="patron" value="${esc(c.patron)}" autocomplete="off" style="margin-top:6px">
     <div class="row g8" style="margin-top:12px">
-      <button class="btn btn-gris" data-a="tesoGuardar" data-e="ignorado" ${s.busy ? 'disabled' : ''} style="border-radius:99px">No es de empresa</button>
+      <button class="btn btn-gris" data-a="tesoGuardar" data-e="ignorado" ${s.busy ? 'disabled' : ''} style="border-radius:var(--r-0)">No es de empresa</button>
       <button class="btn btn-verde" data-a="tesoGuardar" data-e="clasificado" ${s.busy ? 'disabled' : ''} style="font-size:14px">${s.busy ? 'Guardando…' : 'Guardar'}</button>
     </div>
-    ${m.estado === 'clasificado' ? '' : `<button class="btn btn-gris" data-a="tesoGuardar" data-e="provisional" ${s.busy ? 'disabled' : ''} style="margin-top:8px;border-radius:14px">Guardar como provisional (pendiente de confirmar)</button>`}
+    ${m.estado === 'clasificado' ? '' : `<button class="btn btn-gris" data-a="tesoGuardar" data-e="provisional" ${s.busy ? 'disabled' : ''} style="margin-top:8px;border-radius:var(--r-0)">Guardar como provisional (pendiente de confirmar)</button>`}
   </div>`;
 }
 function tesoAjustesHTML(s) {
@@ -12813,13 +12790,13 @@ function tesoreriaHTML(s) {
       ${i.socio ? `<div class="tiny" style="margin-top:8px">Cuenta personal: marca los gastos de la empresa. Lo demás se guarda como gasto personal y solo lo ves tú.</div>
         ${i.movs.map((x, n) => `<label class="row g8" style="align-items:flex-start;padding:8px 0;border-top:1px solid var(--linea,#eee)"><input type="checkbox" data-f="tesoImpOk" data-i="${n}" ${x.ok ? 'checked' : ''}><span class="sub grow">${esc(fechaDoc(x.m.f_operacion))} · ${tesoImporte(x.m.importe)}<br>${esc([x.m.concepto, x.m.ordenante].filter(Boolean).join(' · '))}</span></label>`).join('')}` : ''}
       <div class="row g8" style="margin-top:12px">
-        <button class="btn btn-gris" data-a="tesoPest" data-e="${s.pest}" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="tesoPest" data-e="${s.pest}" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="tesoImpConfirmar" ${i.busy || !i.movs.length ? 'disabled' : ''} style="font-size:14px">${i.busy ? 'Guardando…' : `Guardar ${i.movs.length}`}</button>
       </div></div>`;
   } else {
     const filas = s.filas;
     cuerpo = `${d.cuentas.length > 1 ? `<select class="inp" data-f="tesoCuenta" style="margin-top:10px">${tesoOpciones(Object.fromEntries(d.cuentas.map((c) => [c.id, c.nombre])), s.cuentaId)}</select>` : ''}
-      <button class="btn btn-gris" data-a="tesoImportar" style="margin-top:10px;border-radius:14px">Importar extracto (.xlsx)</button>
+      <button class="btn btn-gris" data-a="tesoImportar" style="margin-top:10px;border-radius:var(--r-0)">Importar extracto (.xlsx)</button>
       <div class="lista-obras" style="margin-top:12px">
       ${filas === null ? '<div class="sub" style="padding:14px 4px">Cargando…</div>'
         : !filas.length ? '<div class="sub" style="padding:14px 4px">No hay ninguno.</div>'
@@ -12829,7 +12806,7 @@ function tesoreriaHTML(s) {
   }
   return `<div class="sheet"><div>
     <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Tesorería</div>
-    <button class="btn btn-gris" data-a="librosIva" style="margin-top:10px;border-radius:14px">Exportar libros IVA</button>
+    <button class="btn btn-gris" data-a="librosIva" style="margin-top:10px;border-radius:var(--r-0)">Exportar libros IVA</button>
     <div class="ag-seg" style="margin-top:12px;overflow-x:auto">${pest}</div>
     ${s.error ? `<div class="sub" style="margin-top:10px;color:#B3261E">${esc(s.error)}</div>` : ''}
     ${cuerpo}
@@ -12841,7 +12818,7 @@ function facturasListaHTML(s) {
   return `<div class="sheet"><div>
     <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Facturas recibidas</div>
     <div class="ag-seg" style="margin-top:12px;overflow-x:auto">${pest}</div>
-    ${veCostes() ? '<button class="btn btn-gris" data-a="paqueteGestoria" style="margin-top:10px;border-radius:14px">Paquete para la gestoría</button>' : ''}
+    ${veCostes() ? '<button class="btn btn-gris" data-a="paqueteGestoria" style="margin-top:10px;border-radius:var(--r-0)">Paquete para la gestoría</button>' : ''}
     <div class="lista-obras" style="margin-top:12px">
       ${filas === null ? '<div class="sub" style="padding:14px 4px">Cargando…</div>'
         : !filas.length ? `<div class="sub" style="padding:14px 4px">${s.error ? esc(s.error) : 'No hay ninguna.'}</div>`
@@ -12868,12 +12845,12 @@ function facturasListaHTML(s) {
       ${r && r.errores.length ? `<div class="tiny" style="margin-top:6px;color:var(--ambar-o)">${esc(r.errores.join(' · '))}</div>` : ''}
       ${c.error ? `<div class="sub" style="margin-top:8px;color:var(--rojo)">${esc(c.error)}</div>` : ''}
       <div class="row g8" style="margin-top:10px">
-        ${c.busy ? `<button class="btn btn-gris" data-a="facturasCorreoParar" style="border-radius:14px">${c.parar ? 'Parando…' : 'Parar'}</button>` : `<button class="btn btn-verde" data-a="facturasCorreoLanzar" style="font-size:14px">Importar</button>`}
+        ${c.busy ? `<button class="btn btn-gris" data-a="facturasCorreoParar" style="border-radius:var(--r-0)">${c.parar ? 'Parando…' : 'Parar'}</button>` : `<button class="btn btn-verde" data-a="facturasCorreoLanzar" style="font-size:14px">Importar</button>`}
       </div>
     </div>`; })() : ''}
     <div class="row g8" style="margin-top:14px">
-      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cerrar</button>
-      ${esAdmin() && !s.correo ? '<button class="btn btn-gris" data-a="facturasCorreo" style="border-radius:99px">Importar del correo</button>' : ''}
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cerrar</button>
+      ${esAdmin() && !s.correo ? '<button class="btn btn-gris" data-a="facturasCorreo" style="border-radius:var(--r-0)">Importar del correo</button>' : ''}
       <button class="btn btn-verde" data-a="facturaNueva" style="font-size:14px">Subir factura</button>
     </div>
   </div></div>`;
@@ -13361,8 +13338,8 @@ function camposSolarHTML(f) {
 // firmó el cliente tiene que seguir siendo lo mismo.
 const presuBloqueado = (d) => !!(d && (d.firmado_at || d.enviado_cliente_at || d.respuesta_cliente === 'aceptado'));
 const presuModificarBtn = (d) => presuBloqueado(d)
-  ? `<button class="btn btn-gris" data-a="presuEditar" style="border-radius:99px;opacity:.5">🔒 Modificar</button>`
-  : `<button class="btn btn-gris" data-a="presuEditar" style="border-radius:99px">Modificar</button>`;
+  ? `<button class="btn btn-gris" data-a="presuEditar" style="border-radius:var(--r-0);opacity:.5">🔒 Modificar</button>`
+  : `<button class="btn btn-gris" data-a="presuEditar" style="border-radius:var(--r-0)">Modificar</button>`;
 A.presuEditar = () => {
   const v = V.presuVer; if (!v || !v.datos) return;
   if (presuBloqueado(v.datos)) { avisar(v.datos.firmado_at ? 'Este presupuesto ya está firmado por el cliente: no se puede modificar. Para cambiarlo, haz uno nuevo.' : 'Este presupuesto ya se ha enviado al cliente: no se puede modificar. Para cambiarlo, haz uno nuevo.'); return; }
@@ -13632,7 +13609,7 @@ function presuLineasEditHTML(d) {
   </div>
   <div id="presu-edit-previa">${previaEditHTML(d)}</div>
   <div class="row g8" style="margin-top:16px">
-    <button class="btn btn-gris" data-a="presuEditarCancelar" style="border-radius:99px">Cancelar</button>
+    <button class="btn btn-gris" data-a="presuEditarCancelar" style="border-radius:var(--r-0)">Cancelar</button>
     <button class="btn btn-verde" data-a="presuGuardarCambios" style="flex:1" ${e.guardando ? 'disabled' : ''}>${e.guardando ? 'Guardando…' : 'Guardar cambios'}</button>
   </div>
   <div class="tiny" style="margin-top:8px">Al guardar, el servidor vuelve a sumarlo todo.</div>`;
@@ -13985,7 +13962,7 @@ function vPresupuestoVer() {
         if (!caps.some((x) => x.ord < 1e6 && x.nombre !== 'Otros')) return lineas.map(lineaVerHTML).join('');   // sin capítulos de la base: como siempre
         const sub = (ls) => ls.reduce((t, l) => t + (Number(l.precio_venta) || 0), 0);
         return caps.map((x) => `<div class="lbl" style="font-size:11px;margin-top:16px">${esc(x.nombre)}</div>${x.lineas.map(lineaVerHTML).join('')}<div class="row" style="justify-content:space-between;margin-top:8px"><span class="tiny" style="font-weight:600">Subtotal ${esc(x.nombre)}</span><span class="num" style="font-size:14px">${eur(sub(x.lineas))}</span></div>`).join('')
-          + (caps.length > 1 ? `<div style="margin-top:18px;padding:10px 12px;border-radius:12px;background:rgba(20,23,15,.045)"><div class="lbl" style="font-size:11px">Resumen por capítulos</div>${caps.map((x) => `<div class="row tiny" style="justify-content:space-between;gap:10px;margin-top:6px"><span>${esc(x.nombre)}</span><span style="font-weight:600">${eur(sub(x.lineas))}</span></div>`).join('')}</div>` : ''); })()}
+          + (caps.length > 1 ? `<div style="margin-top:18px;padding:10px 12px;border-radius:var(--r-0);background:rgba(20,23,15,.045)"><div class="lbl" style="font-size:11px">Resumen por capítulos</div>${caps.map((x) => `<div class="row tiny" style="justify-content:space-between;gap:10px;margin-top:6px"><span>${esc(x.nombre)}</span><span style="font-weight:600">${eur(sub(x.lineas))}</span></div>`).join('')}</div>` : ''); })()}
       <div class="row" style="justify-content:space-between;margin-top:14px;padding-top:12px;border-top:2px solid var(--tinta)">
         <span style="font:600 16px var(--sans)">Total sin IVA</span>
         <span class="num" style="font-size:22px">${eur(d.total_venta)}</span>
@@ -13998,13 +13975,13 @@ function vPresupuestoVer() {
         ? (lineas.length
           ? `<div class="tiny" style="margin-top:12px">Hecho en Teamleader: las líneas son las de la oferta de allí. Lo que se cambie allí llega solo; lo que se cambie aquí con «Modificar» se actualiza allí.</div>
       ${presuIdiomaChipsHTML()}
-      <div class="row g8" style="margin-top:10px"><button class="btn btn-gris" data-a="presuPdf" style="border-radius:99px">PDF</button><button class="btn btn-gris" data-a="presuPdfDescargar" style="border-radius:99px" ${V.presuVer.bajandoPdf ? 'disabled' : ''}>Descargar PDF</button>${presuModificarBtn(d)}${listaCompraBtn(d)}${abrirAparteBtn()}</div>`
+      <div class="row g8" style="margin-top:10px"><button class="btn btn-gris" data-a="presuPdf" style="border-radius:var(--r-0)">PDF</button><button class="btn btn-gris" data-a="presuPdfDescargar" style="border-radius:var(--r-0)" ${V.presuVer.bajandoPdf ? 'disabled' : ''}>Descargar PDF</button>${presuModificarBtn(d)}${listaCompraBtn(d)}${abrirAparteBtn()}</div>`
           : '<div class="tiny" style="margin-top:12px">Hecho en Teamleader: las líneas aún no se han traído. Pulsa ↻ Actualizar desde Teamleader en Presupuestos.</div>')
         : `<div class="tiny" style="margin-top:12px">Calculado con las reglas ${esc(d.motor_version || '')}. Queda congelado con la tarifa de ese día.${HEREDADO && d.tl_quotation_id ? ' Lo que se cambie en Teamleader llega solo cada cinco minutos; lo que se cambie aquí con «Modificar» se actualiza allí.' : ''}</div>
       ${presuIdiomaChipsHTML()}
       <div class="row g8" style="margin-top:10px">
-        <button class="btn btn-gris" data-a="presuPdf" style="border-radius:99px">PDF</button>
-        <button class="btn btn-gris" data-a="presuPdfDescargar" style="border-radius:99px" ${V.presuVer.bajandoPdf ? 'disabled' : ''}>Descargar PDF</button>
+        <button class="btn btn-gris" data-a="presuPdf" style="border-radius:var(--r-0)">PDF</button>
+        <button class="btn btn-gris" data-a="presuPdfDescargar" style="border-radius:var(--r-0)" ${V.presuVer.bajandoPdf ? 'disabled' : ''}>Descargar PDF</button>
         ${presuModificarBtn(d)}
         ${listaCompraBtn(d)}
         ${abrirAparteBtn()}
@@ -14016,7 +13993,7 @@ function vPresupuestoVer() {
       ${d.sync_estado === 'error' && d.sync_error ? `<div class="tiny" style="margin-top:8px;color:var(--rojo)">${esc(d.sync_error)}</div>` : ''}
     </div>
     ${seguimientoHTML(d)}
-    <button class="btn" data-a="presuBorrar" data-id="${d.id}" style="margin-top:14px;border-radius:99px;background:none;color:var(--rojo);box-shadow:inset 0 0 0 1.5px var(--rojo)">Borrar presupuesto</button>
+    <button class="btn" data-a="presuBorrar" data-id="${d.id}" style="margin-top:14px;border-radius:var(--r-0);background:none;color:var(--rojo);box-shadow:inset 0 0 0 1.5px var(--rojo)">Borrar presupuesto</button>
     <div class="tiny" style="text-align:center;margin-top:8px">Para pruebas y duplicados.${HEREDADO ? ' Si ya está en Teamleader, la oferta de allí se queda: quítala desde el CRM.' : ''}</div>` : ''}
   </div>`;
 }
@@ -14151,7 +14128,7 @@ function ivaPresuHTML(d) {
   const v = V.presuVer || {}, bloq = presuBloqueado(d), sel = v.ivaSel != null ? v.ivaSel : ivaPresu(d);
   const t = totalesIva(d.total_venta, sel);
   const fila = (txt, n, b) => `<div class="row tiny" style="justify-content:space-between;gap:10px;margin-top:6px${b ? ';font-weight:700' : ''}"><span>${txt}</span><span>${eur(n)}</span></div>`;
-  return `<div style="margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(20,23,15,.045)">
+  return `<div style="margin-top:12px;padding:10px 12px;border-radius:var(--r-0);background:rgba(20,23,15,.045)">
     <div class="row g8" style="align-items:center;flex-wrap:wrap"><span class="lbl" style="font-size:11px;flex:none">IVA</span>
       ${bloq ? `<b>${sel} %</b>` : IVA_TIPOS.map((n) => `<div class="chip ${sel === n ? 'sel' : ''}" data-a="presuIva" data-v="${n}">${n} %</div>`).join('')}</div>
     ${v.ivaSel != null && !bloq ? `<input class="inp" data-f="presuIvaNota" value="${esc(v.ivaNota || '')}" placeholder="${sel === 0 ? 'Motivo (obligatorio): p. ej. inversión del sujeto pasivo' : 'Nota para el PDF (opcional): p. ej. reforma de vivienda'}" style="margin-top:8px">
@@ -14217,23 +14194,23 @@ function seguimientoHTML(d) {
       <div class="tiny" style="margin-top:6px;text-align:center">${!HEREDADO ? 'Repásalo (precios, textos, descuento) y márcalo aquí.' : d.tl_quotation_id ? 'Repásalo en Teamleader (precios, textos, descuento) y márcalo aquí.' : 'Lo normal: subirlo a Teamleader, repasarlo allí y marcarlo aquí.'}</div>`
     : !d.enviado_cliente_at ? `<button class="btn btn-verde btn-enviar" data-a="presuEnviarAbrir" style="margin-top:14px" ${busy ? 'disabled' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg><span>Enviar al cliente</span></button>
       <div class="tiny" style="margin-top:6px;text-align:center">Con el PDF, un mensaje tuyo y el enlace para que lo acepte y firme. Antes de mandarlo se pide confirmación.</div>
-      <button class="btn btn-gris" data-a="presuEnviadoCliente" style="margin-top:8px;border-radius:99px" ${busy ? 'disabled' : ''}>Ya se lo envié por otro lado</button>`
-    : `${d.firmado_at ? `<div style="margin-top:12px;padding:12px 14px;border-radius:12px;background:#eaf3ec;border:1.5px solid var(--verde)">
+      <button class="btn btn-gris" data-a="presuEnviadoCliente" style="margin-top:8px;border-radius:var(--r-0)" ${busy ? 'disabled' : ''}>Ya se lo envié por otro lado</button>`
+    : `${d.firmado_at ? `<div style="margin-top:12px;padding:12px 14px;border-radius:var(--r-0);background:#eaf3ec;border:1.5px solid var(--verde)">
         <div style="font:600 15px var(--sans);color:var(--verde-o)">✓ Aceptado y firmado en línea</div>
         <div class="tiny" style="margin-top:4px">Por ${esc(d.firma_nombre || '')}${d.firma_dni ? ' · ' + esc(d.firma_dni) : ''} el ${fechaCorta(d.firmado_at)}</div>
         <div class="row g8" style="margin-top:8px;flex-wrap:wrap">${d.pdf_firmado_ruta ? `<button class="pill pill-verde" data-a="presuFirmadoVer" style="padding:9px 12px">PDF firmado</button>` : ''}${d.drive_firmado_url ? `<a class="pill" href="${esc(d.drive_firmado_url)}" target="_blank" rel="noopener" style="padding:9px 12px;text-decoration:none;background:var(--l1);color:var(--tinta)">En Drive</a>` : ''}</div>
       </div>` : ''}
       ${d.enviado_correo_at ? `<div class="tiny" style="margin-top:10px">Enviado por correo a ${esc(d.enviado_correo_a || '')} el ${fechaCorta(d.enviado_correo_at)}.</div><span class="btn-reenviar" data-a="presuEnviarAbrir"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>Reenviar al cliente</span>` : `<span class="btn-reenviar" data-a="presuEnviarAbrir"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>Enviar al cliente por correo</span><div class="tiny" style="margin-top:6px">Con el PDF y el enlace para aceptar y firmar.</div>`}
       ${(d.respuesta_cliente || 'pendiente') === 'pendiente' ? `<div class="row g8" style="margin-top:12px">
-        <button class="btn btn-gris" data-a="presuProrrogar" style="border-radius:99px" ${busy ? 'disabled' : ''}>Prorrogar 15 días</button>
-        <button class="btn ${d.aviso_vencimiento_at ? 'btn-gris' : 'btn-verde'}" data-a="presuAvisoVencAbrir" style="border-radius:99px" ${busy ? 'disabled' : ''}>${d.aviso_vencimiento_at ? 'Volver a avisar al cliente' : 'Avisar al cliente de que vence'}</button>
+        <button class="btn btn-gris" data-a="presuProrrogar" style="border-radius:var(--r-0)" ${busy ? 'disabled' : ''}>Prorrogar 15 días</button>
+        <button class="btn ${d.aviso_vencimiento_at ? 'btn-gris' : 'btn-verde'}" data-a="presuAvisoVencAbrir" style="border-radius:var(--r-0)" ${busy ? 'disabled' : ''}>${d.aviso_vencimiento_at ? 'Volver a avisar al cliente' : 'Avisar al cliente de que vence'}</button>
       </div>
       <div class="tiny" style="margin-top:6px;text-align:center">Dos días laborables antes de vencer nos llega un aviso a presupuestos. Al cliente se le avisa desde aquí, cuando tú quieras: correo con la fecha y el enlace para aceptar.${d.aviso_vencimiento_at ? ' Avisado el ' + fechaCorta(d.aviso_vencimiento_at) + '.' : ''}</div>` : ''}
       <div class="lbl" style="margin:12px 0 6px">¿Qué dijo el cliente?</div>
       <div class="row g8" style="flex-wrap:wrap">${[['pendiente', 'Esperando'], ['aceptado', 'Aceptó'], ['rechazado', 'Rechazó'], ['caducado', 'Caducó']].map(([k, l]) => `<span class="chip ${(d.respuesta_cliente || 'pendiente') === k ? 'on' : ''}" data-a="presuRespuesta" data-r="${k}" style="cursor:pointer;${k === 'aceptado' && (d.respuesta_cliente || 'pendiente') === k ? 'background:var(--verde);border-color:var(--verde)' : ''}">${l}</span>`).join('')}</div>
       ${d.respuesta_cliente === 'rechazado' ? `<input class="inp" data-f="presuMotivoRechazo" value="${esc(d.motivo_rechazo || '')}" placeholder="Por qué (precio, otra empresa, lo aplaza…)" style="margin-top:10px">` : ''}
       ${d.respuesta_cliente === 'aceptado' ? (ob
-        ? `<button class="btn btn-gris" data-a="verObra" data-id="${ob.id}" style="margin-top:12px;border-radius:99px">Ver la obra ${esc(codigoObra(ob) || ob.titulo)}</button>`
+        ? `<button class="btn btn-gris" data-a="verObra" data-id="${ob.id}" style="margin-top:12px;border-radius:var(--r-0)">Ver la obra ${esc(codigoObra(ob) || ob.titulo)}</button>`
         : `<button class="btn btn-verde" data-a="presuCrearObra" style="margin-top:12px" ${busy ? 'disabled' : ''}>${busy ? 'Creando…' : 'Crear la obra con este presupuesto'}</button>
            <div class="tiny" style="margin-top:6px;text-align:center">Se crea con el cliente, la dirección de la visita y la categoría, y el presupuesto queda enlazado para la economía.</div>`) : ''}`}
   </div>`;
@@ -14663,8 +14640,8 @@ function seguimientoClienteHTML(c) {
   const vencida = c.proxima_accion_at && c.proxima_accion_at < hoy;
   return `<div class="card" style="padding:12px 15px;margin-bottom:18px">
     <div class="row g8" style="align-items:center"><span class="dot" style="width:10px;height:10px;background:${e.color}"></span><span style="font:600 15px var(--sans)">${esc(e.txt)}</span></div>
-    ${c.aplazado_hasta && c.aplazado_hasta >= hoy ? `<div class="row g8" style="margin-top:10px;align-items:center;padding:8px 10px;border-radius:10px;background:#f8efdc"><span class="grow" style="font:500 13px/1.4 var(--sans);color:var(--ambar-o)">Aparcado hasta el ${esc(fechaCorta(c.aplazado_hasta + 'T12:00'))}${c.aplazado_motivo ? ' · ' + esc(c.aplazado_motivo) : ''}. Vuelve a la agenda una semana antes.</span><button class="pill" data-a="segRetomar" data-id="${c.id}" style="padding:6px 10px;font-size:11px;background:#fff;color:var(--tinta)">Retomar</button></div>` : ''}
-    <div class="row g8" style="margin-top:10px;align-items:center;padding:8px 10px;border-radius:10px;background:${c.proxima_accion ? (vencida ? 'var(--rojo-cl)' : 'rgba(20,23,15,.05)') : 'transparent'};border:${c.proxima_accion ? 'none' : '1px dashed var(--l2)'}">
+    ${c.aplazado_hasta && c.aplazado_hasta >= hoy ? `<div class="row g8" style="margin-top:10px;align-items:center;padding:8px 10px;border-radius:var(--r-0);background:#f8efdc"><span class="grow" style="font:500 13px/1.4 var(--sans);color:var(--ambar-o)">Aparcado hasta el ${esc(fechaCorta(c.aplazado_hasta + 'T12:00'))}${c.aplazado_motivo ? ' · ' + esc(c.aplazado_motivo) : ''}. Vuelve a la agenda una semana antes.</span><button class="pill" data-a="segRetomar" data-id="${c.id}" style="padding:6px 10px;font-size:11px;background:#fff;color:var(--tinta)">Retomar</button></div>` : ''}
+    <div class="row g8" style="margin-top:10px;align-items:center;padding:8px 10px;border-radius:var(--r-0);background:${c.proxima_accion ? (vencida ? 'var(--rojo-cl)' : 'rgba(20,23,15,.05)') : 'transparent'};border:${c.proxima_accion ? 'none' : '1px dashed var(--l2)'}">
       <div class="grow">
         <div class="lbl" style="color:${vencida ? 'var(--rojo)' : 'var(--t2)'}">Próxima acción${c.proxima_accion_at ? ' · ' + esc(fechaCorta(c.proxima_accion_at + 'T12:00')) + (vencida ? ' · vencida' : c.proxima_accion_at === hoy ? ' · hoy' : '') : ''}${c.proxima_accion_por ? ' · ' + esc(agNombreEmp(c.proxima_accion_por)) : ''}</div>
         <div style="font:500 14px/1.35 var(--sans);margin-top:3px">${c.proxima_accion ? esc(c.proxima_accion) : '<span class="sub">Nada pendiente. ¿Qué toca hacer con este cliente?</span>'}</div>
@@ -15161,7 +15138,7 @@ function listaCompraBtn(d) {
   if (!puedeListaCompra() || !d) return '';
   const ocupado = V.listaCompra.busy === d.id;
   const aceptado = d.respuesta_cliente === 'aceptado';
-  return `<button class="btn ${aceptado ? 'btn-verde' : 'btn-gris'}" data-a="listaCompraVer" data-id="${d.id}" style="border-radius:99px" ${ocupado ? 'disabled' : ''} title="${aceptado ? 'Qué hay que pedir y a quién: todos los presupuestos aceptados de la obra' : 'Simulación: qué habría que pedir si lo aceptan (no se guarda ni se manda)'}">${ocupado ? 'Preparando…' : aceptado ? 'Ver lista de compra' : 'Lista de compra (si lo aceptan)'}</button>`;
+  return `<button class="btn ${aceptado ? 'btn-verde' : 'btn-gris'}" data-a="listaCompraVer" data-id="${d.id}" style="border-radius:var(--r-0)" ${ocupado ? 'disabled' : ''} title="${aceptado ? 'Qué hay que pedir y a quién: todos los presupuestos aceptados de la obra' : 'Simulación: qué habría que pedir si lo aceptan (no se guarda ni se manda)'}">${ocupado ? 'Preparando…' : aceptado ? 'Ver lista de compra' : 'Lista de compra (si lo aceptan)'}</button>`;
 }
 function listaCompraObraHTML(o) {
   const ocupado = V.listaCompra.busy === o.id;
@@ -15869,7 +15846,7 @@ function webListaHTML() {
     <div class="sub" style="margin-top:4px">${esc([agTipoNombre(c), c.telefono, c.poblacion].filter(Boolean).join(' · ') || 'Sin más datos')}</div>
     <div style="margin-top:11px">${caminoHTML(c)}</div>
     ${seguimientoResumenHTML(c)}
-    ${c.motivo_web ? `<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#f8efdc;color:var(--ambar-o);font:500 13px/1.4 var(--sans);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${esc(c.motivo_web)}</div>` : ''}
+    ${c.motivo_web ? `<div style="margin-top:8px;padding:8px 10px;border-radius:var(--r-0);background:#f8efdc;color:var(--ambar-o);font:500 13px/1.4 var(--sans);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${esc(c.motivo_web)}</div>` : ''}
     ${agContactadoTxt(c) ? `<div class="tiny" style="margin-top:8px;color:${c.contacto_estado === 'contactado' ? 'var(--ambar-o)' : 'var(--rojo)'}">${esc(agContactadoTxt(c))}</div>` : ''}
     ${puedeCitar() ? `<div class="row g8" style="margin-top:12px;flex-wrap:wrap">${agContactoBotones(c)}
       <button class="pill pill-verde grow" data-a="ag_nuevaCita" data-id="${c.id}" style="padding:8px 14px;text-align:center">Citar</button>
@@ -16305,7 +16282,7 @@ function vClienteVer() {
         ${c.origen ? `<div class="tiny" style="margin-top:5px">${esc((AG_ORIGENES.find((o) => o[0] === c.origen) || [null, c.origen])[1])}</div>` : ''}
       </div></div>
     </div>
-    ${puedeCitar() && !esColaborador() ? `<button class="btn btn-gris" data-a="ag_borrarCliente" data-id="${c.id}" style="margin-top:22px;border-radius:99px;color:var(--rojo)">Borrar cliente</button>` : ''}
+    ${puedeCitar() && !esColaborador() ? `<button class="btn btn-gris" data-a="ag_borrarCliente" data-id="${c.id}" style="margin-top:22px;border-radius:var(--r-0);color:var(--rojo)">Borrar cliente</button>` : ''}
   </div>`;
 }
 
@@ -16427,8 +16404,8 @@ function sheet() {
   if (s.tipo === 'navMas') {
     return `<div class="sheet"><div>
       <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Más</div>
-      <div class="col g8" style="margin-top:14px">${navMasItems().map(([id, l]) => `<button class="btn btn-gris" data-a="navIr" data-v="${id}" style="border-radius:14px;display:flex;align-items:center;gap:12px;text-align:left"><span class="nav-ico">${navIcono(id)}</span>${l}</button>`).join('')}</div>
-      <button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:12px;border-radius:99px">Cerrar</button>
+      <div class="col g8" style="margin-top:14px">${navMasItems().map(([id, l]) => `<button class="btn btn-gris" data-a="navIr" data-v="${id}" style="border-radius:var(--r-0);display:flex;align-items:center;gap:12px;text-align:left"><span class="nav-ico">${navIcono(id)}</span>${l}</button>`).join('')}</div>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:12px;border-radius:var(--r-0)">Cerrar</button>
     </div></div>`;
   }
   if (s.tipo === 'menuUsuario') {
@@ -16437,11 +16414,11 @@ function sheet() {
       ${avatarHTML(u.id, 'width:52px;height:52px;font-size:22px;background:rgba(20,23,15,.08);color:var(--tinta)')}
       <div style="font:600 22px/1.15 var(--cond);margin-top:14px">${esc(u.nombre)}</div>
       <div class="sub" style="margin-top:4px">${rolNombre(u.rol)}</div>
-      <button class="btn btn-gris" data-a="abrirAvatar" style="margin-top:18px;border-radius:14px">Cambiar mi foto</button>
-      ${esAdmin() ? '' : '<button class="btn btn-gris" data-a="gf_misDocs" style="margin-top:8px;border-radius:14px">Mis documentos</button>'}
-      ${esComercial() && !esAdmin() ? '<button class="btn btn-gris" data-a="facturaNueva" style="margin-top:8px;border-radius:14px">Subir factura</button><button class="btn btn-gris" data-a="facturasLista" style="margin-top:8px;border-radius:14px">Facturas recibidas</button>' : ''}
+      <button class="btn btn-gris" data-a="abrirAvatar" style="margin-top:18px;border-radius:var(--r-0)">Cambiar mi foto</button>
+      ${esAdmin() ? '' : '<button class="btn btn-gris" data-a="gf_misDocs" style="margin-top:8px;border-radius:var(--r-0)">Mis documentos</button>'}
+      ${esComercial() && !esAdmin() ? '<button class="btn btn-gris" data-a="facturaNueva" style="margin-top:8px;border-radius:var(--r-0)">Subir factura</button><button class="btn btn-gris" data-a="facturasLista" style="margin-top:8px;border-radius:var(--r-0)">Facturas recibidas</button>' : ''}
       <div class="row g8" style="margin-top:8px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-rojo" data-a="salir" style="font-size:14px">Salir</button>
       </div>
     </div></div>`;
@@ -16459,8 +16436,8 @@ function sheet() {
       <button class="btn btn-verde" data-a="subirAvatar" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Subiendo…' : 'Subir una foto'}</button>
       <div class="lbl" style="margin:16px 0 8px">O un emoji</div>
       <div class="wrap">${EMOJIS_AVATAR.map((e) => `<div class="chip ${row.avatar_emoji === e ? 'on' : ''}" data-a="ponerEmoji" data-e="${e}" style="font-size:20px;padding:8px 12px">${e}</div>`).join('')}</div>
-      ${tiene ? '<button class="btn btn-gris" data-a="quitarAvatar" style="margin-top:16px;border-radius:14px">Quitar y volver a las iniciales</button>' : ''}
-      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:8px;opacity:.7">Cerrar</button>
+      ${tiene ? '<button class="btn btn-gris" data-a="quitarAvatar" style="margin-top:16px;border-radius:var(--r-0)">Quitar y volver a las iniciales</button>' : ''}
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0);margin-top:8px;opacity:.7">Cerrar</button>
     </div></div>`;
   }
   if (s.tipo === 'horasGrupo') {
@@ -16471,13 +16448,13 @@ function sheet() {
       <div class="sub" style="margin-top:6px">Marca a quiénes les aplica y pon el tiempo una sola vez.</div>
       <div class="col g8" style="margin-top:14px;max-height:180px;overflow-y:auto">
         ${[...equipo(), ...(V.draft ? externosDelParte(V.draft).map((id) => ({ id, nombre: etiquetaExterno(id) + ' (extra)' })) : [])].map((uu) => { const on = sel.includes(uu.id); return `<div class="row" data-a="horasGrupoToggle" data-id="${esc(uu.id)}" style="padding:9px 4px;cursor:pointer">
-          <div style="width:22px;height:22px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:#fff;background:${on ? 'var(--verde)' : 'transparent'};border:1.5px solid ${on ? 'var(--verde)' : 'rgba(20,23,15,.25)'}">${on ? '✓' : ''}</div>
+          <div style="width:22px;height:22px;border-radius:var(--r-0);flex:none;display:flex;align-items:center;justify-content:center;font:700 12px var(--sans);color:#fff;background:${on ? 'var(--verde)' : 'transparent'};border:1.5px solid ${on ? 'var(--verde)' : 'rgba(20,23,15,.25)'}">${on ? '✓' : ''}</div>
           <div class="grow" style="font:500 15px var(--sans)">${esc(uu.nombre)}</div>
         </div>`; }).join('')}
       </div>
       ${relojHTML('parteGrupo', 0, min, topeHorasDia() * 60, true, 15)}
       <div class="row g8" style="margin-top:16px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="horasGrupoAplicar" style="font-size:14px" ${sel.length ? '' : 'disabled'}>Aplicar a ${sel.length}</button>
       </div>
     </div></div>`;
@@ -16492,7 +16469,7 @@ function sheet() {
         ? (fx ? 'Entró a las ' + hhmm(fx.entrada) + '. Se cerrará su jornada a las ' + hhmm(new Date().toISOString()) + '. Corrección administrativa.' : 'No tiene ningún fichaje abierto.')
         : 'Se registrará su entrada a las ' + hhmm(new Date().toISOString()) + '. Solo presencia: sin obra ni categoría (la imputación se hace después).'}</div>
       <div class="row g8" style="margin-top:20px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn ${s.salida ? 'btn-rojo' : 'btn-verde'}" data-a="adminConfirmarFichaje" style="font-size:14px" ${s.salida && !fx ? 'disabled' : ''}>${s.salida ? 'Fichar salida' : 'Fichar entrada'}</button>
       </div>
     </div></div>`;
@@ -16514,7 +16491,7 @@ function sheet() {
           <div style="font:400 18px var(--sans);color:var(--t3)">›</div>
         </div>`).join('')}
       </div>
-      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:14px;opacity:.7">Cancelar</button>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0);margin-top:14px;opacity:.7">Cancelar</button>
     </div></div>`;
   }
   if (s.tipo === 'firmaPlanilla') {
@@ -16535,7 +16512,7 @@ function sheet() {
       ${firmado ? '' : '<div id="firmaPlanAviso" class="tiny" style="margin-top:10px">Si prefiere firmar a mano en el papel, imprima sin firmar y quedará el renglón en blanco.</div>'}
       <div class="tiny" style="margin-top:8px">Firmada, la planilla se guarda en PDF en el archivo de ${esc(S.empresa)}.</div>
       <div class="row g8" style="margin-top:16px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="imprimirPlanillaFirmada" style="font-size:14px">${firmado ? 'Guardar firmada' : 'Imprimir sin firmar'}</button>
       </div>
     </div></div>`;
@@ -16569,7 +16546,7 @@ function sheet() {
       <div class="sub" style="margin-top:4px">${esc(s.error || '')}. ${V.planPdf ? 'La firma no se ha perdido: puedes reintentarlo, o imprimirla y compartirla igualmente.' : 'Puedes reintentarlo o imprimirla igualmente.'}</div>
       ${botones}
       <div class="row g8" style="margin-top:8px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cerrar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cerrar</button>
         <button class="btn btn-verde" data-a="imprimirPlanillaFirmada" style="font-size:14px">Reintentar</button>
       </div>
     </div></div>`;
@@ -16592,7 +16569,7 @@ function sheet() {
           <button class="pill pill-rojo" data-a="borrarFichaje" data-id="${f.id}">Borrar</button>`}
         </div>`).join('') : '<div class="tiny">No hay ningún fichaje este día.</div>'}
       </div>
-      <button class="btn btn-gris" data-a="altaFichaje" data-id="${s.userId}" data-fecha="${s.fecha}" style="border-radius:14px;margin-top:14px">+ Añadir fichaje</button>
+      <button class="btn btn-gris" data-a="altaFichaje" data-id="${s.userId}" data-fecha="${s.fecha}" style="border-radius:var(--r-0);margin-top:14px">+ Añadir fichaje</button>
       ${(() => {
         const au = ausenciaDe(s.userId, s.fecha);
         const propia = au && !au.comun;
@@ -16607,7 +16584,7 @@ function sheet() {
           `<div class="chip" data-a="marcarAusencia" data-id="${s.userId}" data-fecha="${s.fecha}" data-t="${t}">${ETIQ_AUSENCIA[t]}</div>`).join('')}
           ${au && au.comun ? '' : `<div class="chip" data-a="ponerFestivo" data-fecha="${s.fecha}">Festivo (todo el equipo)</div>`}</div>`);
       })()}
-      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:14px;opacity:.7">Cerrar</button>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0);margin-top:14px;opacity:.7">Cerrar</button>
     </div></div>`;
   }
   if (s.tipo === 'altaFichaje') {
@@ -16622,7 +16599,7 @@ function sheet() {
       <div class="tiny" style="margin-top:8px">Corrección administrativa: pon las horas reales de ese día. Queda registrado como fichaje de ${esc(n)}.</div>
       ${s.err ? `<div class="tiny" style="margin-top:8px;color:var(--rojo)">${esc(s.err)}</div>` : ''}
       <div class="row g8" style="margin-top:20px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="altaGuardar" style="font-size:14px" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Añadir fichaje'}</button>
       </div>
     </div></div>`;
@@ -16639,7 +16616,7 @@ function sheet() {
       <div class="tiny" style="margin-top:8px">Deja "Salida" vacío si el fichaje debe quedar abierto (por ejemplo, sigue dentro).</div>
       ${s.err ? `<div class="tiny" style="margin-top:8px;color:var(--rojo)">${esc(s.err)}</div>` : ''}
       <div class="row g8" style="margin-top:20px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="corrGuardar" style="font-size:14px" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Guardar corrección'}</button>
       </div>
     </div></div>`;
@@ -16651,7 +16628,7 @@ function sheet() {
       <div class="sub" style="margin-top:10px">Desaparece de la agenda y no se puede recuperar.${s.conVisita ? ' La visita que salió de ella NO se borra: se queda en el cliente.' : ''}</div>
       <div class="sub" style="margin-top:10px">Si solo quieres dejar constancia de que no se hizo, cierra esto y usa «No estaba» o «Anular».</div>
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-rojo" data-a="ag_confirmarBorrarCita" style="font-size:14px" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Borrando…' : 'Borrar'}</button>
       </div>
     </div></div>`;
@@ -16665,7 +16642,7 @@ function sheet() {
       <div class="sub" style="margin-top:10px">Se borra con todas sus líneas. <b>No se puede recuperar.</b> La visita y el cliente se quedan.</div>
       ${tl ? '<div class="sub" style="margin-top:8px;color:var(--ambar-o)">Este presupuesto ya está en Teamleader. La oferta del CRM NO se borra: quítala tú desde allí si hace falta.</div>' : ''}
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-rojo" data-a="confirmarBorrarPresu" style="font-size:14px" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Borrando…' : 'Sí, borrar'}</button>
       </div>
     </div></div>`;
@@ -16676,7 +16653,7 @@ function sheet() {
       <div class="sub" style="margin-top:8px">${s.email ? 'Le llegaría a ' + esc(s.email) + '. ' : ''}Es el correo de «gracias por la visita»: no lleva ninguno de los datos que has tomado.</div>
       <div class="sub" style="margin-top:10px;font-size:13px">Si has rellenado la ficha sin haber ido de verdad, di que no: el botón queda en la ficha por si lo quieres mandar luego.</div>
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="graciasNo" style="border-radius:99px">No, esta vez no</button>
+        <button class="btn btn-gris" data-a="graciasNo" style="border-radius:var(--r-0)">No, esta vez no</button>
         <button class="btn" data-a="graciasSi" style="font-size:14px">Sí, enviar</button>
       </div>
     </div></div>`;
@@ -16687,7 +16664,7 @@ function sheet() {
       <div class="sub" style="margin-top:8px">Se borra la ficha entera${s.fotos ? ' y sus ' + s.fotos + (s.fotos === 1 ? ' foto' : ' fotos') : ''}. No se puede recuperar.</div>
       <div class="sub" style="margin-top:10px;font-size:13px">Lo que ya esté en Drive o en Teamleader se queda allí: esto borra lo de la app.</div>
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-rojo" data-a="confirmarBorrarVisita" style="font-size:14px" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Borrando…' : 'Borrar'}</button>
       </div>
     </div></div>`;
@@ -16704,7 +16681,7 @@ function sheet() {
         ? 'Esa visita es trabajo hecho y pagado. Si la subiste a Drive o al CRM, allí se queda; aquí desaparece.'
         : 'Tiene trabajo de visita guardado. Si es un cliente de prueba, adelante; si no, míralo dos veces.'}</span></div>` : ''}
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-rojo" data-a="ag_confirmarBorrarCliente" style="font-size:14px" ${s.busy || s.comprobando ? 'disabled' : ''}>${
           s.comprobando ? 'Mirando…' : s.busy ? 'Borrando…' : s.visitas && !s.seguro ? 'Borrar de todas formas' : 'Borrar'}</button>
       </div>
@@ -16714,17 +16691,17 @@ function sheet() {
     return `<div class="sheet"><div>
       <div style="font:600 23px/1.15 var(--cond)">Descartar el parte</div>
       <div class="sub" style="margin-top:8px">Se pierde lo apuntado en este parte (trabajos, materiales y fotos). No se ha guardado nada todavía.</div>
-      <button class="btn" data-a="parteCancelarSi" style="margin-top:16px;border-radius:14px;background:none;color:var(--rojo);box-shadow:inset 0 0 0 1.5px var(--rojo)">Descartar el parte</button>
-      <button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:8px;border-radius:99px">Seguir con el parte</button>
+      <button class="btn" data-a="parteCancelarSi" style="margin-top:16px;border-radius:var(--r-0);background:none;color:var(--rojo);box-shadow:inset 0 0 0 1.5px var(--rojo)">Descartar el parte</button>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:8px;border-radius:var(--r-0)">Seguir con el parte</button>
     </div></div>`;
   }
   if (s.tipo === 'visitaCancelar') {
     return `<div class="sheet"><div>
       <div style="font:600 23px/1.15 var(--cond)">Cancelar la visita</div>
       <div class="sub" style="margin-top:8px">${s.guardada ? 'Esta visita está guardada como ' + (s.estado === 'completada' ? 'cerrada' : 'borrador') + '. Puedes descartar solo lo que has cambiado ahora, o borrarla del todo.' : 'Se pierde lo apuntado en esta visita (datos y fotos). Si solo quieres salir, usa «Guardar y cerrar».'}</div>
-      <button class="btn btn-gris" data-a="visitaCancelarDescartar" style="margin-top:16px;border-radius:14px" ${s.busy ? 'disabled' : ''}>${s.guardada ? 'Descartar los cambios de ahora' : 'Cancelar la visita'}</button>
-      ${s.guardada ? `<button class="btn" data-a="visitaCancelarBorrar" style="margin-top:8px;border-radius:14px;background:none;color:var(--rojo);box-shadow:inset 0 0 0 1.5px var(--rojo)" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Borrando…' : 'Borrar la visita del todo (con sus fotos)'}</button>` : ''}
-      <button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:8px;border-radius:99px">Volver a la visita</button>
+      <button class="btn btn-gris" data-a="visitaCancelarDescartar" style="margin-top:16px;border-radius:var(--r-0)" ${s.busy ? 'disabled' : ''}>${s.guardada ? 'Descartar los cambios de ahora' : 'Cancelar la visita'}</button>
+      ${s.guardada ? `<button class="btn" data-a="visitaCancelarBorrar" style="margin-top:8px;border-radius:var(--r-0);background:none;color:var(--rojo);box-shadow:inset 0 0 0 1.5px var(--rojo)" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Borrando…' : 'Borrar la visita del todo (con sus fotos)'}</button>` : ''}
+      <button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:8px;border-radius:var(--r-0)">Volver a la visita</button>
     </div></div>`;
   }
   if (s.tipo === 'visitaAMedias') {
@@ -16735,8 +16712,8 @@ function sheet() {
       <div class="sub" style="margin-top:10px">Se guarda como borrador, con sus fotos, y empiezas la nueva. La encontrarás en Visitas → Sin cerrar.</div>
       <button class="btn btn-verde" data-a="visitaAparcar" style="margin-top:16px" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Guardarla y empezar otra'}</button>
       <div class="row g8" style="margin-top:8px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
-        <button class="btn btn-gris" data-a="visitaSeguirMedias" style="border-radius:99px" ${s.busy ? 'disabled' : ''}>Seguir con ella</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
+        <button class="btn btn-gris" data-a="visitaSeguirMedias" style="border-radius:var(--r-0)" ${s.busy ? 'disabled' : ''}>Seguir con ella</button>
       </div>
     </div></div>`;
   }
@@ -16745,7 +16722,7 @@ function sheet() {
     return `<div class="sheet"><div style="max-height:88vh;overflow-y:auto">
       <div style="font:600 23px/1.15 var(--cond)">Nuevo documento</div>
       <div class="sub" style="margin-top:4px">${esc(nombreObra(o))}${docArchivo ? ' · ' + esc(docArchivo.nombre) : ''}</div>
-      ${docArchivo && docArchivo.esImagen ? `<div style="margin-top:12px;height:120px;border-radius:12px;background:#2b3024 center/contain no-repeat;background-image:url('${docArchivo.data}')"></div>` : ''}
+      ${docArchivo && docArchivo.esImagen ? `<div style="margin-top:12px;height:120px;border-radius:var(--r-0);background:#2b3024 center/contain no-repeat;background-image:url('${docArchivo.data}')"></div>` : ''}
       <div class="lbl" style="margin:16px 0 8px">Tipo</div>
       <div class="wrap">${DOC_TIPOS.map(([k, l]) => `<span class="chip ${s.tipoDoc === k ? 'on' : ''}" data-a="docTipo" data-t="${k}" style="cursor:pointer">${l}</span>`).join('')}</div>
       <div class="lbl" style="margin:14px 0 6px">Proveedor</div>
@@ -16760,7 +16737,7 @@ function sheet() {
       <input class="inp" data-f="docNota" value="${esc(s.nota)}" placeholder="Opcional">
       ${s.err ? `<div class="sub" style="color:var(--rojo);margin-top:10px">${esc(s.err)}</div>` : ''}
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="guardarDocObra" style="font-size:14px" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Guardar'}</button>
       </div>
     </div></div>`;
@@ -16772,7 +16749,7 @@ function sheet() {
       <div class="sub" style="margin-top:8px">La oferta está dentro de ${r.deal_creado ? 'una oportunidad <b>nueva</b>' : 'la oportunidad de la visita'}${r.deal_titulo ? ': <b>' + esc(r.deal_titulo) + '</b>' : ''}${r.embudo ? ', en el embudo <b>' + esc(r.embudo) + '</b>' : ''}. ${r.tl_quotation_id ? ' La oferta está en su pestaña de ofertas, sin mandar al cliente.' : ''}${r.pdf_subido ? ' El PDF, en sus archivos (carpeta Presupuestos).' : ''}</div>
       ${r.aviso ? `<div class="tiny" style="margin-top:8px;color:var(--ambar-o)">${esc(r.aviso)}</div>` : ''}
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cerrar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cerrar</button>
         ${r.deal_url ? `<a class="btn btn-verde" href="${esc(r.deal_url)}" target="_blank" rel="noopener" style="font-size:14px;text-decoration:none">Abrir la oportunidad</a>` : ''}
       </div>
     </div></div>`;
@@ -16799,12 +16776,12 @@ function sheet() {
   if (s.tipo === 'vistaPdf') {
     return `<div class="vista-pdf">
       <div class="vista-pdf-barra">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cerrar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cerrar</button>
         <div class="grow" style="min-width:0;font:600 13px var(--sans);color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center">${esc(s.nombre)}</div>
-        <button class="btn btn-gris" data-a="pdfDescargar" style="border-radius:99px">Descargar</button>
-        <button class="btn btn-verde" data-a="compartirListo" style="font-size:14px;border-radius:99px">Compartir</button>
+        <button class="btn btn-gris" data-a="pdfDescargar" style="border-radius:var(--r-0)">Descargar</button>
+        <button class="btn btn-verde" data-a="compartirListo" style="font-size:14px;border-radius:var(--r-0)">Compartir</button>
       </div>
-      <div class="vista-pdf-hojas">${s.iframe ? `<iframe src="${esc(s.iframe)}" style="width:100%;height:100%;border:0;background:#fff;border-radius:6px"></iframe>` : (s.paginas || []).map((src) => `<img src="${src}" alt="">`).join('')}</div>
+      <div class="vista-pdf-hojas">${s.iframe ? `<iframe src="${esc(s.iframe)}" style="width:100%;height:100%;border:0;background:#fff;border-radius:var(--r-0)"></iframe>` : (s.paginas || []).map((src) => `<img src="${src}" alt="">`).join('')}</div>
     </div>`;
   }
   if (s.tipo === 'compartirListo') {
@@ -16812,7 +16789,7 @@ function sheet() {
       <div style="font:600 25px/1.15 var(--cond)">PDF listo</div>
       <div class="sub" style="margin-top:8px">${esc(s.nombre)} ya está preparado. Pulsa Compartir y elige WhatsApp, correo o dónde guardarlo.</div>
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="compartirListo" style="font-size:14px">Compartir</button>
       </div>
     </div></div>`;
@@ -16837,7 +16814,7 @@ function sheet() {
       <div style="font:600 25px/1.15 var(--cond);margin-top:16px">Jornada cerrada</div>
       <div class="sub" style="margin-top:8px">${esc(userById(s.userId).nombre)} — salida registrada. Ahora puedes repartir esas horas por obra, despacho, desplazamiento…</div>
       <div class="row g8" style="margin-top:20px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Ahora no</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Ahora no</button>
         <button class="btn btn-verde" data-a="imputarTrasSalida" data-id="${s.userId}" style="font-size:14px">Imputar horas</button>
       </div>
     </div></div>`;
@@ -16854,7 +16831,7 @@ function sheet() {
       <input class="inp" data-f="orDir" value="${esc(s.dir)}" placeholder="Calle, número, población">
       ${s.err ? `<div class="tiny" style="margin-top:10px;color:var(--rojo)">${esc(s.err)}</div>` : ''}
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="guardarObraRapida" style="font-size:14px" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Creando…' : 'Crear obra'}</button>
       </div>
     </div></div>`;
@@ -16871,7 +16848,7 @@ function sheet() {
       <div class="lista-obras">
         ${lista.map((o) => `<button class="fila-obra" data-a="legNueva" data-id="${o.id}">${esc(nombreObra(o))}${o.cliente || o.dir ? `<small>${esc([o.cliente, direccionObra(o)].filter(Boolean).join(' · '))}</small>` : ''}</button>`).join('')}
       </div>
-      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:14px">Cancelar</button>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0);margin-top:14px">Cancelar</button>
     </div></div>`;
   }
   if (s.tipo === 'legCliente') {
@@ -16889,7 +16866,7 @@ function sheet() {
         ${lista.map((c) => `<button class="fila-obra" data-a="legClienteDe" data-id="${c.id}">${esc(c.nombre)}<small>${esc([c.nif, c.telefono, c.poblacion].filter(Boolean).join(' · '))}</small></button>`).join('')}
         ${!lista.length && !(s.crm || []).length ? '<div class="sub" style="padding:14px 4px">Nadie con ese nombre. Prueba en el CRM, o escribe el cliente a mano en la ficha.</div>' : ''}
       </div>
-      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:14px">Cancelar</button>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0);margin-top:14px">Cancelar</button>
     </div></div>`;
   }
   if (s.tipo === 'nuevoParteObra') {
@@ -16910,7 +16887,7 @@ function sheet() {
         ${q && !lista.length ? '<div class="sub" style="padding:14px 4px">Ninguna obra abierta con ese nombre.</div>' : ''}
       </div>
       <div class="row g8" style="margin-top:14px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="obraRapida" data-o="parte" style="font-size:14px">+ Nueva obra</button>
       </div>
     </div></div>`;
@@ -16926,7 +16903,7 @@ function sheet() {
       <input class="inp" data-f="envCopia" type="email" inputmode="email" autocapitalize="off" value="${esc(s.copia)}" placeholder="tu correo, para reenviar o archivar">
       ${s.err ? `<div class="tiny" style="margin-top:10px;color:var(--rojo)">${esc(s.err)}</div>` : ''}
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="confirmarEnvioParte" style="font-size:14px" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Enviando…' : 'Enviar'}</button>
       </div>
       <div data-a="compartirParte" data-id="${esc(s.id)}" class="tiny" style="margin-top:12px;text-align:center;text-decoration:underline;cursor:pointer">O compartirlo yo (WhatsApp, otro correo…)</div>
@@ -16947,11 +16924,11 @@ function sheet() {
       <div class="lbl" style="margin:14px 0 6px">Nota</div>
       <input class="inp" data-f="faseNota" value="${esc(s.nota)}" placeholder="Falta la bancada, viene el lunes…" ${puede ? '' : 'disabled'}>
       <div class="row g8" style="margin-top:16px">
-        ${esComercial() ? `<button class="btn btn-gris" data-a="faseNoAplica" data-id="${f.id}" style="border-radius:99px">${f.no_aplica ? 'Sí aplica' : 'No aplica'}</button>
-        <button class="btn btn-gris" data-a="faseQuitar" data-id="${f.id}" style="border-radius:99px;color:var(--rojo)">Quitar</button>` : ''}
+        ${esComercial() ? `<button class="btn btn-gris" data-a="faseNoAplica" data-id="${f.id}" style="border-radius:var(--r-0)">${f.no_aplica ? 'Sí aplica' : 'No aplica'}</button>
+        <button class="btn btn-gris" data-a="faseQuitar" data-id="${f.id}" style="border-radius:var(--r-0);color:var(--rojo)">Quitar</button>` : ''}
       </div>
       <div class="row g8" style="margin-top:10px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cerrar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cerrar</button>
         ${puede ? '<button class="btn btn-verde" data-a="faseNota">Guardar nota</button>' : ''}
       </div>
     </div></div>`;
@@ -16967,7 +16944,7 @@ function sheet() {
       <textarea class="inp" data-f="faseSubfases" rows="4" placeholder="Tuberías\nSanitarios\nPruebas">${esc(s.subfases || '')}</textarea>
       <div class="tiny" style="margin-top:6px">Luego se pueden añadir más desde «+ subfase» en la propia fase.</div>
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="faseCrear" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Crear fase'}</button>
       </div>
     </div></div>`;
@@ -16982,7 +16959,7 @@ function sheet() {
       <div class="lbl" style="margin:12px 0 6px">En qué fase</div>
       <div class="wrap">${grupos.map(([k, t]) => `<span class="chip ${s.clave === k ? 'on' : ''}" data-a="subfaseGrupo" data-g="${esc(k)}" style="cursor:pointer">${esc(t)}</span>`).join('')}</div>
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="subfaseCrear" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Añadir'}</button>
       </div>
     </div></div>`;
@@ -16997,7 +16974,7 @@ function sheet() {
       <div class="lbl" style="margin:12px 0 6px">De qué fase</div>
       <div class="wrap"><span class="chip ${!s.categoria ? 'on' : ''}" data-a="faseCat" data-c="" style="cursor:pointer">Todas las obras</span>${cats.map((k) => `<span class="chip ${s.categoria === k ? 'on' : ''}" data-a="faseCat" data-c="${k}" style="cursor:pointer">${esc(CAT_NOMBRE[k] || k)}</span>`).join('')}</div>
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="plantillaCrear" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Añadir'}</button>
       </div>
     </div></div>`;
@@ -17008,7 +16985,7 @@ function sheet() {
       <div class="sub" style="margin-top:8px">Le llega un correo diciendo que el presupuesto tiene validez hasta el ${s.vence ? fechaCorta(s.vence + 'T12:00') : '…'}, con el enlace para aceptarlo y firmarlo, y que si necesita más tiempo nos lo diga.</div>
       <div class="sub" style="margin-top:8px;font-size:13px">Va al correo que tiene en su ficha. Si no tiene, no se envía y te lo digo.</div>
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn" data-a="presuAvisoVencEnviar" style="font-size:14px" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Enviando…' : 'Enviar el aviso'}</button>
       </div>
     </div></div>`;
@@ -17018,7 +16995,7 @@ function sheet() {
       <div style="font:600 23px/1.15 var(--cond)">¿En qué obra?</div>
       <input class="inp" data-f="elegirObraBuscar" value="${esc(s.buscar || '')}" placeholder="Número, cliente, obra o dirección" autocomplete="off" style="margin:12px 0 8px">
       <div class="lista-obras" id="elegir-obras" style="overflow:auto;flex:1;min-height:0">${elegirObraListaHTML(s)}</div>
-      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:12px">Cancelar</button>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0);margin-top:12px">Cancelar</button>
     </div></div>`;
   }
   if (s.tipo === 'presuTitulo') {
@@ -17027,7 +17004,7 @@ function sheet() {
       <div class="sub" style="margin-top:6px">Es el que sale en la lista, en el tablero y en la ficha del cliente.${s.enTL ? ' En Teamleader la oferta mantiene su nombre.' : ''}</div>
       <input class="inp" data-f="presuTituloTxt" value="${esc(s.texto || '')}" maxlength="200" placeholder="Cliente · Reforma integral vivienda" style="margin-top:12px">
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn" data-a="presuTituloGuardar" style="font-size:14px" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Guardar'}</button>
       </div>
     </div></div>`;
@@ -17040,7 +17017,7 @@ function sheet() {
       <div class="sub" style="margin-top:6px">${desde ? 'Ahora ' + (n === 1 ? 'está' : 'están') + ' en <b>' + esc(codigoObra(desde) || desde.titulo) + ' · ' + esc(desde.cliente || '') + '</b>. ' : ''}¿A qué obra ${n === 1 ? 'va' : 'van'}? Las horas y los partes de las dos obras se recalculan solos. El PDF que ya esté en Drive se queda donde está.</div>
       <input class="inp" data-f="moverBuscar" value="${esc(s.buscar || '')}" placeholder="Número, cliente u obra" autocomplete="off" style="margin:12px 0 8px">
       <div class="lista-obras" id="mover-obras" style="overflow:auto;flex:1;min-height:0">${moverParteListaHTML(s)}</div>
-      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:12px">Cancelar</button>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0);margin-top:12px">Cancelar</button>
     </div></div>`;
   }
   if (s.tipo === 'segAccion') {
@@ -17054,7 +17031,7 @@ function sheet() {
         <div class="grow"><div class="lbl" style="margin-bottom:6px">Quién</div><div class="wrap">${gente.map((u) => `<span class="chip ${s.quien === u.empId ? 'on' : ''}" data-a="segQuien" data-id="${u.empId}" style="cursor:pointer">${esc(u.nombre)}</span>`).join('')}</div></div>
       </div>
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="segAccionGuardar" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Guardar'}</button>
       </div>
     </div></div>`;
@@ -17068,7 +17045,7 @@ function sheet() {
       <div class="wrap">${APLAZAR_MOTIVOS.map((m) => `<span class="chip ${s.motivo === m ? 'on' : ''}" data-a="segMotivo" data-m="${esc(m)}" style="cursor:pointer">${esc(m)}</span>`).join('')}<span class="chip ${s.motivo === 'otro' ? 'on' : ''}" data-a="segMotivo" data-m="otro" style="cursor:pointer">Otro…</span></div>
       ${s.motivo === 'otro' ? `<input class="inp" data-f="segOtro" value="${esc(s.otro)}" placeholder="Por qué" style="margin-top:10px">` : ''}
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="segAplazarGuardar" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Aplazar'}</button>
       </div>
     </div></div>`;
@@ -17080,7 +17057,7 @@ function sheet() {
       <div class="wrap" style="margin-top:12px">${[['llamada', 'Llamada'], ['whatsapp', 'WhatsApp'], ['email', 'Email'], ['nota', 'Nota']].map(([k, l]) => `<span class="chip ${s.bitTipo === k ? 'on' : ''}" data-a="segBitTipo" data-t="${k}" style="cursor:pointer">${l}</span>`).join('')}</div>
       <textarea class="inp" data-f="segTexto" rows="4" placeholder="Hablé con él: quiere esperar a la subvención, le mando el presupuesto por correo…" style="margin-top:10px">${esc(s.texto)}</textarea>
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="segNotaGuardar" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Guardar'}</button>
       </div>
     </div></div>`;
@@ -17095,7 +17072,7 @@ function sheet() {
       <div class="wrap" style="margin-top:12px">${SIN_CITA_MOTIVOS.map((m) => `<span class="chip ${s.motivo === m ? 'on' : ''}" data-a="ag_sinCitaMotivo" data-m="${esc(m)}" style="cursor:pointer">${esc(m)}</span>`).join('')}<span class="chip ${s.motivo === 'otro' ? 'on' : ''}" data-a="ag_sinCitaMotivo" data-m="otro" style="cursor:pointer">Otro…</span></div>
       ${s.motivo === 'otro' ? `<input class="inp" data-f="sinCitaOtro" value="${esc(s.otro)}" placeholder="Por qué" style="margin-top:10px">` : ''}
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="ag_sinCitaGuardar" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Guardar'}</button>
       </div>
     </div></div>`;
@@ -17108,7 +17085,7 @@ function sheet() {
       <div class="sub" style="margin-top:6px">Lo que devuelve la API de las ofertas y oportunidades. Sirve para ajustar cómo se detecta «enviado». Cópialo y pásalo.</div>
       <textarea class="inp" readonly style="margin-top:12px;height:46vh;font:11px/1.4 ui-monospace,Menlo,Consolas,monospace;white-space:pre">${esc(txt)}</textarea>
       <div class="row g8" style="margin-top:14px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cerrar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cerrar</button>
         <button class="btn btn-verde" data-a="tlDiagCopiar">Copiar</button>
       </div>
     </div></div>`;
@@ -17130,7 +17107,7 @@ function sheet() {
       </div>
       <div class="wrap" style="margin-top:12px"><span class="chip ${s.revisado ? 'on' : ''}" data-a="presuExternoRevisado" style="cursor:pointer">${s.revisado ? 'Ya está revisado' : 'Pendiente de revisar'}</span></div>
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="presuExternoGuardar" ${s.busy || !s.pdf ? 'disabled' : ''}>${s.busy ? 'Subiendo…' : 'Guardar'}</button>
       </div>
     </div></div>`;
@@ -17150,7 +17127,7 @@ function sheet() {
       <div class="lbl" style="margin:12px 0 6px">Nota (opcional)</div>
       <input class="inp" data-f="horasObraNota" value="${esc(s.nota || '')}" placeholder="Qué se hizo">
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="horasObraGuardar" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Apuntar'}</button>
       </div>
     </div></div>`;
@@ -17167,7 +17144,7 @@ function sheet() {
       <div class="tiny" style="margin-top:10px">Cada presupuesto va con su PDF y un enlace para verlo, aceptarlo y firmarlo. Al firmar, queda aceptado en la app y el PDF firmado llega por correo y al Drive.</div>
       ${s.paso ? `<div class="sub" style="margin-top:12px;color:var(--verde-o)">${esc(s.paso)}</div>` : ''}
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="presuEnviarVolver" style="border-radius:99px" ${s.busy ? 'disabled' : ''}>Volver</button>
+        <button class="btn btn-gris" data-a="presuEnviarVolver" style="border-radius:var(--r-0)" ${s.busy ? 'disabled' : ''}>Volver</button>
         <button class="btn btn-verde" data-a="presuEnviarConfirmado" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Enviando…' : 'Sí, enviar'}</button>
       </div>
     </div></div>`;
@@ -17182,14 +17159,14 @@ function sheet() {
       <div class="lbl" style="margin:12px 0 6px">Asunto (opcional)</div><input class="inp" data-f="pe:asunto" value="${esc(v.asunto)}" placeholder="${esc((elegidos.length > 1 ? 'Sus presupuestos' : 'Su presupuesto') + ' de BENSOL')}">
       <div class="lbl" style="margin:12px 0 6px">Mensaje para el cliente</div><textarea class="inp" data-f="pe:mensaje" rows="4" placeholder="Explica aquí lo que haga falta: qué incluye cada opción, plazos, qué le recomiendas…">${esc(v.mensaje)}</textarea>
       <div class="lbl" style="margin:12px 0 6px">Debajo va siempre este texto</div>
-      <div class="tiny" style="padding:10px 12px;border-radius:10px;background:var(--l1);line-height:1.45">Cada presupuesto con su importe, validez y botón «Ver y aceptar este presupuesto». Y al final: «Puede ver cada presupuesto en el enlace y descargarlo en PDF (también va adjunto). Si está conforme, acéptelo y fírmelo ahí mismo. Si tiene dudas, prefiere cambiar algo o ha decidido no seguir adelante, díganoslo respondiendo a este correo: así sabremos su respuesta.»</div>
+      <div class="tiny" style="padding:10px 12px;border-radius:var(--r-0);background:var(--l1);line-height:1.45">Cada presupuesto con su importe, validez y botón «Ver y aceptar este presupuesto». Y al final: «Puede ver cada presupuesto en el enlace y descargarlo en PDF (también va adjunto). Si está conforme, acéptelo y fírmelo ahí mismo. Si tiene dudas, prefiere cambiar algo o ha decidido no seguir adelante, díganoslo respondiendo a este correo: así sabremos su respuesta.»</div>
       ${(s.otros || []).length ? `<div class="lbl" style="margin:14px 0 6px">Qué va en el correo</div>
       ${todos.map((p) => `<div class="row g8" data-a="presuEnviarToggle" data-id="${p.id}" style="align-items:center;padding:8px 0;border-bottom:1px solid var(--l1);cursor:${p.id === s.id ? 'default' : 'pointer'}">
         <span class="chip ${s.ids.includes(p.id) ? 'on' : ''}" style="flex:none">${s.ids.includes(p.id) ? '✓' : '+'}</span>
         <span class="grow" style="font:500 14px var(--sans)">${esc(p.titulo || nombreCat(p.categoria))}</span><span class="num" style="font-size:13px">${eur(p.total_venta)}</span></div>`).join('')}
       <div class="tiny" style="margin-top:6px">Marca las opciones que quieras mandar juntas; cada una lleva su PDF y su enlace.</div>` : ''}
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="presuEnviarRevisar" ${s.busy ? 'disabled' : ''}>${s.busy ? esc(s.paso || 'Un momento…') : 'Revisar y enviar'}</button>
       </div>
     </div></div>`;
@@ -17212,13 +17189,13 @@ function sheet() {
         <div><div class="lbl" style="margin-bottom:6px">Margen % sobre venta</div><input class="inp" data-f="paj:margen_pct" value="${esc(String(margen))}" inputmode="decimal" style="width:90px;text-align:right"></div>
         <span class="tiny" style="padding-bottom:10px">El PVP no se mueve: el margen cambia el coste.</span>
       </div>` : ''}
-      ${s.original && s.original.origen_inputs && s.original.origen_inputs.fv2 && Array.isArray(s.original.origen_inputs.desglose) ? `<div style="margin-top:14px;padding:10px 12px;border-radius:12px;background:rgba(20,23,15,.04)">
+      ${s.original && s.original.origen_inputs && s.original.origen_inputs.fv2 && Array.isArray(s.original.origen_inputs.desglose) ? `<div style="margin-top:14px;padding:10px 12px;border-radius:var(--r-0);background:rgba(20,23,15,.04)">
         <div class="row g8" style="align-items:center;justify-content:space-between"><span style="font:600 14px var(--sans)">Partidas de la instalación</span><button class="pill pill-verde" data-a="fv2DesgloseAbrir" data-modo="ajuste" style="padding:9px 12px">Editar partidas</button></div>
         <div class="tiny" style="margin-top:4px">${v.fv2 && v.fv2.desglose ? v.fv2.desglose.length + ' partidas (editadas) · coste ' + eur(v.fv2.precio.coste_total) + ' · PVP ' + eur(v.fv2.precio.precio_objetivo) : s.original.origen_inputs.desglose.length + ' partidas del presupuestador. Cambia cantidades o costes, quita o añade; el coste y el PVP se recalculan.'}</div>
       </div>` : ''}
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
-        ${s.yaAjustada ? '<button class="btn btn-gris" data-a="presuAjusteDeshacer" style="border-radius:99px">Deshacer</button>' : ''}
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
+        ${s.yaAjustada ? '<button class="btn btn-gris" data-a="presuAjusteDeshacer" style="border-radius:var(--r-0)">Deshacer</button>' : ''}
         <button class="btn btn-verde" data-a="presuAjusteGuardar">Aplicar</button>
       </div>
     </div></div>`;
@@ -17245,7 +17222,7 @@ function sheet() {
         <div><div class="lbl" style="margin-bottom:6px">Margen %</div><input class="inp" data-f="ppn:margen_pct" value="${esc(String(margen))}" inputmode="decimal" style="width:80px;text-align:right"></div>` : ''}
       </div>
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="presuProductoNuevoGuardar" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Creando…' : 'Crear y añadir'}</button>
       </div>
     </div></div>`;
@@ -17258,7 +17235,7 @@ function sheet() {
       <div class="lbl" style="margin:12px 0 6px">Por qué (opcional)</div>
       <input class="inp" data-f="tbColocarMotivo" value="${esc(s.motivo || '')}" placeholder="${s.k === 'otros' ? 'Qué es' : s.k === 'finalizado' ? 'Fecha de entrega, qué quedó…' : s.k === 'no_responde' ? '3 llamadas y 2 correos sin respuesta…' : 'No le interesa, lo hace otro, no contesta…'}">
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="tbColocarGuardar" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : (s.k === 'otros' ? 'Pasar a Otros' : s.k === 'finalizado' ? 'Finalizado' : s.k === 'no_responde' ? 'No responde' : 'Marcar rechazado')}</button>
       </div>
     </div></div>`;
@@ -17268,9 +17245,9 @@ function sheet() {
     return `<div class="sheet"><div>
       <div style="font:600 23px/1.15 var(--cond)">Mover a otra fase</div>
       <div class="sub" style="margin-top:6px">${esc(c.nombre || '')}. También se puede arrastrar la tarjeta a la columna.</div>
-      <button class="btn btn-gris" data-a="tbSubir" data-id="${s.id}" style="margin-top:14px;border-radius:14px;text-align:left"><b>Subir al principio de su columna</b><br><span class="tiny">También puedes arrastrarlo encima de otro cliente de la misma columna.</span></button>
-      <div class="col g8" style="margin-top:14px">${TB_DESTINOS.filter(([k]) => k !== s.actual).map(([k, t, d]) => `<button class="btn btn-gris" data-a="tbMover" data-id="${s.id}" data-k="${k}" style="border-radius:14px;text-align:left;padding:12px 14px"><div style="font:600 15px var(--sans)">${esc(t)}</div><div class="tiny" style="margin-top:3px">${esc(d)}</div></button>`).join('')}</div>
-      <button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:14px;border-radius:99px">Cancelar</button>
+      <button class="btn btn-gris" data-a="tbSubir" data-id="${s.id}" style="margin-top:14px;border-radius:var(--r-0);text-align:left"><b>Subir al principio de su columna</b><br><span class="tiny">También puedes arrastrarlo encima de otro cliente de la misma columna.</span></button>
+      <div class="col g8" style="margin-top:14px">${TB_DESTINOS.filter(([k]) => k !== s.actual).map(([k, t, d]) => `<button class="btn btn-gris" data-a="tbMover" data-id="${s.id}" data-k="${k}" style="border-radius:var(--r-0);text-align:left;padding:12px 14px"><div style="font:600 15px var(--sans)">${esc(t)}</div><div class="tiny" style="margin-top:3px">${esc(d)}</div></button>`).join('')}</div>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:14px;border-radius:var(--r-0)">Cancelar</button>
     </div></div>`;
   }
   if (s.tipo === 'parteOtraObra') {
@@ -17280,7 +17257,7 @@ function sheet() {
       <div class="sub" style="margin-top:8px">Hoy tenías planificado: <b>${esc(s.planificadas)}</b>.</div>
       <div class="sub" style="margin-top:8px">Vas a hacer el parte de <b>${esc(codigoObra(o) || o.titulo || '')}${o.cliente ? ' · ' + esc(o.cliente) : ''}</b>. Si de verdad has estado ahí, adelante: quien planifica lo verá y lo apuntará.</div>
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="parteOtraObraSeguro" data-id="${s.obraId}">Sí, estuve ahí</button>
       </div>
     </div></div>`;
@@ -17306,10 +17283,10 @@ function sheet() {
         <div class="tiny" style="margin-top:8px"><span data-a="planCambiarObra" style="cursor:pointer;text-decoration:underline">Cambiar de obra</span></div>
       </div>
       <div class="row g8" style="margin-top:16px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="planGuardar" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : s.personas.length > 1 ? 'Asignar a ' + s.personas.length : 'Asignar'}</button>
       </div>`}
-      ${!o ? '<button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:12px">Cancelar</button>' : ''}
+      ${!o ? '<button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0);margin-top:12px">Cancelar</button>' : ''}
     </div></div>`;
   }
   if (s.tipo === 'planVer') {
@@ -17322,12 +17299,12 @@ function sheet() {
         <div class="grow"><div class="lbl" style="margin-bottom:6px">Nota</div><input class="inp" data-f="planNota" value="${esc(s.nota)}" placeholder="Llevar escalera grande…"></div>
       </div>
       <div class="row g8" style="margin-top:16px">
-        <button class="btn btn-gris" data-a="planQuitar" data-id="${f.id}" style="border-radius:99px;color:var(--rojo)">Quitar</button>
-        <button class="btn btn-gris" data-a="planCopiarManana" data-id="${f.id}" style="border-radius:99px">Copiar al día siguiente</button>
+        <button class="btn btn-gris" data-a="planQuitar" data-id="${f.id}" style="border-radius:var(--r-0);color:var(--rojo)">Quitar</button>
+        <button class="btn btn-gris" data-a="planCopiarManana" data-id="${f.id}" style="border-radius:var(--r-0)">Copiar al día siguiente</button>
       </div>
-      <button class="btn btn-gris" data-a="planOtraObra" data-id="${f.empleado_id}" data-dia="${f.fecha}" style="border-radius:99px;margin-top:10px">+ Mandarle a otra obra ese mismo día</button>
+      <button class="btn btn-gris" data-a="planOtraObra" data-id="${f.empleado_id}" data-dia="${f.fecha}" style="border-radius:var(--r-0);margin-top:10px">+ Mandarle a otra obra ese mismo día</button>
       <div class="row g8" style="margin-top:10px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cerrar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cerrar</button>
         <button class="btn btn-verde" data-a="planGuardarCambios" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Guardar'}</button>
       </div>
     </div></div>`;
@@ -17349,7 +17326,7 @@ function sheet() {
       </div>` : ''}
       ${s.id && s.antes && (s.antes.nombre !== String(s.nombre).trim() || s.antes.categoria !== normCat(s.cat)) ? '<div class="tiny" style="margin-top:8px;color:var(--ambar-o)">Cambiar el nombre o la categoría no cambia los partes ya hechos: esas horas siguen con el nombre anterior.</div>' : ''}
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="externoGuardar" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Guardar'}</button>
       </div>
     </div></div>`;
@@ -17365,7 +17342,7 @@ function sheet() {
         <div class="grow"><div class="lbl" style="margin-bottom:6px">Desde</div><input class="inp" type="date" data-f="costeDesde" value="${esc(s.desde)}"></div>
       </div>
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="costeEmpGuardar" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : 'Guardar'}</button>
       </div>
     </div></div>`;
@@ -17376,7 +17353,7 @@ function sheet() {
       <div class="sub" style="margin-top:6px">El que aceptó el cliente. Se marca como aceptado y su importe pasa a ser lo presupuestado de la obra.</div>
       <input class="inp" data-f="presuBuscar" value="${esc(V.presuBuscar || '')}" placeholder="Cliente, código de visita o categoría" autocomplete="off" style="margin:12px 0">
       <div class="lista-obras" id="presu-lista" style="overflow:auto;flex:1;min-height:0">${presuListaHTML(s)}</div>
-      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px;margin-top:12px">Cerrar</button>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0);margin-top:12px">Cerrar</button>
     </div></div>`;
   }
   if (s.tipo === 'borrarObra') {
@@ -17387,14 +17364,14 @@ function sheet() {
       ${s.actividad
         ? `<div class="sub" style="margin-top:10px">Tiene ${esc(s.actividad)}. Las obras con actividad se cierran, no se borran: así no se pierde nada de lo fichado ni de los partes.</div>
            <div class="row g8" style="margin-top:20px">
-             <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cerrar</button>
+             <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cerrar</button>
              ${!obraCerrada(o) ? `<button class="btn btn-verde" data-a="cerrarObraYSalir" data-id="${s.id}" style="font-size:14px">Marcar como cerrada</button>` : ''}
            </div>`
         : `<div class="sub" style="margin-top:10px">No tiene partes, fichajes ni horas. Se borra del todo, con los empleados asignados. <b>No se puede deshacer.</b></div>
            ${s.destino ? `<div class="sub" style="margin-top:8px">Los presupuestos que tenga enlazados pasan a <b>${esc(s.destino.codigo)}</b>, la obra abierta de este cliente: su importe se suma a lo presupuestado allí.</div>` : ''}
            ${(o.driveId || o.drive_id) ? '<div class="sub" style="margin-top:8px">La carpeta de Drive NO se borra: quítala tú desde Drive si quieres.</div>' : ''}
            <div class="row g8" style="margin-top:20px">
-             <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+             <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
              <button class="btn btn-rojo" data-a="confirmarBorrarObra" style="font-size:14px" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Borrando…' : 'Sí, borrar'}</button>
            </div>`}
     </div></div>`;
@@ -17407,7 +17384,7 @@ function sheet() {
       <div class="sub" style="margin-top:8px">Las horas fichadas del equipo no cambian: viven aparte, en el registro de jornada.</div>
       ${p && p.driveId ? '<div class="sub" style="margin-top:8px">El PDF que se subió a Google Drive NO se borra: quítalo tú desde Drive si quieres.</div>' : ''}
       <div class="row g8" style="margin-top:20px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-rojo" data-a="confirmarBorrarParte" style="font-size:14px">Sí, borrar</button>
       </div>
     </div></div>`;
@@ -17450,7 +17427,7 @@ function sheet() {
       <div class="lbl" style="margin:12px 0 6px">Repite el PIN nuevo</div>
       <input class="inp" data-f="pinNuevo2" type="password" inputmode="numeric" maxlength="4" value="${esc(s.val2)}" placeholder="0000" style="${est}">
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="guardarPin" style="font-size:14px" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Guardando…' : sinAcceso ? 'Crear acceso' : 'Cambiar PIN'}</button>
       </div>
     </div></div>`;
@@ -17468,7 +17445,7 @@ function sheet() {
       <input class="inp" data-f="ingresoPin" inputmode="numeric" maxlength="4" value="${esc(s.val)}" placeholder="0000" style="font:600 22px var(--cond);text-align:center;letter-spacing:.3em">
       <div class="sub" style="font-size:12px;margin-top:6px">El PIN no se puede consultar en ningún sitio, así que el que pongas aquí <b>se le deja puesto</b> antes de mandarlo. Si es el mismo que ya tenía, para él no cambia nada.</div>` : ''}
       <div class="row g8" style="margin-top:18px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         ${para ? `<button class="btn btn-verde" data-a="enviarIngreso" style="font-size:14px" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Enviando…' : 'Enviar correo'}</button>` : ''}
       </div>
     </div></div>`;
@@ -17479,7 +17456,7 @@ function sheet() {
       <input class="inp" data-f="sheetNombre" value="${esc(s.nombre)}" placeholder="Nombre" style="margin-top:16px">
       <input class="inp" data-f="sheetPin" inputmode="numeric" maxlength="4" value="${esc(s.pin)}" placeholder="PIN de 4 números" style="margin-top:8px">
       <div class="row g8" style="margin-top:16px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
+        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
         <button class="btn btn-verde" data-a="guardarUser" style="font-size:14px">Añadir</button>
       </div>
     </div></div>`;
@@ -17492,7 +17469,7 @@ function sheet() {
         ? 'En iPhone: toca el botón <b>Compartir</b> (el cuadrado con la flecha, abajo en Safari) y luego <b>Añadir a pantalla de inicio</b>.'
         : 'En Android: toca el menú <b>⋮</b> arriba a la derecha y luego <b>Instalar aplicación</b> o <b>Añadir a pantalla de inicio</b>.'}</div>
       <div class="sub" style="margin-top:10px">Después se abre como una app normal, a pantalla completa y sin conexión.</div>
-      <button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:18px;border-radius:99px">Entendido</button>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:18px;border-radius:var(--r-0)">Entendido</button>
     </div></div>`;
   }
   return '';

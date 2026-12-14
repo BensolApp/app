@@ -5,23 +5,12 @@
  * etiquetas #f2f2f2. Marca cuadrada: radio 2 px.
  * Se aplica dentro de .bs (de momento: Hoy, parte y factura). El resto de la
  * app se irá pasando pantalla a pantalla. Lo nuevo, con clases, sin style="". */
-:root{
-  --r-0:2px; --r-1:6px; --r-pill:999px;
-  --e-1:4px; --e-2:8px; --e-3:12px; --e-4:16px; --e-5:24px; --e-6:32px;
-  --f-xs:12px; --f-s:14px; --f-m:16px; --f-l:20px; --f-xl:28px; --f-xxl:44px;
-  --toque:48px;
-  --gris-etq:#f2f2f2;
-  --l3:rgba(20,23,15,.3);   /* borde que se ve a pleno sol */
-  --l-campo:rgba(20,23,15,.48); /* borde de campo: 3:1 (WCAG 1.4.11) */
-}
+/* Valores (tokens): css/tokens.css, único origen con el panel /admin. */
 
 /* --- lo existente, dentro de .bs: radio de marca, toque de 48 px y escala de letra ---
- * El !important solo gana a los style="border-radius:…" heredados; se quitará
- * cuando esas pantallas pasen a clases. Círculos (avatar, puntos) no se tocan. */
-.bs :is(.btn,.pill,.card,.inp,.chip,.stat,.badge,.dash,.fila-obra),.bs .hoja,.bs.hoja,.bs .sheet>div,.sheet.bs>div{border-radius:var(--r-0)!important}
-/* Auditoría BEN-SIS-INF-003: el radio de marca, en toda la app (no solo en .bs);
- * el toque de 48 px sigue solo en .bs, que es donde se ha revisado la maqueta. */
-#app :is(.btn,.pill,.card,.inp,.chip,.stat,.badge,.dash,.fila-obra,.toast),#app .sheet>div,.toast{border-radius:var(--r-0)!important}
+ * Círculos (avatar, puntos) conservan su radio. */
+/* Radio de marca: ya en las clases base (index.html) y en los estilos en línea; sin !important. */
+.bs .hoja,.bs.hoja,.bs .sheet>div,.sheet.bs>div,#app .sheet>div{border-radius:var(--r-0)}
 .bs :is(.btn,.pill){min-height:var(--toque)}
 .bs .pill{display:inline-flex;align-items:center;justify-content:center;text-align:center}
 .bs .card{padding:var(--e-4)}
@@ -78,7 +67,10 @@
 .pill.dictar.on{background:var(--rojo);color:#fff}
 /* Factura: dato a revisar */
 .dudoso .lbl{color:var(--ambar-o);font-weight:700}
-.dudoso .inp{border-color:var(--acento)!important;box-shadow:0 0 0 2px var(--acento)!important;background:#fffbea}
+.bs .dudoso .inp,.dudoso .inp{border-color:var(--acento);box-shadow:0 0 0 2px var(--acento);background:#fffbea}
 /* Botón sin red: atenuado, con la razón en el texto */
 .fila:disabled{opacity:.55;cursor:not-allowed}
 .fila:disabled::after{content:''}
+.fila.sep-abajo{margin-bottom:var(--e-5)}
+.campo-cab{display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--e-2)}
+.a-dcha{text-align:right;margin-bottom:var(--e-2)}
