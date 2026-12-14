@@ -1,5 +1,5 @@
 // =============================================================================
-// BENSOL · Edge Function `firmas-laborales` (etapas 130-131) · desplegada 11-12-2026
+// BENSOL · Edge Function `firmas-laborales` (etapas 130-131, 147) · desplegada 14-12-2026
 //
 // Firmas de la persona trabajadora en la app y documentos laborales:
 //   geo_estado    → { version, texto, firmado }  ¿tiene firmada la versión vigente
@@ -14,6 +14,8 @@
 //   doc_firmar    { id, firma } (el propio empleado, tras abrirlo) → comprueba el hash del
 //                   original, genera el PDF de acuse con la firma y lo guarda.
 //   geo_url       (admin) { id } → URL firmada del PDF de la comunicación firmada.
+//   geo_recordar  (admin, etapa147) { enviar?: true } → sin «enviar», solo la lista de quienes no han
+//                   firmado la versión vigente; con «enviar», un correo a cada uno (sin datos).
 //
 // Los textos legales son los de central: bensol/03-rrhh-prl/BEN-RRHH-FO-001 y
 // BEN-RRHH-FO-002. Si se cambia el texto de geolocalización, subir GEO_VERSION:
@@ -69,7 +71,7 @@ const sha256 = async (d: Uint8Array | string) => hex(await crypto.subtle.digest(
 const deB64 = (s: string) => Uint8Array.from(atob(s.replace(/^data:[^,]*,/, '')), (c) => c.charCodeAt(0));
 const horaLarga = (d: Date | string) => new Date(d).toLocaleString('es-ES', { timeZone: ZONA, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const ipDe = (req: Request) => (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || req.headers.get('x-real-ip') || '';
-const TIPOS: Record<string, string> = { contrato: 'Contrato', nomina: 'Nómina', otro: 'Documento' };
+const TIPOS: Record<string, string> = { contrato: 'Contrato', nomina: 'Nómina', finiquito: 'Finiquito', epi: 'Registro de entrega de EPI', otro: 'Documento' };
 
 // Texto con salto de línea automático en pdf-lib (Helvetica = WinAnsi: tildes y ñ sí).
 function escribir(doc: PDFDocument, estado: { page: any; y: number }, texto: string, fuente: any, tam: number, margen = 50) {
@@ -181,6 +183,34 @@ Deno.serve(async (req) => {
       const { data, error } = await db.storage.from(BUCKET).createSignedUrl(g.pdf_ruta, 300);
       if (error) throw new Error(error.message);
       return json({ url: data.signedUrl });
+    }
+
+    if (accion === 'geo_recordar') {
+      if (!esAdmin) return json({ error: 'Solo Administración.' }, 403);
+      const { data: gente } = await db.from('empleados').select('id, nombre, email, email_avisos, rol, activo, fecha_baja').in('rol', ['operario', 'jefe']).neq('activo', false);
+      const { data: firm } = await db.from('geo_avisos_firmas').select('empleado_id').eq('version', GEO_VERSION);
+      const hechos = new Set((firm || []).map((x) => x.empleado_id));
+      const faltan = (gente || []).filter((e) => !hechos.has(e.id) && !e.fecha_baja);
+      if (b.enviar !== true) return json({ version: GEO_VERSION, faltan: faltan.map((e) => ({ id: e.id, nombre: e.nombre, correo: !!(e.email_avisos || e.email) })) });
+      let enviados = 0; const sinCorreo: string[] = [], errores: string[] = [];
+      for (const e of faltan) {
+        const para = String(e.email_avisos || e.email || '').trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(para)) { sinCorreo.push(e.nombre); continue; }
+        try {
+          await enviarCorreo(para, '[BENSOL] Firma la comunicación de geolocalización',
+            `<div style="font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;max-width:600px;margin:0 auto;background:#fff">
+              <div style="padding:22px 26px 16px"><img src="${APP}logo-email.png" alt="BENSOL INGENIERIA SL" style="height:40px"></div>
+              <div style="height:4px;background:#FABF10"></div>
+              <div style="padding:22px 26px;font-size:14px;line-height:1.5">
+                <p>Tienes pendiente leer y firmar en la app la comunicación sobre la geolocalización al fichar.</p>
+                <p>Ábrela en la app: aparece al fichar o en <b>Mis documentos</b>.</p>
+                <p><a href="${APP}" style="display:inline-block;background:#FABF10;color:#1a1a1a;padding:11px 18px;text-decoration:none;font-weight:bold;border-radius:2px">Abrir la app</a></p>
+                <p style="font-size:11px;color:#5c5c5c;border-top:1px solid #e5e5e5;padding-top:8px">${EMPRESA} · CIF ${CIF}</p>
+              </div></div>`);
+          enviados++;
+        } catch (er) { console.error('firmas-laborales: geo_recordar', (er as Error).message); errores.push(e.nombre); }
+      }
+      return json({ ok: true, enviados, sin_correo: sinCorreo, errores });
     }
 
     // ---------------- documentos laborales

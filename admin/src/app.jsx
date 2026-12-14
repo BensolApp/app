@@ -6,6 +6,7 @@ import { Tesoreria } from './tesoreria.jsx';
 import { Facturas } from './facturas.jsx';
 import { ControlHorario, MOTIVOS } from './control.jsx';
 import { Semana, hayPlanSemana } from './semana.jsx';
+import { Personal } from './personal.jsx';
 
 // Rutas: #/modulo/vista/id  (p. ej. #/tesoreria/gastos/<id>, #/facturas/-/<id>)
 const leerRuta = () => {
@@ -17,6 +18,7 @@ const MENU = [
   { h: '#/tesoreria/movimientos', t: 'Tesorería', mod: 'tesoreria' },
   { h: '#/facturas', t: 'Facturas recibidas', mod: 'facturas' },
   { h: '#/control', t: 'Control horario', mod: 'control' },
+  { h: '#/personal', t: 'Personal', mod: 'personal' },
 ];
 
 export function App() {
@@ -71,6 +73,7 @@ export function App() {
         {!base ? <Esqueleto n={12} />
           : ruta.mod === 'semana' ? <Semana base={base} lunesRuta={ruta.vista} />
           : ruta.mod === 'control' ? <ControlHorario base={base} />
+          : ruta.mod === 'personal' ? <Personal />
           : ruta.mod === 'facturas' ? <Facturas key={ruta.foco} base={base} recargar={recargar} foco={ruta.foco} />
             : <Tesoreria base={base} recargar={recargar} vista={ruta.vista} foco={ruta.foco} />}
       </main>
@@ -124,6 +127,7 @@ function Paleta({ base, cerrar }) {
     { t: 'Tesorería · Gastos', h: '#/tesoreria/gastos' },
     { t: 'Facturas recibidas', h: '#/facturas' },
     { t: 'Control horario · fichajes a revisar', h: '#/control' },
+    { t: 'Personal · documentos, EPIs y aviso GPS', h: '#/personal' },
     ...base.facturas.map((f) => ({ t: `Factura · ${f.proveedor || 'sin leer'} ${f.numero || ''}`, d: `${fecha(f.fecha)} · ${eur(f.total)}`, s: `${f.cif || ''} ${f.total}`, h: `#/facturas/-/${f.id}` })),
     ...base.gastos.map((g) => ({ t: `Gasto · ${(porId(base.terceros, g.tercero_id) || {}).nombre || g.concepto || g.nota || ''}`, d: `${fecha(g.fecha)} · ${eur(g.total)}`, s: `${g.numero || ''} ${g.total}`, h: `#/tesoreria/gastos/${g.id}` })),
   ], [base]);

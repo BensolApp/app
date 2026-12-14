@@ -1964,8 +1964,9 @@ function montarMapaAlta(d) {
 }
 
 // ---- documentos laborales: Administración (ficha del empleado) ----
-const TIPOS_LAB = [['nomina', 'Nómina'], ['contrato', 'Contrato'], ['otro', 'Otro documento']];
-const tipoLab = (t) => (TIPOS_LAB.find((x) => x[0] === t) || [t, t])[1];
+const TIPOS_LAB = [['nomina', 'Nómina'], ['contrato', 'Contrato'], ['finiquito', 'Finiquito'], ['otro', 'Otro documento']];
+const TIPOS_LAB_VER = [...TIPOS_LAB, ['epi', 'Registro de entrega de EPI']];   // etapa147: solo para enseñar
+const tipoLab = (t) => (TIPOS_LAB_VER.find((x) => x[0] === t) || [t, t])[1];
 const cuandoLab = (iso) => (iso ? fechaCorta(iso) + ' ' + hhmm(iso) : '');
 function estadoDocChip(x) {
   if (x.firmado_en) return gfChip('Firmado ' + cuandoLab(x.firmado_en), GF_OK);
@@ -2049,6 +2050,8 @@ async function cargarMisDocs() {
   V.misDocs = null;
   const empId = empIdDeUser(V.user.id); if (!empId) return;
   try { V.misDocs = await Bensol.db.listarDocsLaborales(empId); render(); } catch (e) { registrarError('cargarMisDocs', e); }
+  // Mis EPIs (etapa147): la RLS solo devuelve los míos.
+  try { const r = await supabase.from('epi_entregas').select('id,talla,cantidad,entregado_en,reponer_en,devuelto_en,documento_id,epi_catalogo(nombre)').order('entregado_en', { ascending: false }); V.misEpis = r.error ? [] : r.data; render(); } catch (e) { V.misEpis = []; }
 }
 function misDocsAvisoHTML() {
   const n = (V.misDocs || []).filter((x) => !x.firmado_en).length;
@@ -2078,7 +2081,19 @@ function vMisDocumentos() {
       </div>
       ${!x.firmado_en && !x.visto_en ? '<div class="tiny" style="margin-top:6px">Ábrelo primero; después podrás firmar el acuse de recibo.</div>' : ''}
     </div>`).join('') : '<div class="card"><div class="sub">No tienes documentos.</div></div>'}
+    ${misEpisHTML()}
   </div></div>`;
+}
+// Mis EPIs: lo que me han entregado y cuándo toca reponerlo (rojo si ya ha pasado).
+function misEpisHTML() {
+  const l = (V.misEpis || []).filter((x) => !x.devuelto_en);
+  if (!l.length) return '';
+  const hoy = hoyISO();
+  return `<div class="lbl" id="mis-epis" style="font-weight:600;font-size:12px;color:var(--t2);margin:18px 0 2px">Mis EPIs</div>
+    ${l.map((x) => { const pasado = x.reponer_en && x.reponer_en < hoy; return `<div class="card" style="padding:12px 14px${pasado ? ';box-shadow:0 0 0 1.5px var(--rojo),var(--sh)' : ''}">
+      <div class="row g8" style="justify-content:space-between"><div style="font:600 15px var(--sans)">${esc((x.epi_catalogo && x.epi_catalogo.nombre) || 'EPI')}${x.talla ? ' · talla ' + esc(x.talla) : ''}</div><span class="tiny">× ${x.cantidad}</span></div>
+      <div class="tiny" style="margin-top:4px">Entregado el ${fechaCorta(x.entregado_en + 'T12:00')}${x.reponer_en ? ` · <b style="color:${pasado ? 'var(--rojo)' : 'inherit'}">${pasado ? 'Toca reponer desde el' : 'Reponer el'} ${fechaCorta(x.reponer_en + 'T12:00')}</b>` : ''}</div>
+    </div>`; }).join('')}`;
 }
 // La URL firmada (5 min) se abre con un toque en el enlace: en el iPhone
 // instalado, window.open después de esperar a la red no siempre funciona.
@@ -16602,7 +16617,7 @@ function sheet() {
       <div style="font:600 22px/1.15 var(--cond);margin-top:14px">${esc(u.nombre)}</div>
       <div class="sub" style="margin-top:4px">${rolNombre(u.rol)}</div>
       <button class="btn btn-gris" data-a="abrirAvatar" style="margin-top:18px;border-radius:var(--r-0)">Cambiar mi foto</button>
-      ${esAdmin() ? '' : '<button class="btn btn-gris" data-a="gf_misDocs" style="margin-top:8px;border-radius:var(--r-0)">Mis documentos</button>'}
+      ${esAdmin() ? '' : '<button class="btn btn-gris" data-a="gf_misDocs" style="margin-top:8px;border-radius:var(--r-0)">Mis documentos y EPIs</button>'}
       ${esComercial() && !esAdmin() ? '<button class="btn btn-gris" data-a="facturaNueva" style="margin-top:8px;border-radius:var(--r-0)">Subir factura</button><button class="btn btn-gris" data-a="facturasLista" style="margin-top:8px;border-radius:var(--r-0)">Facturas recibidas</button>' : ''}
       <div class="row g8" style="margin-top:8px">
         <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
