@@ -3477,8 +3477,24 @@ A.ficharYa = async () => {
   V.sheet = null;
   const p = { userId, salida, hora: new Date().toISOString(), pos: posicionAhora(10000) };
   p.t = setTimeout(() => ficharPendGuardar(), 5000);
+  // Geovalla (E17): se avisa al momento si cae fuera del radio de la obra de hoy.
+  // Solo informa: el servidor decide y lo dudoso va a la cola de Administración.
+  p.pos.then((pos) => { if (ficharPend === p) { p.geo = geoPrevia(pos, userId === V.user.id ? obraDeHoy() : null); render(); } });
   ficharPend = p; render();
 };
+// Misma regla que el servidor (G_fichajes_geovalla): fuera si distancia > radio + min(precisión, 50);
+// impreciso si la precisión pasa de 150 m.
+const distM = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r; return Math.round(Math.hypot(x, y) * 6371000); };
+function geoPrevia(pos, obraId) {
+  const o = obraId ? obraById(obraId) : null, cod = o ? esc(codigoObra(o) || nombreObra(o)) : '';
+  if (!pos) return { t: 'Sin GPS: Administración lo revisará', alerta: true };
+  if (!o) return { t: 'Sin obra planificada hoy: Administración lo revisará', alerta: true };
+  if (o.lat == null) return { t: cod + ' sin ubicación: se valida a mano', alerta: true };
+  const d = distM(pos, o);
+  if (pos.precision_m > 150) return { t: 'GPS impreciso (±' + pos.precision_m + ' m): Administración lo revisará', alerta: true };
+  if (d > (o.radioM || 100) + Math.min(pos.precision_m || 0, 50)) return { t: 'Fuera del radio de ' + cod + ' (' + gfDist(d) + '): Administración lo revisará', alerta: true };
+  return { t: 'En ' + cod + ' (' + gfDist(d) + ')', alerta: false };
+}
 async function ficharPendGuardar() {
   const p = ficharPend; if (!p) return;
   ficharPend = null; clearTimeout(p.t); render();
@@ -3503,7 +3519,8 @@ window.addEventListener('pagehide', ficharPendEncolarYa);
 const ficharDeshacerHTML = () => {
   if (!ficharPend) return '';
   const n = ficharPend.userId === V.user.id ? '' : ' de ' + esc(userById(ficharPend.userId).nombre);
-  return `<div class="deshacer" role="status"><span class="grow">${ficharPend.salida ? 'Salida' : 'Entrada'}${n} a las ${hhmm(ficharPend.hora)}</span><button data-a="ficharDeshacer">Deshacer</button></div>`;
+  const g = ficharPend.geo;
+  return `<div class="deshacer" role="status"><span class="grow">${ficharPend.salida ? 'Salida' : 'Entrada'}${n} a las ${hhmm(ficharPend.hora)}<small class="${g && g.alerta ? 'geo-alerta' : ''}">${g ? g.t : 'Comprobando ubicación…'}</small></span><button data-a="ficharDeshacer">Deshacer</button></div>`;
 };
 async function ficharConPosicion(userId, salida, hora, pos) {
   const nombre = userById(userId).nombre;
@@ -7042,6 +7059,7 @@ function vHoy() {
     ${pendienteDeEnviar(u.id) ? '<div class="badge" style="margin-top:10px;background:var(--ambar);color:#1A1A1A">Pendiente de enviar</div>' : ''}
     ${!dentro && carga.fichajes === 'error' ? '<button class="btn" data-a="reintentarCarga" style="margin-top:20px;background:#fff;color:var(--tinta)">Reintentar</button>' : ''}
     ${pend ? `<button class="btn" data-a="ficharDeshacer" style="margin-top:20px;background:#fff;color:var(--tinta);box-shadow:0 6px 16px rgba(20,23,15,.2)">Deshacer ${ficharPend.salida ? 'salida' : 'entrada'} · ${hhmm(ficharPend.hora)}</button>` : `<button class="btn" data-a="pedirFichaje" data-id="${u.id}" ${dentro || sabido || carga.fichajes === 'error' ? '' : 'disabled'} style="margin-top:${!dentro && carga.fichajes === 'error' ? '10px' : '20px'};background:${dentro ? '#fff' : sabido || carga.fichajes === 'error' ? 'var(--verde)' : 'rgba(255,255,255,.16)'};color:${dentro ? 'var(--rojo)' : sabido || carga.fichajes === 'error' ? '#fff' : 'rgba(255,255,255,.6)'};box-shadow:0 6px 16px rgba(20,23,15,.2)">${dentro ? 'Fichar salida' : 'Fichar entrada'}</button>`}
+    ${!dentro && !pend && obraDeHoy() ? `<div class="fichar-obra">Hoy: ${esc(nombreObra(obraById(obraDeHoy())))}</div>` : ''}
   </div>
   <div class="hoja"><div class="hoja-contenido">
     ${misDocsAvisoHTML()}

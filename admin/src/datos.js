@@ -24,11 +24,12 @@ export async function acceso() {
 }
 
 export async function cargarBase() {
-  const [d, obras, facturas, gastos] = await Promise.all([
+  const [d, obras, facturas, gastos, empleados] = await Promise.all([
     teso.cargar(supabase, MARCA),
-    supabase.from('obras').select('id,numero,nombre,cliente,poblacion,estado').order('numero', { ascending: false }).then(ok),
+    supabase.from('obras').select('id,numero,nombre,cliente,poblacion,estado,lat,lng,radio_m').order('numero', { ascending: false }).then(ok),
     fr.listar(supabase, { marca: MARCA, limite: 2000 }),
     teso.gastos(supabase, { marca: MARCA }),
+    supabase.from('empleados').select('id,nombre').then(ok),
   ]);
-  return { ...d, obras, facturas, gastos };
+  return { ...d, obras, facturas, gastos, empleados };
 }
