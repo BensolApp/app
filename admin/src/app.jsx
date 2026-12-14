@@ -4,6 +4,7 @@ import { eur, fecha, porId } from './util.js';
 import { Kbd, Esqueleto } from './comun.jsx';
 import { Tesoreria } from './tesoreria.jsx';
 import { Facturas } from './facturas.jsx';
+import { ControlHorario } from './control.jsx';
 
 // Rutas: #/modulo/vista/id  (p. ej. #/tesoreria/gastos/<id>, #/facturas/-/<id>)
 const leerRuta = () => {
@@ -13,6 +14,7 @@ const leerRuta = () => {
 const MENU = [
   { h: '#/tesoreria/movimientos', t: 'Tesorería', mod: 'tesoreria' },
   { h: '#/facturas', t: 'Facturas recibidas', mod: 'facturas' },
+  { h: '#/control', t: 'Control horario', mod: 'control' },
 ];
 
 export function App() {
@@ -55,6 +57,7 @@ export function App() {
         {!enLinea && <div class="aviso sin-red" role="status">Sin conexión: puedes consultar lo cargado; los cambios no se guardarán hasta que vuelva la red.</div>}
         {error && <div class="aviso aviso-error">{error}</div>}
         {!base ? <Esqueleto n={12} />
+          : ruta.mod === 'control' ? <ControlHorario base={base} />
           : ruta.mod === 'facturas' ? <Facturas key={ruta.foco} base={base} recargar={recargar} foco={ruta.foco} />
             : <Tesoreria base={base} recargar={recargar} vista={ruta.vista} foco={ruta.foco} />}
       </main>
@@ -77,6 +80,7 @@ function Paleta({ base, cerrar }) {
     { t: 'Tesorería · Movimientos', h: '#/tesoreria/movimientos' },
     { t: 'Tesorería · Gastos', h: '#/tesoreria/gastos' },
     { t: 'Facturas recibidas', h: '#/facturas' },
+    { t: 'Control horario · fichajes a revisar', h: '#/control' },
     ...base.facturas.map((f) => ({ t: `Factura · ${f.proveedor || 'sin leer'} ${f.numero || ''}`, d: `${fecha(f.fecha)} · ${eur(f.total)}`, s: `${f.cif || ''} ${f.total}`, h: `#/facturas/-/${f.id}` })),
     ...base.gastos.map((g) => ({ t: `Gasto · ${(porId(base.terceros, g.tercero_id) || {}).nombre || g.concepto || g.nota || ''}`, d: `${fecha(g.fecha)} · ${eur(g.total)}`, s: `${g.numero || ''} ${g.total}`, h: `#/tesoreria/gastos/${g.id}` })),
   ], [base]);

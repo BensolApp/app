@@ -102,6 +102,12 @@ input:disabled { background: var(--gris); color: var(--t3); }
 .esqueleto div { height: 28px; border-radius: var(--r-0); background: linear-gradient(90deg, var(--gris) 0 40%, #e6e6e6 50%, var(--gris) 60% 100%) 0 0 / 300% 100%; animation: brillo 1.4s linear infinite; }
 @keyframes brillo { to { background-position: -150% 0; } }
 @media (prefers-reduced-motion: reduce) { .esqueleto div { animation: none; } }
+.c-hora { width: 76px; }
+.c-check { width: 44px; text-align: center; }
+.tabla input[type=checkbox], .check input { width: 18px; height: 18px; accent-color: var(--tinta); }
+.mapa { height: 260px; margin-top: var(--e-4); border: 1px solid var(--l2); border-radius: var(--r-0); background: var(--gris); }
+.acciones-bloque { margin-top: var(--e-4); padding-top: var(--e-3); border-top: 1px solid var(--l2); }
+.chip + .chip { margin-left: var(--e-1); }
 .sin-red { background: var(--ambar-cl); color: var(--ambar-o); border-left: 3px solid var(--acento); }
 
 /* pantallas sin acceso */
