@@ -1,16 +1,11 @@
+@import '../../css/tokens.css';
 /* Panel de Administración · marca BENSOL (nov-2026). Mismos valores que la app
    (index.html / css/bensol.css), definidos aquí para no depender de ellos. */
 :root {
-  --tinta: #1a1a1a; --acento: #fabf10; --gris: #f2f2f2; --papel: #fff;
-  --verde: #206028; --rojo: #a8402a; --rojo-cl: #f7eae6; --ambar-o: #7d5410; --ambar-cl: #fff4d1;
-  --l1: rgba(26, 26, 26, .08); --l2: rgba(26, 26, 26, .16);
-  --t2: rgba(26, 26, 26, .66); --t3: rgba(26, 26, 26, .5);
-  --r-0: 2px;
-  --e-1: 4px; --e-2: 8px; --e-3: 12px; --e-4: 16px; --e-5: 24px; --e-6: 32px;
-  --f-xs: 12px; --f-s: 14px; --f-m: 16px; --f-l: 20px; --f-xl: 28px;
-  --toque: 40px;
-  --titulo: 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif;
-  --texto: Arial, Helvetica, sans-serif;
+  /* Valores comunes: ../../css/tokens.css (único origen con la app). Aquí solo los propios del panel. */
+  --papel: var(--blanco);   /* el panel es blanco; la app, gris */
+  --titulo: var(--cond); --texto: var(--sans);
+  --toque: 40px;            /* escritorio; 44 px en la vista móvil (abajo) */
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--papel); color: var(--tinta); font: var(--f-s)/1.4 var(--texto); }

@@ -3,7 +3,7 @@
 name: Panel admin · build al día
 on:
   pull_request:
-    paths: ['admin/**', 'supabase-client.js', 'tesoreria.js', 'facturas-recibidas.js', 'vendor/supabase-js-*.js']
+    paths: ['admin/**', 'css/tokens.css', 'supabase-client.js', 'tesoreria.js', 'facturas-recibidas.js', 'vendor/supabase-js-*.js']
 permissions:
   contents: read
 jobs:
