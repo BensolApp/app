@@ -12403,7 +12403,7 @@ function tesoResumenHTML(s) {
 }
 function tesoreriaHTML(s) {
   const d = s.datos, i = s.imp;
-  const pest = [['resumen', 'Resumen'], ['pendiente', 'Pendientes'], ['provisional', 'Provisionales'], ['clasificado', 'Clasificados'], ['ignorado', 'Descartados'], ['ajustes', 'Ajustes']].map(([k, t]) => `<span class="${s.pest === k ? 'on' : ''}" data-a="tesoPest" data-e="${k}">${t}</span>`).join('');
+  const pest = [['resumen', 'Resumen'], ['pendiente', 'Pendientes'], ['provisional', 'Provisionales'], ['clasificado', 'Clasificados'], ['ignorado', 'Descartados'], ['ajustes', 'Ajustes']].map(([k, t]) => `<span class="${s.pest === k ? 'on' : ''}" style="flex:1 0 auto;padding:10px 10px" data-a="tesoPest" data-e="${k}">${t}</span>`).join('');
   const terc = (id) => { const t = id && d.terceros.find((x) => x.id === id); return t ? t.nombre : ''; };
   const obra = (id) => { const o = id && S.obras.find((x) => x.id === id); return o ? nombreObra(o) : ''; };
   let cuerpo;
@@ -12433,7 +12433,7 @@ function tesoreriaHTML(s) {
   }
   return `<div class="sheet"><div>
     <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Tesorería</div>
-    <div class="ag-seg" style="margin-top:12px">${pest}</div>
+    <div class="ag-seg" style="margin-top:12px;overflow-x:auto">${pest}</div>
     ${s.error ? `<div class="sub" style="margin-top:10px;color:#B3261E">${esc(s.error)}</div>` : ''}
     ${cuerpo}
   </div></div>`;
@@ -12443,7 +12443,7 @@ function facturasListaHTML(s) {
   const filas = s.filas;
   return `<div class="sheet"><div>
     <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Facturas recibidas</div>
-    <div class="ag-seg" style="margin-top:12px">${pest}</div>
+    <div class="ag-seg" style="margin-top:12px;overflow-x:auto">${pest}</div>
     ${veCostes() ? '<button class="btn btn-gris" data-a="paqueteGestoria" style="margin-top:10px;border-radius:14px">Paquete para la gestoría</button>' : ''}
     <div class="lista-obras" style="margin-top:12px">
       ${filas === null ? '<div class="sub" style="padding:14px 4px">Cargando…</div>'
