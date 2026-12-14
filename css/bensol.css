@@ -63,7 +63,7 @@
 @keyframes esq-brillo{to{background-position:-150% 0}}
 @media (prefers-reduced-motion:reduce){.esqueleto div{animation:none}}
 /* Dictado */
-.pill.dictar{min-height:40px;padding:8px 12px;text-transform:none;letter-spacing:0;font:600 14px/1 var(--sans)}
+.pill.dictar{min-height:44px;padding:8px 14px;text-transform:none;letter-spacing:0;font:600 14px/1 var(--sans)}
 .pill.dictar.on{background:var(--rojo);color:#fff}
 /* Factura: dato a revisar */
 .dudoso .lbl{color:var(--ambar-o);font-weight:700}
@@ -74,3 +74,6 @@
 .fila.sep-abajo{margin-bottom:var(--e-5)}
 .campo-cab{display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--e-2)}
 .a-dcha{text-align:right;margin-bottom:var(--e-2)}
+.entrando{flex:1;display:flex;flex-direction:column;justify-content:center;gap:var(--e-5);padding:var(--e-6) var(--e-5);color:#fff;font:600 var(--f-m) var(--sans)}
+.entrando img{width:180px}
+.entrando .esqueleto div{height:48px;opacity:.25}

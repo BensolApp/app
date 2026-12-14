@@ -618,6 +618,9 @@ const localPorEmail = (email) => (email ? S.users.find((u) => String(u.email || 
 
 // Restaura la sesión de Supabase existente al arrancar (funciona sin conexión:
 // lee el token persistido, no llama a la red).
+// Mientras se recupera la sesión guardada (red lenta: hasta 6 s) no se enseña
+// «¿Quién eres?», que hace pensar que se ha cerrado la sesión (captura INF-003).
+let restaurando = (() => { try { return !!localStorage.getItem('bensol_auth'); } catch (e) { return false; } })();
 async function restaurarSesion() {
   try {
     // Sin red (o con tan poca que renovar el token se eterniza) se usa la sesión
@@ -650,6 +653,7 @@ async function restaurarSesion() {
       if (VISTAS_PRIVADAS.includes(V.view)) V.view = 'login';
     }
   } catch (e) { /* sin token y sin red: se queda en login */ }
+  restaurando = false;
   render();
   refrescarDatos().then(() => { if (V.user && !/^p[123]$/.test(V.view) && V.view !== 'presupuestoVer') restaurarBorradorParte(); render(); comprobarFirmaPendiente(); cargarMisDocs(); });
   if (V.user) cargarEmpresaLeg();   // nombre, CIF y correo de copia del servidor
@@ -6755,7 +6759,8 @@ function render() {
   const app = $('#app');
   const v = V.view;
   let html = '';
-  if (!V.user) html = v === 'pin' ? vPin() : v === 'otroUsuario' ? vOtroUsuario() : vLogin();
+  if (!V.user) html = restaurando ? '<div class="login-fondo entrando" role="status"><img src="logo-blanco.png?v=5" alt="BENSOL"><div class="esqueleto"><div></div><div></div></div><p>Entrando…</p></div>'
+    : v === 'pin' ? vPin() : v === 'otroUsuario' ? vOtroUsuario() : vLogin();
   else if (v === 'hoy') html = vHoy();
   else if (v === 'obras') html = vObras();
   else if (v === 'obra') html = vObra();
