@@ -103,6 +103,10 @@ input:disabled { background: var(--gris); color: var(--t3); }
 .aviso { padding: var(--e-2) var(--e-3); border-radius: var(--r-0); margin: var(--e-2) 0; }
 .aviso-error { background: var(--rojo-cl); color: var(--rojo); }
 .vacio { padding: var(--e-6) var(--e-4); color: var(--t2); text-align: center; }
+.esqueleto { display: flex; flex-direction: column; gap: var(--e-2); padding: var(--e-4) 0; }
+.esqueleto div { height: 28px; border-radius: var(--r-0); background: linear-gradient(90deg, var(--gris) 0 40%, #e6e6e6 50%, var(--gris) 60% 100%) 0 0 / 300% 100%; animation: brillo 1.4s linear infinite; }
+@keyframes brillo { to { background-position: -150% 0; } }
+@media (prefers-reduced-motion: reduce) { .esqueleto div { animation: none; } }
 .sin-red { background: var(--ambar-cl); color: var(--ambar-o); border-left: 3px solid var(--acento); }
 
 /* pantallas sin acceso */

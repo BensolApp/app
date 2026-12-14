@@ -28,7 +28,7 @@ export function Tabla({ cols, filas, sel, onSel, vacio, pie }) {
     const tr = ref.current && ref.current.querySelector('tr.sel');
     if (tr) tr.scrollIntoView({ block: 'nearest' });
   }, [sel]);
-  if (!filas) return <div class="vacio">Cargando…</div>;
+  if (!filas) return <Esqueleto />;
   if (!filas.length) return <div class="vacio">{vacio}</div>;
   return (
     <div class="tabla-caja" ref={ref}>
@@ -59,3 +59,6 @@ export const Kbd = ({ children }) => <kbd>{children}</kbd>;
 
 export const EnlaceDrive = ({ url, children }) => (url && /^https:\/\//.test(url)
   ? <a class="btn btn-sec" href={url} target="_blank" rel="noopener">{children}</a> : null);
+
+// Carga: filas grises en lugar de «Cargando…» (se ve dónde va a salir el dato).
+export const Esqueleto = ({ n = 8 }) => <div class="esqueleto" role="status" aria-label="Cargando">{Array.from({ length: n }, () => <div />)}</div>;

@@ -28,7 +28,7 @@ export async function cargarBase() {
     teso.cargar(supabase, MARCA),
     supabase.from('obras').select('id,numero,nombre,cliente,poblacion,estado').order('numero', { ascending: false }).then(ok),
     fr.listar(supabase, { marca: MARCA, limite: 2000 }),
-    teso.gastos(supabase, {}),
+    teso.gastos(supabase, { marca: MARCA }),
   ]);
-  return { ...d, obras, facturas, gastos: gastos.filter((g) => g.marca === MARCA) };
+  return { ...d, obras, facturas, gastos };
 }

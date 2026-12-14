@@ -276,8 +276,9 @@ export const CATEGORIAS = { material: 'Material', subcontrata: 'Subcontrata', ma
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 export const lineasCuadran = (base, lineas) => Math.abs(r2(lineas.reduce((a, l) => a + (Number(l.importe) || 0), 0)) - r2(base)) < 0.011;
 
-export async function gastos(supabase, { desde, hasta }) {
+export async function gastos(supabase, { desde, hasta, marca }) {
   let q = supabase.from('teso_gastos').select('*, lineas:teso_gasto_lineas(*), conc:teso_conciliacion(id, importe, movimiento_id, mov:teso_movimientos(f_operacion, concepto, importe))');
+  if (marca) q = q.eq('marca', marca);   // el panel filtra en la consulta, no en el navegador
   if (desde) q = q.gte('fecha', desde);
   if (hasta) q = q.lte('fecha', hasta);
   return ok(await q.order('fecha', { ascending: false }).order('creado_en', { ascending: false }).limit(5000));

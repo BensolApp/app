@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { supabase, teso, acceso, cargarBase } from './datos.js';
 import { eur, fecha, porId } from './util.js';
-import { Kbd } from './comun.jsx';
+import { Kbd, Esqueleto } from './comun.jsx';
 import { Tesoreria } from './tesoreria.jsx';
 import { Facturas } from './facturas.jsx';
 
@@ -54,7 +54,7 @@ export function App() {
         </div>
         {!enLinea && <div class="aviso sin-red" role="status">Sin conexión: puedes consultar lo cargado; los cambios no se guardarán hasta que vuelva la red.</div>}
         {error && <div class="aviso aviso-error">{error}</div>}
-        {!base ? <div class="vacio">Cargando datos…</div>
+        {!base ? <Esqueleto n={12} />
           : ruta.mod === 'facturas' ? <Facturas key={ruta.foco} base={base} recargar={recargar} foco={ruta.foco} />
             : <Tesoreria base={base} recargar={recargar} vista={ruta.vista} foco={ruta.foco} />}
       </main>
