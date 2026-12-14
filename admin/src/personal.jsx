@@ -107,11 +107,18 @@ export function Personal() {
       <div class="acciones">
         <button class="btn btn-pri" disabled={!destinatarios.length} onClick={() => setPanel('subir')}>Subir PDF {destinatarios.length > 1 ? `a ${destinatarios.length}` : ''}</button>
         <button class="btn btn-sec" disabled={!sel} onClick={() => setPanel('epi')}>Entregar EPI</button>
-        <button class={'btn ' + (confirmarGps ? 'btn-pri' : 'btn-sec')} disabled={busy || !faltanGps} onClick={enviarGps}>
-          {confirmarGps ? `Confirmar: enviar a ${faltanGps}` : `Enviar aviso GPS a todos los que no lo han firmado${faltanGps != null ? ` (${faltanGps})` : ''}`}
-        </button>
+        {!confirmarGps && <button class="btn btn-sec" disabled={busy || !faltanGps} onClick={enviarGps}>
+          {`Enviar aviso GPS a todos los que no lo han firmado${faltanGps != null ? ` (${faltanGps})` : ''}`}
+        </button>}
         {gps && gps.error && <span class="sub">Aviso GPS: {gps.error}</span>}
       </div>
+      {confirmarGps && (
+        <div class="aviso aviso-error confirmar-gps" role="alertdialog" aria-label="Confirmar el aviso GPS">
+          <b>¿Enviar el aviso GPS por correo a {faltanGps} {faltanGps === 1 ? 'trabajador' : 'trabajadores'}?</b>
+          <div>{gps.faltan.map((f) => f.nombre + (f.correo ? '' : ' (sin correo)')).join(' · ')}</div>
+          <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={enviarGps}>Sí, enviar a {faltanGps}</button><button class="btn btn-sec" onClick={() => setConfirmarGps(false)}>Cancelar</button></div>
+        </div>
+      )}
       <div class="dividido">
         <div class="tabla-caja">
           <table class="tabla">
@@ -166,17 +173,18 @@ function SubirPdf({ para, nombre, cerrar }) {
   const [correo, setCorreo] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [hechos, setHechos] = useState([]);           // ya enviados: un reintento no los repite
   const subir = async () => {
     if (!archivo || !titulo.trim()) { setError('Falta el PDF o el título.'); return; }
     if (archivo.type !== 'application/pdf') { setError('El archivo tiene que ser un PDF.'); return; }
     setBusy(true); setError('');
-    const b64 = await aBase64(archivo); const mal = [];
-    for (const id of para) {
-      try { await funcion('doc_subir', { empleado_id: id, tipo, titulo: titulo.trim(), periodo: periodo.trim() || null, pdf_base64: b64, avisar_correo: correo }); }
+    const b64 = await aBase64(archivo); const mal = []; const ok2 = [...hechos];
+    for (const id of para.filter((x) => !hechos.includes(x))) {
+      try { await funcion('doc_subir', { empleado_id: id, tipo, titulo: titulo.trim(), periodo: periodo.trim() || null, pdf_base64: b64, avisar_correo: correo }); ok2.push(id); }
       catch (e) { mal.push(nombre(id) + ': ' + e.message); }
     }
-    setBusy(false);
-    if (mal.length) setError('No se pudo enviar a ' + mal.join(' · '));
+    setHechos(ok2); setBusy(false);
+    if (mal.length) setError(`Enviado a ${ok2.length}. No se pudo a ${mal.join(' · ')}. «Reintentar» solo vuelve a enviar a estos.`);
     else cerrar(`Documento enviado a ${para.length === 1 ? nombre(para[0]) : para.length + ' trabajadores'}. Lo verán en «Mis documentos» para firmar el acuse.`);
   };
   return (
@@ -188,7 +196,7 @@ function SubirPdf({ para, nombre, cerrar }) {
       <Campo k="PDF"><input type="file" accept="application/pdf" onChange={(e) => setArchivo(e.target.files[0] || null)} /></Campo>
       <label class="check"><input type="checkbox" checked={correo} onChange={(e) => setCorreo(e.target.checked)} /> Avisar por correo (sin adjunto)</label>
       {error && <div class="aviso aviso-error">{error}</div>}
-      <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={subir}>{busy ? 'Enviando…' : 'Enviar'}</button><button class="btn btn-sec" onClick={() => cerrar('')}>Cancelar</button></div>
+      <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={subir}>{busy ? 'Enviando…' : hechos.length ? `Reintentar (${para.length - hechos.length})` : 'Enviar'}</button><button class="btn btn-sec" onClick={() => cerrar('')}>Cancelar</button></div>
     </div>
   );
 }
@@ -200,18 +208,31 @@ function EntregarEpi({ emp, nombre, cat, cerrar }) {
   const [error, setError] = useState('');
   const c = (id) => cat.find((x) => x.id === id) || {};
   const pon = (i, k, v) => setLineas(lineas.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
+  // Clave de la entrega: la misma en cada reintento, así la RPC no duplica nada (etapa148).
+  const [lote] = useState(() => crypto.randomUUID());
   const guardar = async () => {
     const ls = lineas.filter((l) => l.epi_id);
     if (!ls.length) { setError('Añade al menos un equipo.'); return; }
     setBusy(true); setError('');
     try {
-      const filas = ls.map((l) => ({ empleado_id: emp, epi_id: l.epi_id, talla: l.talla.trim() || null, cantidad: Number(l.cantidad) || 1, entregado_en: dia, reponer_en: l.reponer_en || masMeses(dia, c(l.epi_id).vida_meses) || null }));
-      const hechas = await supabase.from('epi_entregas').insert(filas).select('id,reponer_en').then(ok);
-      const pdf = await pdfRegistroEpi(nombre, dia, filas.map((f, i) => ({ ...f, nombre: c(f.epi_id).nombre, norma: c(f.epi_id).norma, reponer_en: hechas[i].reponer_en })));
-      const r = await funcion('doc_subir', { empleado_id: emp, tipo: 'epi', titulo: 'Registro de entrega de EPI · ' + fecha(dia), periodo: dia.slice(0, 7), pdf_base64: await aBase64(pdf), avisar_correo: true });
-      await supabase.from('epi_entregas').update({ documento_id: r.id }).in('id', hechas.map((h) => h.id)).then(ok);
+      const pedir = (documento) => supabase.rpc('epi_registrar_entrega', {
+        p_lote: lote, p_empleado: emp, p_fecha: dia, p_documento: documento || null,
+        p_lineas: ls.map((l) => ({ epi_id: l.epi_id, talla: l.talla, cantidad: Number(l.cantidad) || 1, reponer_en: l.reponer_en || masMeses(dia, c(l.epi_id).vida_meses) || null })),
+      }).then(ok);
+      const hechas = await pedir();
+      if (!hechas.every((h) => h.documento_id)) {
+        // ¿Ya se subió el registro en un intento anterior? Se busca por la marca del lote en el título.
+        const marca = lote.slice(0, 8);
+        const ya = await supabase.from('documentos_laborales').select('id').eq('empleado_id', emp).eq('tipo', 'epi').like('titulo', '%' + marca).limit(1).then(ok);
+        let docId = ya[0] && ya[0].id;
+        if (!docId) {
+          const pdf = await pdfRegistroEpi(nombre, dia, hechas.map((h) => ({ ...h, nombre: c(h.epi_id).nombre, norma: c(h.epi_id).norma })));
+          docId = (await funcion('doc_subir', { empleado_id: emp, tipo: 'epi', titulo: `Registro de entrega de EPI · ${fecha(dia)} · ${marca}`, periodo: dia.slice(0, 7), pdf_base64: await aBase64(pdf), avisar_correo: true })).id;
+        }
+        await pedir(docId);
+      }
       cerrar(`EPIs entregados a ${nombre}. El registro está en sus documentos para firmar.`);
-    } catch (e) { setError('No se pudo guardar: ' + e.message); setBusy(false); }
+    } catch (e) { setError('No se pudo terminar: ' + e.message + '. Pulsa otra vez: no se duplica.'); setBusy(false); }
   };
   return (
     <div class="ficha">
