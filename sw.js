@@ -1,5 +1,5 @@
-const CACHE = 'bensol-v49';
-const ASSETS = ['./', './index.html', './manifest.webmanifest', './supabase-client.js', './supabase-auth.js', './supabase-db.js', './visitas-schemas.js', './visitas-form.js', './visitas-db.js', './presu-idiomas.js', './bc3-import.js', './partidas-calc.js', './facturas-recibidas.js', './tesoreria.js', './sin-red.js', './icon-192.png?v=5', './icon-512.png?v=5', './icon-maskable.png?v=5', './logo-trans.png?v=5', './logo-blanco.png?v=5', './logo-s-blanco.png?v=5', './fondo-login.jpg', './icon-180.png?v=5', './vendor/html2canvas.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js', './vendor/supabase-js-2.119.0.esm.js'];
+const CACHE = 'bensol-v50';
+const ASSETS = ['./', './index.html', './css/bensol.css', './manifest.webmanifest', './supabase-client.js', './supabase-auth.js', './supabase-db.js', './visitas-schemas.js', './visitas-form.js', './visitas-db.js', './presu-idiomas.js', './bc3-import.js', './partidas-calc.js', './facturas-recibidas.js', './tesoreria.js', './sin-red.js', './icon-192.png?v=5', './icon-512.png?v=5', './icon-maskable.png?v=5', './logo-trans.png?v=5', './logo-blanco.png?v=5', './logo-s-blanco.png?v=5', './fondo-login.jpg', './icon-180.png?v=5', './vendor/html2canvas.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js', './vendor/supabase-js-2.119.0.esm.js'];
 
 // Al instalarse una versión nueva NO se activa sola: se queda esperando y la
 // app enseña el cartel de «Actualizar». Antes se activaba y recargaba por su
@@ -27,7 +27,7 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// El CÓDIGO de la app (la página y sus módulos) va a la RED PRIMERO, con el
+// El CÓDIGO de la app (la página, sus módulos y css/) va a la RED PRIMERO, con el
 // caché como red de seguridad si no hay cobertura.
 //
 // Antes iba al revés y por eso el móvil se quedaba con una versión vieja: al
@@ -41,7 +41,7 @@ self.addEventListener('activate', (e) => {
 const esCodigo = (req, url) =>
   req.mode === 'navigate'
   || url.pathname.endsWith('/')
-  || /\.(html|js|webmanifest)$/i.test(url.pathname);
+  || /\.(html|js|css|webmanifest)$/i.test(url.pathname);
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;

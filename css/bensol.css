@@ -1,0 +1,60 @@
+/* BENSOL · valores de diseño y componentes básicos (BEN-SIS-INF-001 §5.3, fase 3).
+ * Solo BENSOL: Marès Fachadas va aparte, con sus colores.
+ * Colores: los tokens de :root en index.html (--tinta #1a1a1a; --acento #fabf10
+ * solo en acentos; --verde para estados; --rojo para errores) más el gris de
+ * etiquetas #f2f2f2. Marca cuadrada: radio 2 px.
+ * Se aplica dentro de .bs (de momento: Hoy, parte y factura). El resto de la
+ * app se irá pasando pantalla a pantalla. Lo nuevo, con clases, sin style="". */
+:root{
+  --r-0:2px; --r-1:6px; --r-pill:999px;
+  --e-1:4px; --e-2:8px; --e-3:12px; --e-4:16px; --e-5:24px; --e-6:32px;
+  --f-xs:12px; --f-s:14px; --f-m:16px; --f-l:20px; --f-xl:28px; --f-xxl:44px;
+  --toque:48px;
+  --gris-etq:#f2f2f2;
+}
+
+/* --- lo existente, dentro de .bs: radio de marca, toque de 48 px y escala de letra ---
+ * El !important solo gana a los style="border-radius:…" heredados; se quitará
+ * cuando esas pantallas pasen a clases. Círculos (avatar, puntos) no se tocan. */
+.bs :is(.btn,.pill,.card,.inp,.chip,.stat,.badge,.dash,.fila-obra),.bs .hoja,.bs.hoja,.bs .sheet>div,.sheet.bs>div{border-radius:var(--r-0)!important}
+.bs :is(.btn,.pill){min-height:var(--toque)}
+.bs .pill{display:inline-flex;align-items:center;justify-content:center;text-align:center}
+.bs .card{padding:var(--e-4)}
+.bs .lbl,.bs .tiny{font-size:var(--f-xs)}
+.bs .sub{font-size:var(--f-s)}
+.bs .h2{font-size:var(--f-l)}
+.bs .h1{font-size:var(--f-xl)}
+
+/* --- componentes --- */
+/* Botón: .btn (primario, negro de marca) · .btn-2 (secundario) · .btn-peligro · .btn-texto */
+.btn-2{background:var(--blanco);color:var(--tinta);box-shadow:inset 0 0 0 1.5px var(--tinta)}
+.btn-peligro{background:var(--rojo);color:#fff}
+.btn-texto{background:none;color:var(--tinta);text-decoration:underline;text-underline-offset:3px}
+/* Etiqueta pequeña en mayúsculas */
+.etq{font:600 var(--f-xs)/1.2 var(--sans);color:var(--t2);text-transform:uppercase;letter-spacing:.06em}
+/* Tarjeta: blanca, borde fino; .destacada lleva el acento amarillo a la izquierda */
+.tarjeta{background:var(--blanco);border-radius:var(--r-0);padding:var(--e-4);box-shadow:inset 0 0 0 1px var(--l2)}
+.tarjeta.destacada{box-shadow:inset 4px 0 0 var(--acento),inset 0 0 0 1px var(--l2)}
+.tarjeta-tit{font:700 var(--f-l)/1.15 var(--cond);text-transform:uppercase;letter-spacing:.01em;margin-top:var(--e-2)}
+.tarjeta .btn{margin-top:var(--e-4)}
+/* Fila tocable de lista (con chevron) */
+.fila{display:flex;align-items:center;gap:var(--e-3);width:100%;min-height:var(--toque);padding:var(--e-3) var(--e-4);background:var(--blanco);border-radius:var(--r-0);box-shadow:inset 0 0 0 1px var(--l2);text-align:left;cursor:pointer;font:600 var(--f-m)/1.25 var(--sans);color:var(--tinta)}
+.fila:active{background:var(--gris-etq)}
+.fila::after{content:'›';flex:none;font:400 22px/1 var(--sans);color:var(--t3)}
+.fila>.grow{min-width:0}
+.fila small{display:block;margin-top:var(--e-1);font:400 var(--f-xs)/1.3 var(--sans);color:var(--t2)}
+.fila .nav-ico{width:24px;height:24px}
+.filas{display:flex;flex-direction:column;gap:var(--e-2)}
+.filas-2{display:grid;grid-template-columns:1fr 1fr;gap:var(--e-2)}
+/* Aviso: info (gris) · .ok · .atencion · .error */
+.aviso{padding:var(--e-3) var(--e-4);border-radius:var(--r-0);border-left:4px solid var(--t3);background:var(--gris-etq);color:var(--tinta);font:500 var(--f-s)/1.4 var(--sans)}
+.aviso.ok{border-color:var(--verde);background:#e3efe5;color:var(--verde-o)}
+.aviso.atencion{border-color:var(--acento);background:#f8efdc;color:var(--ambar-o)}
+.aviso.error{border-color:var(--rojo);background:var(--rojo-cl);color:var(--rojo)}
+/* Estado vacío, con su acción */
+.vacio{padding:var(--e-5) var(--e-4);border:1.5px dashed var(--l2);border-radius:var(--r-0);text-align:center;color:var(--t2);font:400 var(--f-s)/1.5 var(--sans)}
+.vacio b{display:block;color:var(--tinta);font:700 var(--f-m)/1.3 var(--sans);margin-bottom:var(--e-1)}
+.vacio .btn{margin-top:var(--e-3)}
+/* Separaciones verticales de la escala */
+.sep-arriba{margin-top:var(--e-3)}
+.sep-hoy{margin-bottom:var(--e-3)}
