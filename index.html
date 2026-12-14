@@ -4750,18 +4750,21 @@ function planHoyHTML() {
       : (tieneManana ? `<div class="tiny" style="margin:-2px 0 10px;text-align:center">Lo de mañana lo verás a partir de las ${HORA_VER_MANANA}:00.</div>` : ''));
 }
 // La obra que tengo planificada hoy (la primera): por defecto en el parte, la factura y el «+».
-const obraDeHoy = () => { const f = (V.planMio || []).find((x) => x.fecha === hoyISO() && obraById(x.obra_id)); return f ? f.obra_id : (V.obraDefecto && obraById(V.obraDefecto) ? V.obraDefecto : null); };
-const obraDeHoyEsPlan = () => (V.planMio || []).some((x) => x.fecha === hoyISO() && obraById(x.obra_id));
+const obraDeHoy = () => { const f = (V.planMio || []).find((x) => x.fecha === hoyISO() && obraById(x.obra_id)); return f ? f.obra_id : null; };
+// Sin plan: la obra asignada (obra_por_defecto, etapa146). Solo se ENSEÑA o se PROPONE: el fichaje la pone
+// el servidor con su origen y en el parte y la factura la confirma la persona (no se imputa en silencio).
+const obraPropuesta = () => (!obraDeHoy() && V.obraDefecto && obraById(V.obraDefecto) ? V.obraDefecto : null);
 // «Parte de hoy»: con obra planificada se abre ya con ella; sin plan, se elige.
 A.parteDeHoy = () => { const oid = obraDeHoy(); return oid ? A.nuevoParte(oid) : A.nuevoParteElegir(); };
 // Encargado: «Parte de hoy» y «Subir factura» arriba del todo en Hoy (BEN-SIS-INF-001, fase 1).
 function hoyAccionesHTML() {
   if (!puedeCrear()) return '';
   const oid = obraDeHoy(), o = oid ? obraById(oid) : null, hecho = oid ? parteHoyDe(oid) : null;
+  const asig = !o && obraPropuesta() ? obraById(obraPropuesta()) : null;
   return `<div class="tarjeta destacada">
       <div class="etq">Parte de hoy</div>
-      <div class="tarjeta-tit ell">${o ? esc(nombreObra(o)) : 'Sin obra planificada'}</div>
-      <div class="tiny">${hecho ? '✓ Ya hecho: ' + esc(hecho.ref) + '. Puedes hacer otro.' : o ? (obraDeHoyEsPlan() ? 'Planificada hoy' : 'Tu obra asignada (puedes cambiarla)') : 'Eliges la obra al empezar'}</div>
+      <div class="tarjeta-tit ell">${o ? esc(nombreObra(o)) : asig ? esc(nombreObra(asig)) : 'Sin obra planificada'}</div>
+      <div class="tiny">${hecho ? '✓ Ya hecho: ' + esc(hecho.ref) + '. Puedes hacer otro.' : o ? 'Planificada hoy' : asig ? 'Tu obra asignada · la confirmas al empezar' : 'Eliges la obra al empezar'}</div>
       <button class="btn" data-a="parteDeHoy">${hecho ? 'Hacer otro parte' : 'Hacer el parte'}</button>
     </div>
     ${facturaBotonHTML()}
@@ -7209,7 +7212,7 @@ function vHoy() {
     ${pendienteDeEnviar(u.id) ? '<div class="badge" style="margin-top:10px;background:var(--ambar);color:#1A1A1A">Pendiente de enviar</div>' : ''}
     ${!dentro && carga.fichajes === 'error' ? '<button class="btn" data-a="reintentarCarga" style="margin-top:20px;background:#fff;color:var(--tinta)">Reintentar</button>' : ''}
     ${pend ? `<button class="btn" data-a="ficharDeshacer" style="margin-top:20px;background:#fff;color:var(--tinta);box-shadow:0 6px 16px rgba(20,23,15,.2)">Deshacer ${ficharPend.salida ? 'salida' : 'entrada'} · ${hhmm(ficharPend.hora)}</button>` : `<button class="btn" data-a="pedirFichaje" data-id="${u.id}" ${dentro || sabido || carga.fichajes === 'error' ? '' : 'disabled'} style="margin-top:${!dentro && carga.fichajes === 'error' ? '10px' : '20px'};background:${dentro ? '#fff' : sabido || carga.fichajes === 'error' ? 'var(--verde)' : 'rgba(255,255,255,.16)'};color:${dentro ? 'var(--rojo)' : sabido || carga.fichajes === 'error' ? '#fff' : 'rgba(255,255,255,.6)'};box-shadow:0 6px 16px rgba(20,23,15,.2)">${dentro ? 'Fichar salida' : 'Fichar entrada'}</button>`}
-    ${!dentro && !pend && obraDeHoy() ? `<div class="fichar-obra">Hoy: ${esc(nombreObra(obraById(obraDeHoy())))}</div>` : ''}
+    ${!dentro && !pend && (obraDeHoy() || obraPropuesta()) ? `<div class="fichar-obra">Hoy: ${esc(nombreObra(obraById(obraDeHoy() || obraPropuesta())))}</div>` : ''}
   </div>
   <div class="hoja"><div class="hoja-contenido">
     ${misDocsAvisoHTML()}
@@ -12222,7 +12225,7 @@ const facturaCamposDe = (f) => ({
 });
 A.facturaNueva = () => {
   if (!esComercial()) return;
-  V.sheet = { tipo: 'factura', paso: 'elegir', archivos: [], campos: { obra_id: obraDeHoy() || '' }, busy: false };
+  V.sheet = { tipo: 'factura', paso: 'elegir', archivos: [], campos: { obra_id: obraDeHoy() || '' }, propuesta: obraPropuesta(), busy: false };
   render();
 };
 A.facturaAnadir = (modo) => {
@@ -12432,6 +12435,7 @@ function facturaSheetHTML(s) {
       <div class="sub" style="margin-top:6px">Haz una foto por página (con buena luz y el papel plano) o elige el PDF.</div>
       <div class="lbl" style="margin-top:16px">Obra</div>
       ${facturaObraSelect(s.campos.obra_id)}
+      ${s.propuesta && !s.campos.obra_id && obraById(s.propuesta) ? `<button class="pill" data-a="facturaUsarPropuesta" style="margin-top:8px;min-height:44px;white-space:normal;text-align:left;width:100%">¿Es de tu obra asignada? Usar ${esc(nombreObra(obraById(s.propuesta)))}</button>` : ''}
       <div class="col g8" style="margin-top:14px">${s.archivos.map((f, i) => `<div class="card row" style="padding:10px 12px">
         <div class="grow" style="font:500 14px var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name) ? 'PDF' : 'Foto'} ${i + 1} · ${esc(f.name || '')}</div>
         ${leyendo ? '' : `<button class="pill" data-a="facturaQuitar" data-i="${i}">Quitar</button>`}</div>`).join('')}</div>
@@ -18165,6 +18169,7 @@ document.addEventListener('click', (e) => {
   if (a === 'abrirPlanificacion') return A.abrirPlanificacion();
   if (a === 'abrirSemana') return A.abrirSemana();
   if (a === 'dirElegir') return A.dirElegir(Number(d.i));
+  if (a === 'facturaUsarPropuesta') { const s = V.sheet; if (s && s.tipo === 'factura' && s.propuesta) { s.campos.obra_id = s.propuesta; render(); } return; }
   if (a === 'planSemana') return A.planSemana(Number(d.d));
   if (a === 'planHoy') return A.planHoy();
   if (a === 'tabDia') return A.tabDia(d.dia);

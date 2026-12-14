@@ -56,17 +56,13 @@ export function Semana({ base, lunesRuta }) {
     if (busy || !emp) return;
     if (en(obra, fecha).some((f) => f.empleado_id === emp)) return;
     setBusy(true); setAviso('');
-    const r = await supabase.from('planificacion').insert({ obra_id: obra, empleado_id: emp, fecha }).select('id,obra_id,empleado_id,fecha').single();
+    // Mover = un solo update de la fila (obra y día); asignar = insert. Nunca dos pasos.
+    const q = quitarId
+      ? supabase.from('planificacion').update({ obra_id: obra, fecha }).eq('id', quitarId)
+      : supabase.from('planificacion').insert({ obra_id: obra, empleado_id: emp, fecha });
+    const r = await q.select('id,obra_id,empleado_id,fecha').single();
     if (r.error) setAviso('No se pudo asignar: ' + r.error.message);
-    else {
-      let resto = (filas || []).concat(r.data);
-      if (quitarId) {   // mover: se borra la casilla de origen
-        const d = await supabase.from('planificacion').delete().eq('id', quitarId);
-        if (d.error) setAviso('Asignado, pero no se pudo quitar de la otra casilla: ' + d.error.message);
-        else resto = resto.filter((f) => f.id !== quitarId);
-      }
-      setFilas(resto);
-    }
+    else setFilas((filas || []).filter((f) => f.id !== quitarId).concat(r.data));
     setBusy(false);
   };
   const quitar = async (id) => {
