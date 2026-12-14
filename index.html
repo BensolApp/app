@@ -12399,7 +12399,7 @@ function tesoResumenHTML(s) {
     ${tabla('Pagado por tipo', r.porTipo, pag)}${tabla('Pagado por proveedor, subcontrata o persona', r.porTercero, pag)}${tabla('Pagado por obra', r.porObra, pag)}${tabla('Cobrado por cliente', r.cobros, cob)}
     ${r.socio.length ? `<div class="lbl" style="margin-top:16px;padding-bottom:4px;border-bottom:1px solid var(--tinta)">Movimientos con el socio (no cuentan como pagado)</div>${r.socio.map((f) => `<div class="row g8" style="padding:6px 2px"><div class="sub grow">${esc(f.nombre)} (${f.n})</div>${tesoImporte(f.total)}</div>`).join('')}` : ''}
     ${r.saldos.length ? `<div class="lbl" style="margin-top:16px;padding-bottom:4px;border-bottom:1px solid var(--tinta)">Saldo por cuenta</div>${r.saldos.map((c) => `<div class="row g8" style="padding:6px 2px"><div class="sub grow">${esc(c.nombre)} <span class="tiny">a ${esc(fechaDoc(c.fecha))}</span></div><b>${eur(c.saldo)}</b></div>`).join('')}` : ''}
-    <div class="tiny" style="margin-top:12px">* IVA estimado al 21 % (sin base indicada ni factura enlazada). Nóminas, tributos, banco y adelantos van sin IVA.</div>`;
+    <div class="tiny" style="margin-top:12px">El IVA solo se cuenta cuando el movimiento tiene factura enlazada; sin factura, el importe entero va como base.</div>`;
 }
 function tesoreriaHTML(s) {
   const d = s.datos, i = s.imp;
