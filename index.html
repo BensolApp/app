@@ -12217,6 +12217,7 @@ A.tesoreria = async () => {
   render();
   try {
     s.datos = await teso.cargar(supabase, FACTURA_MARCA);
+    s.datos.pgc = await teso.cargarPgc(supabase);
     s.facturas = await facturasRec.listar(supabase, { marca: FACTURA_MARCA, estado: 'revisada', limite: 500 }).catch(() => []);
     if (s.datos.cuentas[0]) s.cuentaId = s.datos.cuentas[0].id; else s.pest = 'ajustes';
   } catch (e) { s.error = msgError(e); s.datos = { cuentas: [], terceros: [], reglas: [] }; }
@@ -12362,7 +12363,7 @@ A.tesoGasEditor = (x) => {
   g.ed = x ? {
     id: x.id, conc: x.conc || [], error: '',
     c: { tercero_id: x.tercero_id || '', concepto: x.concepto || '', doc_tipo: x.doc_tipo, numero: x.numero || '', fecha: x.fecha, base: tesoComa(x.base), iva: tesoComa(x.iva), deducible: !!x.deducible, pagador: x.pagador, drive_url: x.drive_url || '', estado: x.estado, nota: x.nota || '' },
-    lineas: (x.lineas || []).map((l) => ({ obra_id: l.obra_id || '', categoria: l.categoria, capitulo: l.capitulo || '', importe: tesoComa(l.importe) })),
+    lineas: (x.lineas || []).map((l) => ({ obra_id: l.obra_id || '', categoria: l.categoria, capitulo: l.capitulo || '', importe: tesoComa(l.importe), cuenta_pgc: l.cuenta_pgc || '' })),
   } : {
     id: null, conc: [], error: '',
     c: { tercero_id: '', concepto: '', doc_tipo: 'factura', numero: '', fecha: tesoHoy(), base: '', iva: '', deducible: true, pagador: 'bensol', drive_url: '', estado: 'completo', nota: '' },
@@ -12462,6 +12463,7 @@ function tesoGasEditorHTML(s) {
       <select class="inp" data-f="tesoGasLin" data-i="${i}" data-k="obra_id" style="flex:2 1 160px">${tesoGasObrasOpc(l.obra_id, 'Sin obra (gastos generales)')}</select>
       <select class="inp" data-f="tesoGasLin" data-i="${i}" data-k="categoria" style="flex:1 1 110px">${tesoOpciones(teso.CATEGORIAS, l.categoria)}</select>
       <input class="inp" data-f="tesoGasLin" data-i="${i}" data-k="capitulo" value="${esc(l.capitulo)}" placeholder="Capítulo (opcional)" autocomplete="off" style="flex:1 1 110px">
+      ${(d.pgc && d.pgc.cuentas.length) ? `<select class="inp" data-f="tesoGasLin" data-i="${i}" data-k="cuenta_pgc" style="flex:1 1 150px">${tesoOpciones(Object.fromEntries(d.pgc.cuentas.filter((x) => x.grupo === 'gasto').map((x) => [x.codigo, x.codigo + ' ' + x.nombre])), l.cuenta_pgc, 'Cuenta según categoría (' + teso.cuentaEfectiva({ categoria: l.categoria }, d.pgc.mapeo) + ')')}</select>` : ''}
       <input class="inp" data-f="tesoGasLin" data-i="${i}" data-k="importe" value="${esc(l.importe)}" placeholder="Importe" inputmode="decimal" autocomplete="off" style="flex:0 1 100px">
       ${ed.lineas.length > 1 ? `<button class="pill pill-borde" data-a="tesoGasLinea" data-e="del" data-i="${i}">Quitar</button>` : ''}
     </div>`).join('');
@@ -12510,9 +12512,10 @@ function tesoGasListaHTML(s) {
       <button class="pill pill-borde" data-a="tesoGasLote" ${g.busy ? 'disabled' : ''}>Asignar</button></div>` : ''}
     <div class="lista-obras" style="margin-top:8px">${!r.filas.length ? '<div class="sub" style="padding:14px 4px">No hay ninguno.</div>' : r.filas.map((x) => {
       const obras = [...new Set((x.lineas || []).map((l) => obra(l.obra_id)))].join(', ');
+      const ctas = s.datos.pgc && s.datos.pgc.cuentas.length ? [...new Set((x.lineas || []).map((l) => teso.cuentaEfectiva(l, s.datos.pgc.mapeo)))].join('/') : '';
       const marcas = [x.estado === 'pendiente_factura' ? 'falta factura' : '', (x.conc || []).length ? '' : 'sin banco', teso.PAGADORES[x.pagador] && x.pagador !== 'bensol' ? 'pagó ' + teso.PAGADORES[x.pagador] : ''].filter(Boolean).join(' · ');
       return `<div class="row g8" style="align-items:center"><input type="checkbox" data-f="tesoGasSel" data-id="${x.id}" ${g.sel[x.id] ? 'checked' : ''}>
-        <button class="fila-obra grow" data-a="tesoGasAbrir" data-id="${x.id}">${esc(fechaDoc(x.fecha))} · <b>${eur(x.total)}</b>${Number(x.iva) ? ` <span class="tiny">(base ${eur(x.base)} + IVA ${eur(x.iva)})</span>` : ''}<small>${esc([terc(x.tercero_id) || x.concepto, obras].filter(Boolean).join(' · '))}</small>${marcas ? `<small style="color:var(--ambar-o)">${esc(marcas)}</small>` : ''}</button>
+        <button class="fila-obra grow" data-a="tesoGasAbrir" data-id="${x.id}">${esc(fechaDoc(x.fecha))} · <b>${eur(x.total)}</b>${Number(x.iva) ? ` <span class="tiny">(base ${eur(x.base)} + IVA ${eur(x.iva)})</span>` : ''}<small>${esc([terc(x.tercero_id) || x.concepto, obras, ctas && 'cta. ' + ctas].filter(Boolean).join(' · '))}</small>${marcas ? `<small style="color:var(--ambar-o)">${esc(marcas)}</small>` : ''}</button>
         ${x.drive_url && /^https:\/\//.test(x.drive_url) ? `<a class="pill pill-borde" href="${esc(x.drive_url)}" target="_blank" rel="noopener">PDF</a>` : ''}</div>`;
     }).join('')}</div>`;
 }

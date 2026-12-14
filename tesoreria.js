@@ -171,6 +171,14 @@ export async function cargar(supabase, marca = 'BENSOL') {
   ]);
   return { cuentas: ok(cuentas), terceros: ok(terceros), reglas: ok(reglas) };
 }
+// Cuentas PGC y mapeo por categoría (etapa137). Si aún no existen las tablas, vacío.
+export async function cargarPgc(supabase) {
+  const [c, m] = await Promise.all([supabase.from('teso_pgc_cuentas').select('*').order('codigo'), supabase.from('teso_pgc_mapeo').select('*')]);
+  if (c.error || m.error) return { cuentas: [], mapeo: {} };
+  return { cuentas: c.data || [], mapeo: Object.fromEntries((m.data || []).map((x) => [x.categoria, x.cuenta_pgc])) };
+}
+// Cuenta de una línea de gasto: la corregida a mano o, si no, la de su categoría (629 si no hay mapeo).
+export const cuentaEfectiva = (linea, mapeo = {}) => (linea && linea.cuenta_pgc) || mapeo[linea && linea.categoria] || '629';
 // tabla: 'cuentas' | 'terceros' | 'reglas' | 'movimientos'
 export async function guardar(supabase, tabla, fila) {
   const { id, ...campos } = fila;
@@ -296,7 +304,7 @@ export async function guardarGasto(supabase, g, lineas) {
   const t = supabase.from('teso_gastos');
   const fila = ok(await (id ? t.update({ ...campos, actualizado_en: new Date().toISOString() }).eq('id', id) : t.insert(campos)).select().single());
   ok(await supabase.from('teso_gasto_lineas').delete().eq('gasto_id', fila.id));
-  if (lineas.length) ok(await supabase.from('teso_gasto_lineas').insert(lineas.map((l) => ({ gasto_id: fila.id, obra_id: l.obra_id || null, categoria: l.categoria || 'otro', capitulo: l.capitulo || null, importe: r2(l.importe) }))));
+  if (lineas.length) ok(await supabase.from('teso_gasto_lineas').insert(lineas.map((l) => ({ gasto_id: fila.id, obra_id: l.obra_id || null, categoria: l.categoria || 'otro', capitulo: l.capitulo || null, importe: r2(l.importe), ...(l.cuenta_pgc ? { cuenta_pgc: l.cuenta_pgc } : {}) }))));
   return fila;
 }
 export async function borrarGasto(supabase, id) { ok(await supabase.from('teso_gastos').delete().eq('id', id)); }
