@@ -12123,6 +12123,40 @@ function paqueteGestoriaHTML(s) {
     </div>
   </div></div>`;
 }
+/* Libro IVA de facturas recibidas (CSV formato AEAT) por trimestre, desde Tesorería. */
+A.librosIva = () => {
+  if (!esAdmin()) return;
+  const [a, t] = trimestresRecientes()[1].split('-T');
+  V.sheet = { tipo: 'librosIva', anio: Number(a), trim: Number(t), busy: false, error: null };
+  render();
+};
+A.librosIvaSel = (k, v) => { const s = V.sheet; if (!s || s.tipo !== 'librosIva' || s.busy) return; s[k] = Number(v); s.error = null; render(); };
+A.librosIvaDescargar = async () => {
+  const s = V.sheet; if (!s || s.tipo !== 'librosIva' || s.busy) return;
+  s.busy = true; s.error = null; render();
+  try {
+    const csv = await facturasRec.libroIvaRecibidas(supabase, { marca: FACTURA_MARCA, anio: s.anio, trim: s.trim });
+    descargarArchivo(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `Libro IVA recibidas ${FACTURA_MARCA} ${s.anio} ${s.trim}T.csv`);
+  } catch (e) { s.error = (e && e.message) || 'error'; }
+  s.busy = false;
+  if (V.sheet === s) render();
+};
+function librosIvaHTML(s) {
+  const y = new Date().getFullYear();
+  const anios = [y, y - 1, y - 2].map((a) => `<span class="${s.anio === a ? 'on' : ''}" data-a="librosIvaSel" data-k="anio" data-v="${a}">${a}</span>`).join('');
+  const trims = [1, 2, 3, 4].map((t) => `<span class="${s.trim === t ? 'on' : ''}" data-a="librosIvaSel" data-k="trim" data-v="${t}">${t}T</span>`).join('');
+  return `<div class="sheet"><div>
+    <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Exportar libros IVA</div>
+    <div class="sub" style="margin-top:6px">Libro registro de facturas recibidas del trimestre (por fecha de factura) en CSV con el formato de la AEAT.</div>
+    <div class="ag-seg" style="margin-top:12px">${anios}</div>
+    <div class="ag-seg" style="margin-top:8px">${trims}</div>
+    ${s.error ? `<div class="sub" style="margin-top:12px;color:var(--rojo)">${esc(s.error)}</div>` : ''}
+    <div class="row g8" style="margin-top:16px">
+      <button class="btn btn-gris" data-a="tesoreria" style="border-radius:99px;width:auto;flex:none;padding:15px 22px">‹ Tesorería</button>
+      <button class="btn btn-verde" data-a="librosIvaDescargar" ${s.busy ? 'disabled' : ''} style="font-size:14px">${s.busy ? 'Preparando…' : 'Descargar CSV'}</button>
+    </div>
+  </div></div>`;
+}
 function facturaObraSelect(valor) {
   const obras = S.obras.filter((o) => !obraCerrada(o) || o.id === valor).sort(porNumeroDesc);
   return `<select class="inp" data-f="facturaCampo" data-k="obra_id" style="margin-top:6px">
@@ -12686,6 +12720,7 @@ function tesoreriaHTML(s) {
   }
   return `<div class="sheet"><div>
     <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Tesorería</div>
+    <button class="btn btn-gris" data-a="librosIva" style="margin-top:10px;border-radius:14px">Exportar libros IVA</button>
     <div class="ag-seg" style="margin-top:12px;overflow-x:auto">${pest}</div>
     ${s.error ? `<div class="sub" style="margin-top:10px;color:#B3261E">${esc(s.error)}</div>` : ''}
     ${cuerpo}
@@ -16239,6 +16274,7 @@ function sheet() {
   if (s.tipo === 'facturasLista') return facturasListaHTML(s);
   if (s.tipo === 'tesoreria') return tesoreriaHTML(s);
   if (s.tipo === 'paqueteGestoria') return paqueteGestoriaHTML(s);
+  if (s.tipo === 'librosIva') return librosIvaHTML(s);
   if (s.tipo === 'navMas') {
     return `<div class="sheet"><div>
       <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Más</div>
@@ -17990,6 +18026,9 @@ document.addEventListener('click', (e) => {
   if (a === 'tesoGasLote') return A.tesoGasLote();
   if (a === 'paqueteTrim') return A.paqueteTrim(d.v);
   if (a === 'paqueteGenerar') return A.paqueteGenerar();
+  if (a === 'librosIva') return A.librosIva();
+  if (a === 'librosIvaSel') return A.librosIvaSel(d.k, d.v);
+  if (a === 'librosIvaDescargar') return A.librosIvaDescargar();
   if (a === 'facturasCorreo') return A.facturasCorreo();
   if (a === 'facturasCorreoLanzar') return A.facturasCorreoLanzar();
   if (a === 'facturasCorreoParar') { const c = V.sheet && V.sheet.correo; if (c && c.busy) { c.parar = true; render(); } return; }

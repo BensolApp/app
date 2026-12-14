@@ -134,6 +134,32 @@ export async function paqueteGestoria(supabase, { marca = 'BENSOL', trimestre })
   return llamar(supabase, { marca, trimestre }, 'paquete-gestoria');
 }
 
+/** Libro registro de facturas recibidas (formato AEAT) de un trimestre: texto CSV
+ *  con «;», decimales con coma y BOM. Sin las filas a cero (base, IVA y total).
+ *  TODO: libro de emitidas cuando exista la tabla de facturas emitidas. */
+export async function libroIvaRecibidas(supabase, { marca = 'BENSOL', anio, trim }) {
+  const mesIni = (trim - 1) * 3 + 1;
+  const desde = `${anio}-${String(mesIni).padStart(2, '0')}-01`;
+  const hasta = trim === 4 ? `${anio + 1}-01-01` : `${anio}-${String(mesIni + 3).padStart(2, '0')}-01`;
+  const { data, error } = await supabase.from('facturas_recibidas').select('fecha,numero,cif,proveedor,base,iva,total')
+    .eq('marca', marca).gte('fecha', desde).lt('fecha', hasta).order('fecha').order('numero').limit(5000);
+  if (error) throw new Error(error.message);
+  return libroIvaRecibidasCsv(data || [], anio, trim);
+}
+
+export function libroIvaRecibidasCsv(filas, anio, trim) {
+  const num = (x) => (Number(x) || 0).toFixed(2).replace('.', ',');
+  const fec = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '');
+  const celda = (v) => { const t = v == null ? '' : String(v); return /[;"\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const cab = ['Ejercicio', 'Periodo', 'Fecha Expedición', 'Fecha Realización Operación', 'Fecha Registro Contable', 'Tipo de Factura', 'Concepto de Gasto', 'Deducible en Periodo Posterior', 'Serie-Número', 'Número-Final', 'Número Recepción', 'NIF Expedidor', 'Nombre Expedidor', 'Clave de Operación', 'Total Factura', 'Base Imponible', 'Tipo de IVA', 'Cuota IVA Soportado', 'Cuota Deducible', 'Observaciones'];
+  const lineas = filas.filter((f) => Number(f.base) || Number(f.iva) || Number(f.total)).map((f) => {
+    const base = Number(f.base) || 0, iva = Number(f.iva) || 0;
+    return [anio, `${trim}T`, fec(f.fecha), '', fec(f.fecha), base < 0 ? 'R1' : 'F1', 'G01', 'N', f.numero, '', '', f.cif, f.proveedor, '01',
+      num(f.total), num(base), base ? Math.round((100 * iva) / base) : 0, num(iva), num(iva), ''].map(celda).join(';');
+  });
+  return '﻿' + [cab.join(';'), ...lineas].join('\r\n') + '\r\n';
+}
+
 /** Solo Administración: una tanda de la importación desde Gmail (Edge Function
  *  `facturas-correo`). Devuelve { importadas, omitidas, errores, quedan, mensajes }. */
 export async function importarCorreo(supabase, { marca = 'BENSOL', desde, hasta, modelo = null, max = 25 }) {
