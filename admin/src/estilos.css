@@ -144,3 +144,44 @@ input:disabled { background: var(--gris); color: var(--t3); }
 /* selector de capas del mapa (Satélite / Mapa) */
 .leaflet-control-layers-base label { display: flex; align-items: center; gap: var(--e-2); min-height: 32px; font: 600 var(--f-s) var(--texto); cursor: pointer; }
 .leaflet-control-layers input { width: auto; height: auto; accent-color: var(--tinta); }
+
+/* alerta roja: fichajes pendientes de revisar (fija arriba, no tapa el menú) */
+.alerta-roja { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: var(--e-1) var(--e-4); align-items: center; min-height: 48px; margin: var(--e-2) 0 0; padding: var(--e-2) var(--e-4); background: var(--rojo); color: #fff; border-radius: var(--r-0); text-decoration: none; }
+.alerta-roja b { font: 700 var(--f-m) var(--titulo); text-transform: uppercase; letter-spacing: .02em; }
+.alerta-ir { margin-left: auto; font-weight: 700; text-decoration: underline; }
+
+/* Semana: obras × lunes-sábado */
+.menu kbd { float: right; }
+.sem-avisos { display: flex; flex-wrap: wrap; gap: var(--e-2); margin: var(--e-1) 0 var(--e-3); }
+.sem-avisos .chip { font-size: var(--f-s); padding: var(--e-1) var(--e-2); }
+.sem-caja { flex: 1; min-height: 0; }
+.sem-tabla th, .sem-tabla td { border-right: 1px solid var(--l1); }
+.sem-tabla tr { cursor: default; }
+.sem-tabla tbody tr:hover { background: none; }
+.sem-obra { width: 200px; }
+.sem-tabla th.sem-hoy { box-shadow: inset 0 -3px 0 var(--acento); }
+.sem-n { margin-left: var(--e-1); }
+.sem-celda { min-height: 64px; }
+.sem-celda.vacia { background: #fffbef; }
+.sem-celda.sobre { outline: 2px dashed var(--tinta); outline-offset: -3px; background: var(--ambar-cl); }
+.sem-chip { display: inline-flex; align-items: center; gap: var(--e-1); min-height: 32px; margin: 0 var(--e-1) var(--e-1) 0; padding: 0 0 0 var(--e-2); border: 1px solid var(--l3); border-radius: var(--r-0); background: var(--papel); cursor: grab; font-weight: 700; }
+.sem-chip.libre { padding-right: var(--e-2); background: var(--gris); font-weight: 400; }
+.sem-x { width: 32px; height: 32px; border: 0; background: none; cursor: pointer; font-size: var(--f-m); color: var(--t2); }
+.sem-mas { display: block; width: 100%; min-height: 32px; border: 1px dashed var(--l3); border-radius: var(--r-0); background: none; color: var(--t2); cursor: pointer; font: inherit; }
+.sem-libres td { background: var(--gris); }
+.sem-elegir { padding: 0 var(--e-4) var(--e-4); }
+.sem-elegir h2 { margin-top: var(--e-4); }
+.sem-opcion { display: flex; justify-content: space-between; width: 100%; min-height: 44px; align-items: center; border: 0; background: none; font: inherit; cursor: pointer; text-align: left; }
+.sem-opcion:disabled { cursor: default; color: var(--t2); }
+.sem-elegir li { padding: 0 var(--e-2); }
+@media (max-width: 900px) {
+  .semana .cab { flex-wrap: wrap; gap: var(--e-2); }
+  .sem-dias { overflow-x: auto; margin-bottom: var(--e-2); }
+  .sem-dias button { white-space: nowrap; }
+  .sem-obra { width: 42%; }
+  .sem-mas, .sem-x, .sem-chip { min-height: 44px; }
+  .sem-x { width: 44px; height: 44px; }
+  .sem-caja { max-height: none; }
+  .alerta-roja .alerta-ir { margin-left: 0; }
+}
+.paleta-fondo { z-index: 20; }   /* por encima de la banda roja */
