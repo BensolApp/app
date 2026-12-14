@@ -4826,7 +4826,7 @@ function margenListaHTML() {
       </div>
       <div style="margin-top:8px">
         ${dato('Presupuestado', euros2(m.venta_presupuestada), m.coste_previsto != null ? 'coste previsto ' + euros2(m.coste_previsto) : '')}
-        ${dato('Gastado', euros2(m.gastado), 'personal ' + euros2(m.coste_mano_obra_real) + ' · gastos ' + euros2(m.coste_material_real) + ' · facturas ' + euros2(m.coste_facturas))}
+        ${dato('Gastado', euros2(m.gastado), 'personal ' + euros2(m.coste_mano_obra_real) + ' · gastos ' + euros2(m.coste_material_real) + ' · facturas ' + euros2(m.coste_facturas) + (Number(m.coste_tesoreria) ? ' · banco sin factura ' + euros2(m.coste_tesoreria) : ''))}
         ${dato('Desviación', m.desviacion == null ? '—' : (Number(m.desviacion) > 0 ? '+' : '') + euros2(m.desviacion) + pct1(m.desviacion_pct), 'sobre el coste previsto')}
         ${dato('Margen', euros2(m.margen_real) + pct1(m.margen_real_pct), m.margen_previsto != null ? 'previsto ' + euros2(m.margen_previsto) : '')}
       </div>
