@@ -324,3 +324,84 @@ export async function conciliar(supabase, gastoId, movimientoId, importe) {
   return ok(await supabase.from('teso_conciliacion').insert({ gasto_id: gastoId, movimiento_id: movimientoId, importe: r2(importe) }).select().single());
 }
 export async function desconciliar(supabase, id) { ok(await supabase.from('teso_conciliacion').delete().eq('id', id)); }
+
+/* --- avisos y ficha de obra (fase 3, bloque E): todo se calcula aquí, sin vistas nuevas --- */
+const PAGO_DE_GASTO = ['material', 'subcontrata', 'alquiler', 'otro'];
+export async function datosAvisos(supabase) {
+  const [movs, gs] = await Promise.all([
+    supabase.from('teso_movimientos').select('id,cuenta_id,f_operacion,concepto,importe,base,tipo,estado,obra_id,tercero_id,factura_id').neq('estado', 'ignorado').limit(10000),
+    gastos(supabase, {}),
+  ]);
+  return { movs: ok(movs), gastos: gs };
+}
+// Cuenta con el socio. saldo > 0: BENSOL debe al socio; < 0: el socio debe a BENSOL.
+// Suma: gastos de la empresa pagados por el socio + préstamos del socio; resta: devoluciones y préstamos al socio
+// (solo movimientos clasificados de las cuentas de empresa).
+export function saldoSocio(movs = [], gs = [], cuentas = []) {
+  const empresa = new Set(cuentas.filter((c) => c.tipo === 'empresa').map((c) => c.id));
+  const d = { gastos: 0, prestamos: 0, devoluciones: 0, aSocio: 0 };
+  for (const g of gs) if (g.pagador === 'socio') d.gastos += Number(g.total) || 0;
+  for (const m of movs) {
+    if (!empresa.has(m.cuenta_id) || m.estado !== 'clasificado') continue;
+    const imp = Math.abs(Number(m.importe) || 0);
+    if (m.tipo === 'prestamo_socio') d.prestamos += imp;
+    else if (m.tipo === 'devolucion_socio') d.devoluciones += imp;
+    else if (m.tipo === 'prestamo_a_socio') d.aSocio += imp;
+  }
+  for (const k of Object.keys(d)) d[k] = r2(d[k]);
+  return { ...d, saldo: r2(d.gastos + d.prestamos - d.devoluciones - d.aSocio) };
+}
+export function avisos(movs = [], gs = [], cuentas = []) {
+  const conc = new Set(gs.flatMap((g) => (g.conc || []).map((c) => c.movimiento_id)));
+  const cuenta = (lista, imp) => ({ n: lista.length, importe: r2(lista.reduce((a, x) => a + imp(x), 0)), lista });
+  const pend = movs.filter((m) => m.estado === 'pendiente');
+  const sinGasto = movs.filter((m) => m.estado === 'clasificado' && PAGO_DE_GASTO.includes(m.tipo) && Number(m.importe) < 0 && !conc.has(m.id))
+    .sort((a, b) => (a.f_operacion < b.f_operacion ? 1 : -1));
+  const terceros = {};
+  for (const g of gs) if (['leandro', 'pioneros', 'efectivo', 'otro'].includes(g.pagador)) {
+    const t = terceros[g.pagador] || (terceros[g.pagador] = { n: 0, importe: 0 }); t.n++; t.importe = r2(t.importe + (Number(g.total) || 0));
+  }
+  return {
+    pendientes: cuenta(pend, (m) => Number(m.importe) || 0),
+    faltaFactura: cuenta(gs.filter((g) => g.estado === 'pendiente_factura'), (g) => Number(g.total) || 0),
+    sinGasto: cuenta(sinGasto, (m) => -Number(m.importe) || 0),
+    sinBanco: cuenta(gs.filter((g) => g.pagador === 'bensol' && !(g.conc || []).length), (g) => Number(g.total) || 0),
+    terceros, socio: saldoSocio(movs, gs, cuentas),
+  };
+}
+// Ficha de una obra con todo su histórico. margen: fila de v_obra_margen (o null).
+// Coste por categoría sin IVA (base de las líneas; el IVA del gasto se reparte en proporción).
+// Los pagos de banco clasificados con obra que aún no tienen gasto también cuentan.
+export function fichaObra(obraId, { movs = [], gastos: gs = [], margen = null, terceros = [] } = {}) {
+  const nom = (id) => { const t = id && terceros.find((x) => x.id === id); return t ? t.nombre : ''; };
+  const conc = new Set(gs.flatMap((g) => (g.conc || []).map((c) => c.movimiento_id)));
+  const cats = new Map(), docs = [];
+  const sumar = (cat, base, iva) => { const f = cats.get(cat) || { categoria: cat, base: 0, iva: 0, total: 0, n: 0 }; f.base += base; f.iva += iva; f.total += base + iva; f.n++; cats.set(cat, f); };
+  for (const g of gs) {
+    const ls = (g.lineas || []).filter((l) => l.obra_id === obraId);
+    if (!ls.length) continue;
+    let base = 0, iva = 0;
+    for (const l of ls) {
+      const b = Number(l.importe) || 0, i = Number(g.base) ? (Number(g.iva) || 0) * b / Number(g.base) : 0;
+      sumar(l.categoria || 'otro', b, i); base += b; iva += i;
+    }
+    docs.push({ id: g.id, fecha: g.fecha, proveedor: nom(g.tercero_id) || g.concepto || g.nota || DOC_TIPOS[g.doc_tipo] || '', base: r2(base), total: r2(base + iva),
+      faltaFactura: g.estado === 'pendiente_factura', drive_url: g.drive_url || '', banco: (g.conc || []).length > 0 });
+  }
+  for (const m of movs) {
+    if (m.obra_id !== obraId || m.estado !== 'clasificado' || !PAGO_DE_GASTO.includes(m.tipo) || conc.has(m.id)) continue;
+    const total = -Number(m.importe) || 0, b = m.base != null ? Math.sign(total) * Math.abs(Number(m.base)) : total;
+    const cat = m.tipo === 'material' || m.tipo === 'subcontrata' ? m.tipo : 'otro';
+    sumar(cat, b, total - b);
+    docs.push({ id: m.id, fecha: m.f_operacion, proveedor: nom(m.tercero_id) || m.concepto || '', base: r2(b), total: r2(total), faltaFactura: !m.factura_id, drive_url: '', banco: true });
+  }
+  const venta = Number(margen && margen.venta_presupuestada) || 0, previsto = Number(margen && margen.coste_previsto) || 0;
+  const cobrado = r2(movs.filter((m) => m.obra_id === obraId && m.estado === 'clasificado' && m.tipo === 'cobro_cliente').reduce((a, m) => a + (Number(m.importe) || 0), 0));
+  const categorias = [...cats.values()].map((f) => ({ ...f, base: r2(f.base), iva: r2(f.iva), total: r2(f.total), pct: previsto ? r2(100 * f.base / previsto) : null }))
+    .sort((a, b) => b.base - a.base);
+  const coste = r2(categorias.reduce((a, f) => a + f.base, 0));
+  const ingreso = venta || cobrado;
+  return { venta, previsto, cobrado, categorias, coste, costeIva: r2(categorias.reduce((a, f) => a + f.iva, 0)),
+    margen: ingreso ? r2(ingreso - coste) : null, margenSobre: venta ? 'venta' : (cobrado ? 'cobrado' : ''),
+    docs: docs.sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0)) };
+}
