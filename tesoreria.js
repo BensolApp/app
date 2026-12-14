@@ -92,7 +92,7 @@ function fecha(v) {
 }
 export function numero(v) {
   if (typeof v === 'number') return v;
-  let s = String(v ?? '').replace(/[^\d,.-]/g, '');
+  let s = String(v ?? '').replace(/[−–]/g, '-').replace(/[^\d,.-]/g, '');
   if (!s) return NaN;
   if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
   return Number(s);
@@ -101,6 +101,8 @@ const COLUMNAS = [
   ['f_operacion', /^(f\.?|fecha)( de)? ?operacion|^fecha$/], ['f_valor', /valor/], ['ordenante', /ordenante/],
   ['concepto', /^concepto$/], ['importe', /^importe/], ['saldo', /^saldo/],
 ];
+// Los números largos (tarjeta, cuenta) no se guardan enteros: solo los 4 últimos.
+const sinTarjeta = (v) => String(v ?? '').trim().replace(/\d{12}(\d{4})/g, '****$1');
 // filas de leerXlsx → { ibanFin, movs: [{ f_operacion, f_valor, concepto, ordenante, importe, saldo, huella }] }
 export function parsearExtracto(filas) {
   let cab = -1; const col = {};
@@ -122,7 +124,7 @@ export function parsearExtracto(filas) {
     const saldo = col.saldo == null ? NaN : numero(f[col.saldo]);
     const m = {
       f_operacion, f_valor: col.f_valor == null ? null : fecha(f[col.f_valor]),
-      concepto: String(f[col.concepto] ?? '').trim(), ordenante: col.ordenante == null ? '' : String(f[col.ordenante] ?? '').trim(),
+      concepto: sinTarjeta(f[col.concepto]), ordenante: col.ordenante == null ? '' : sinTarjeta(f[col.ordenante]),
       importe: Math.round(importe * 100) / 100, saldo: Number.isFinite(saldo) ? Math.round(saldo * 100) / 100 : null,
     };
     const clave = [m.f_operacion, m.importe.toFixed(2), m.saldo ?? '', norm(m.concepto), norm(m.ordenante)].join('|');
