@@ -3508,8 +3508,17 @@ A.ficharDeshacer = () => {
   ficharPend = null; clearTimeout(p.t);
   toast(p.salida ? 'Salida anulada.' : 'Entrada anulada.'); render();
 };
-// Si la app se cierra o pasa a segundo plano durante los 5 s, se guarda ya.
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') ficharPendGuardar(); });
+// Si el móvil se bloquea o la app se cierra durante los 5 s (INF-002 §6): el
+// fichaje se ENCOLA en el momento (localStorage, cola sin red) con la hora del
+// toque, sin esperar al GPS ni a la red; la cola lo envía al volver.
+function ficharPendEncolarYa() {
+  const p = ficharPend; if (!p) return;
+  ficharPend = null; clearTimeout(p.t);
+  encolarFichaje(p.salida ? 'salida' : 'entrada', p.userId, p.hora, null);
+  enviarColaFichajes();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') ficharPendEncolarYa(); });
+window.addEventListener('pagehide', ficharPendEncolarYa);
 const ficharDeshacerHTML = () => {
   if (!ficharPend) return '';
   const n = ficharPend.userId === V.user.id ? '' : ' de ' + esc(userById(ficharPend.userId).nombre);
