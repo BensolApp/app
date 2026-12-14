@@ -140,6 +140,18 @@ a:hover{color:var(--tinta)}
 .nav{flex:none;display:flex;align-items:flex-start;padding:10px 6px calc(6px + var(--safe-b));background:rgba(255,255,255,.97);border-top:1px solid rgba(20,23,15,.08);backdrop-filter:blur(12px)}
 .nav div{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;padding:3px 0;min-height:44px;color:rgba(20,23,15,.58)}
 .nav div.on{color:var(--tinta)}
+.nav div{position:relative}
+.nav-badge{position:absolute;top:0;left:50%;margin-left:6px;min-width:20px;height:20px;padding:0 5px;border-radius:var(--r-pill);background:var(--rojo);color:#fff;font:700 12px/20px var(--sans);text-align:center}
+.alerta-roja{margin-bottom:12px;padding:14px 15px;border-radius:var(--r-0);background:var(--rojo);color:#fff;cursor:pointer}
+.alerta-tit{font:700 20px/1.15 var(--cond);text-transform:uppercase}
+.alerta-txt{font:400 14px/1.4 var(--sans);margin-top:5px}
+.alerta-btn{margin-top:12px;background:#fff;color:var(--rojo);min-height:48px}
+.dir-sug{border:1px solid var(--l-campo);border-top:0;border-radius:0 0 var(--r-0) var(--r-0);background:#fff}
+.dir-sug:empty{display:none}
+.dir-sug button{display:block;width:100%;min-height:48px;padding:8px 12px;border:0;border-bottom:1px solid var(--l1);background:none;text-align:left;font:500 15px/1.3 var(--sans);color:var(--tinta);cursor:pointer}
+.dir-sug button small{display:block;font:400 13px/1.3 var(--sans);color:var(--t2)}
+.aviso-pob{margin-top:8px;padding:8px 10px;border-radius:var(--r-0);background:var(--ambar-cl);color:var(--ambar-o);font:500 13px/1.4 var(--sans)}
+#altaMapa{isolation:isolate}
 .nav svg{width:24px;height:24px;display:block}
 .nav div.on svg{stroke-width:2.2}
 .nav div.on span{font-weight:700;box-shadow:inset 0 -2px 0 var(--acento)}
@@ -1579,6 +1591,53 @@ const fueraOPendiente = (f) => f.estado !== 'ok' || f.motivo || f.salidaMotivo;
 const nombreFichaje = (f) => (userById(f.userId) || {}).nombre || '—';
 
 // ---- Control horario (Administración) ----
+// Administración al abrir: cola de fichajes por revisar (v_fichajes_revision) y si mañana hay plan.
+// Se vuelve a mirar como mucho cada minuto, al pintar «Hoy».
+const MOTIVOS_GEO = { fuera_radio: 'fuera del radio', sin_gps: 'sin GPS', sin_obra: 'sin obra', sin_conexion: 'sin conexión', mala_precision: 'mala precisión', por_otro: 'fichado por otro' };
+function resumenAdmin() {
+  const r = V.resAdmin || (V.resAdmin = { en: 0, cola: null, manana: null });
+  if (!V.user || !esAdmin() || r.cargando || Date.now() - r.en < 60000) return r;
+  r.cargando = true;
+  const manana = siguienteLaborable(hoyISO());
+  Promise.all([
+    supabase.from('v_fichajes_revision').select('id,entrada,geo_motivo,salida_geo_motivo').eq('estado', 'pendiente_validar').order('entrada').limit(500),
+    supabase.from('planificacion').select('id', { count: 'exact', head: true }).eq('fecha', manana),
+  ]).then(([c, p]) => {
+    if (!c.error) {
+      const motivos = {};
+      c.data.forEach((f) => [f.geo_motivo, f.salida_geo_motivo].filter(Boolean).forEach((m) => { motivos[m] = (motivos[m] || 0) + 1; }));
+      r.cola = { n: c.data.length, antiguo: c.data[0] ? c.data[0].entrada : null, motivos };
+    }
+    r.manana = p.error ? null : { fecha: manana, n: p.count || 0 };
+    r.en = Date.now();
+  }).catch(() => { r.en = Date.now(); }).finally(() => { r.cargando = false; if (V.view === 'hoy') render(); });
+  return r;
+}
+const colaFichajesN = () => (V.resAdmin && V.resAdmin.cola ? V.resAdmin.cola.n : 0);
+function alertaFichajesHTML() {
+  const c = resumenAdmin().cola;
+  if (!c || !c.n) return '';
+  const antiguo = new Date(c.antiguo);
+  return `<div class="alerta-roja" data-a="ir" data-v="controlHorario" role="alert">
+    <div class="alerta-tit">${c.n} ${c.n === 1 ? 'fichaje fuera de sitio' : 'fichajes fuera de sitio'}</div>
+    <div class="alerta-txt">El más antiguo: ${esc(fechaCorta(c.antiguo))} ${hhmm(antiguo.toISOString())}${Object.keys(c.motivos).length ? ' · ' + Object.entries(c.motivos).map(([m, n]) => esc(MOTIVOS_GEO[m] || m) + ' ' + n).join(' · ') : ''}</div>
+    <button class="btn alerta-btn" data-a="ir" data-v="controlHorario">Revisar en Control horario</button>
+  </div>`;
+}
+function semanaTarjetaHTML() {
+  if (!planifica()) return '';
+  const m = resumenAdmin().manana;
+  const sinManana = m && !m.n;
+  return `${sinManana ? `<div class="card row" data-a="abrirSemana" style="margin-bottom:12px;cursor:pointer;box-shadow:0 0 0 1.5px var(--acento),var(--sh)">
+      <span class="dot" style="width:8px;height:8px;background:var(--acento)"></span>
+      <div class="grow"><div style="font:600 15px var(--sans)">${esc(planFechaTxt(m.fecha).replace(/^mañana, .*/, 'Mañana'))} sin planificar</div><div class="tiny" style="margin-top:3px">Nadie sabe todavía a qué obra va.</div></div>
+      <button class="pill" data-a="abrirSemana" style="min-height:44px">Planificar ›</button>
+    </div>` : ''}
+    <div class="card row" data-a="abrirSemana" style="margin-bottom:12px;cursor:pointer">
+      <div class="grow"><div style="font:600 15px var(--sans)">Semana del equipo</div><div class="tiny" style="margin-top:3px">Quién va a cada obra, de lunes a sábado</div></div>
+      <button class="pill pill-verde" data-a="abrirSemana" style="min-height:44px">Planificar semana</button>
+    </div>`;
+}
 function controlHorarioTarjetaHTML() {
   const n = S.fichajes.filter((f) => f.estado === 'pendiente_validar').length;
   return `<div class="card row" data-a="ir" data-v="controlHorario" style="margin-bottom:12px;cursor:pointer;${n ? 'box-shadow:0 0 0 1.5px #FABF10,var(--sh)' : ''}">
@@ -1840,6 +1899,70 @@ A.gf_obraGuardar = async (d) => {
   } catch (e) { avisar('No se pudo guardar: ' + ((e && e.message) || 'error')); }
 };
 
+// ---- dirección de la obra: sugerencias mientras se escribe (MEM-001) ----
+// CartoCiudad (IGN, oficial, sin clave) primero; Photon solo de respaldo. Solo viaja el texto
+// de la dirección (nunca el cliente). Con 450 ms de pausa y 4 letras como mínimo.
+const GEO_CARTO = 'https://www.cartociudad.es/geocoder/api/geocoder/';
+const GEO_PHOTON = 'https://photon.komoot.io/api/';
+let dirT = null, dirN = 0;
+V.dirSug = [];
+async function geoJSON(url) { const r = await fetch(url, { headers: { Accept: 'application/json' } }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+async function buscarCartoCiudad(q) {
+  const l = await geoJSON(GEO_CARTO + 'candidates?' + new URLSearchParams({ q, limit: '6' }));
+  return (Array.isArray(l) ? l : []).filter((x) => x.lat != null || x.id).map((x) => ({
+    dir: [x.tip_via, x.address, x.portalNumber || ''].filter(Boolean).join(' ').trim(),
+    poblacion: x.muni || x.poblacion || '', cp: x.postalCode || '', lat: x.lat != null ? Number(x.lat) : null, lng: x.lng != null ? Number(x.lng) : null,
+    carto: x.lat == null ? { id: x.id, type: x.type, portal: x.portalNumber || '' } : null,
+  }));
+}
+async function buscarPhoton(q) {
+  const j = await geoJSON(GEO_PHOTON + '?' + new URLSearchParams({ q, limit: '6', lat: '39.6', lon: '2.9', bbox: '-9.5,35.8,4.6,43.9' }));
+  return (j.features || []).map((f) => { const p = f.properties || {}; return {
+    dir: [p.street || p.name, p.housenumber].filter(Boolean).join(' '), poblacion: p.city || p.town || p.village || p.county || '', cp: p.postcode || '',
+    lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], carto: null }; }).filter((x) => x.dir);
+}
+function dirSugerir(texto) {
+  clearTimeout(dirT);
+  const q = String(texto || '').trim(), n = ++dirN;
+  const pintar = (l) => { const box = document.getElementById('dir-sug'); if (!box || n !== dirN) return; V.dirSug = l;
+    box.innerHTML = l.map((x, i) => `<button type="button" role="option" data-a="dirElegir" data-i="${i}">${esc(x.dir)}<small>${esc([x.cp, x.poblacion].filter(Boolean).join(' ') || 'Sin población')}</small></button>`).join(''); };
+  if (q.length < 4 || !navigator.onLine) { pintar([]); return; }
+  dirT = setTimeout(async () => {
+    const pob = String((V.draft && V.draft.poblacion) || '').trim();
+    const consulta = pob && !q.toLowerCase().includes(pob.toLowerCase()) ? q + ', ' + pob : q;
+    let l = [];
+    try { l = await buscarCartoCiudad(consulta); } catch (e) { l = []; }
+    if (!l.length) { try { l = await buscarPhoton(consulta); } catch (e) { l = []; } }
+    pintar(l.slice(0, 6));
+  }, 450);
+}
+A.dirElegir = async (i) => {
+  const x = V.dirSug[i], d = V.draft; if (!x || !d) return;
+  if (x.lat == null && x.carto) {   // CartoCiudad: el punto exacto del portal
+    try { const f = await geoJSON(GEO_CARTO + 'find?' + new URLSearchParams(x.carto)); x.lat = Number(f.lat); x.lng = Number(f.lng); } catch (e) { /* sin punto: se pone a mano */ }
+  }
+  Object.assign(d, { dir: x.dir, poblacion: x.poblacion || d.poblacion || '', cp: x.cp });
+  if (x.lat != null && !isNaN(x.lat)) Object.assign(d, { lat: x.lat, lng: x.lng, geoOrigen: 'auto', geoCambiado: true });
+  V.dirSug = []; render();
+};
+function avisoPoblacionHTML(d) {
+  return String(d.dir || '').trim() && !String(d.poblacion || '').trim()
+    ? '<div class="aviso-pob">Falta la población: sin ella el mapa puede poner la obra en otro pueblo con la misma calle.</div>' : '';
+}
+function altaMapaHTML(d) {
+  return `<div class="tiny" style="margin-top:12px">${d.geoOrigen === 'manual' ? 'Punto ajustado a mano.' : 'Punto de la dirección elegida.'} Arrastra la chincheta para afinar. El círculo es el radio para fichar (${d.radio || 100} m).</div>
+    <div id="altaMapa" data-capa="satelite" style="height:240px;margin-top:8px;border-radius:var(--r-0);background:#F2F2F2"></div>`;
+}
+function montarMapaAlta(d) {
+  montarMapa('altaMapa', (m, L) => {
+    const marca = L.marker([d.lat, d.lng], { draggable: true, autoPan: true }).addTo(m);
+    const circulo = L.circle([d.lat, d.lng], { radius: d.radio || 100, color: '#1A1A1A', weight: 1, fillColor: '#FABF10', fillOpacity: 0.18 }).addTo(m);
+    marca.on('drag', () => circulo.setLatLng(marca.getLatLng()));
+    marca.on('dragend', () => { const p = marca.getLatLng(); Object.assign(d, { lat: p.lat, lng: p.lng, geoOrigen: 'manual', geoCambiado: true }); });
+    return [[d.lat, d.lng]];
+  });
+}
+
 // ---- documentos laborales: Administración (ficha del empleado) ----
 const TIPOS_LAB = [['nomina', 'Nómina'], ['contrato', 'Contrato'], ['otro', 'Otro documento']];
 const tipoLab = (t) => (TIPOS_LAB.find((x) => x[0] === t) || [t, t])[1];
@@ -2063,6 +2186,7 @@ function montarGeoFirmas() {
     montarMapa('chMapa', (m, L) => [...obras.flatMap((id) => pintarObra(m, L, obraById(id))), ...fs.flatMap((f) => pintarFichaje(m, L, f))]);
   }
   if (V.view === 'obra' && esAdmin() && !s) { const o = obraById(V.obraId); if (o && document.getElementById('obraMapa')) montarMapaObra(o); }
+  if (V.view === 'alta' && V.draft && document.getElementById('altaMapa')) montarMapaAlta(V.draft);
 }
 A.otroUsuarioSeguir = () => {
   const txt = String(V.loginNombre || '').trim();
@@ -3589,7 +3713,7 @@ A.obraDelCRM = (tlId, tipo) => {
 A.obraSoltarCRM = () => { if (V.draft) { V.draft.tlId = null; V.draft.tlTipo = null; render(); } };
 A.editarObra = (id) => {
   const o = obraById(id); if (!o) return;
-  V.draft = { id: o.id, nombre: o.nombre, cliente: o.cliente, dir: o.dir, poblacion: o.poblacion || '', email: o.email, tlId: o.tlId || null, tlTipo: o.tlTipo || null, categorias: [...(o.categorias || [])], categoriaOtra: o.categoriaOtra || '', numero: o.numero };
+  V.draft = { id: o.id, nombre: o.nombre, cliente: o.cliente, dir: o.dir, poblacion: o.poblacion || '', email: o.email, tlId: o.tlId || null, tlTipo: o.tlTipo || null, categorias: [...(o.categorias || [])], categoriaOtra: o.categoriaOtra || '', numero: o.numero, lat: o.lat, lng: o.lng, radio: o.radioM || 100, geoOrigen: o.geoOrigen };
   V.crmBuscar = { texto: '', busy: false, hecho: false, error: null, filas: [] };
   V.view = 'alta'; render();
 };
@@ -3631,6 +3755,8 @@ A.guardarObra = async () => {
   if (columnaObra('categorias')) { campos.categorias = d.categorias || []; campos.poblacion = (d.poblacion || '').trim() || null; }
   if (columnaObra('categoria_otra')) campos.categoria_otra = (d.categorias || []).includes('OT') ? ((d.categoriaOtra || '').trim() || null) : null;
   if ((d.categorias || []).includes('OT') && !(d.categoriaOtra || '').trim()) { avisar('Has marcado «Otro»: escribe qué es.'); return; }
+  const conPunto = esAdmin() && d.geoCambiado && d.lat != null;
+  if (conPunto) Object.assign(campos, { lat: d.lat, lng: d.lng, geo_origen: d.geoOrigen === 'manual' ? 'manual' : 'auto' });
   d.busy = true; render();
   try {
     let fila;
@@ -3641,7 +3767,7 @@ A.guardarObra = async () => {
       fila = await Bensol.db.crearObra(campos);
     }
     await sincronizarObras();
-    if (fila && fila.id && (campos.direccion || campos.poblacion)) geocodificarObraSola(fila.id);   // etapa129
+    if (fila && fila.id && !conPunto && (campos.direccion || campos.poblacion)) geocodificarObraSola(fila.id);   // etapa129
     const nueva = fila && fila.numero != null && !d.id ? codigoObra({ numero: fila.numero }) : '';
     V.draft = null; V.view = 'obras'; toast(nueva ? 'Obra guardada: ' + nueva : 'Obra guardada'); render();
   } catch (e) {
@@ -3684,8 +3810,9 @@ const veFasesComunes = () => veCostes();
 // Los operarios van día a día: ven hoy y, desde las 14:00, mañana.
 // Planificación semanal tras un interruptor de Ajustes («Mostrar planificación»),
 // apagado por defecto: no se usa todavía (dic-2026). Vale en este móvil.
-const puedePlanificar = () => veCostes() || rol() === 'jefe';
-const planifica = () => puedePlanificar() && !!S.opts.planificacion;
+// Solo Administración organiza la semana (MEM-001, RLS etapa146). El encargado y el operario ven lo suyo.
+const puedePlanificar = () => esAdmin();
+const planifica = () => puedePlanificar();
 const HORA_VER_MANANA = 14;
 const yaSeVeManana = () => new Date().getHours() >= HORA_VER_MANANA;
 const fasesDe = (obraId) => S.fases.filter((f) => f.obra_id === obraId && (veFasesComunes() || f.categoria || f.grupo)).sort((a, b) => a.orden - b.orden || String(a.nombre).localeCompare(String(b.nombre), 'es'));
@@ -4361,6 +4488,12 @@ const sugerirPersonas = (obraId, filas, fijos) => {
 };
 const planFechaTxt = (fecha) => { const d = new Date(fecha + 'T12:00'); const dia = DIAS_SEM[d.getDay()] + ' ' + d.getDate() + ' ' + d.toLocaleDateString('es-ES', { month: 'short' }).replace('.', ''); return fecha === hoyISO() ? 'hoy, ' + dia : fecha === agSumaDias(hoyISO(), 1) ? 'mañana, ' + dia : dia; };
 
+// «Semana del equipo»: en pantalla ancha, el panel /admin; en el móvil, el tablero de la app.
+A.abrirSemana = () => {
+  if (!planifica()) return;
+  if (matchMedia('(min-width: 1024px)').matches) { location.href = '/admin/#/semana'; return; }
+  V.sheet = null; A.abrirPlanificacion();
+};
 A.abrirPlanificacion = () => {
   if (!planifica()) return;
   const hoy = hoyISO();
@@ -4390,7 +4523,9 @@ async function sincronizarPlanMio() {
     // A jefes y operarios la base ya solo les da lo suyo (etapa 67): no se
     // filtra por el id del empleado, que depende de casar nombres. A la
     // oficina, que lo ve todo, sí.
-    V.planMio = puedePlanificar() ? filas.filter((f) => f.empleado_id === miEmpId()) : filas;
+    V.planMio = veCostes() ? filas.filter((f) => f.empleado_id === miEmpId()) : filas;
+    // Sin plan hoy: la obra por defecto (asignación principal o más reciente, etapa146) para el parte y el fichaje.
+    try { const r = await supabase.rpc('obra_por_defecto', { p_emp: miEmpId(), p_dia: hoy }); V.obraDefecto = (!r.error && r.data && r.data[0] && r.data[0].obra_id) || null; } catch (e2) { /* sin la etapa146 */ }
     V.planCargado = true; V.planError = null;
   } catch (e) { if (navigator.onLine || !V.planMio) V.planMio = []; V.planCargado = false; V.planError = msgError(e); }   // sin red se queda la copia
 }
@@ -4615,7 +4750,8 @@ function planHoyHTML() {
       : (tieneManana ? `<div class="tiny" style="margin:-2px 0 10px;text-align:center">Lo de mañana lo verás a partir de las ${HORA_VER_MANANA}:00.</div>` : ''));
 }
 // La obra que tengo planificada hoy (la primera): por defecto en el parte, la factura y el «+».
-const obraDeHoy = () => { const f = (V.planMio || []).find((x) => x.fecha === hoyISO() && obraById(x.obra_id)); return f ? f.obra_id : null; };
+const obraDeHoy = () => { const f = (V.planMio || []).find((x) => x.fecha === hoyISO() && obraById(x.obra_id)); return f ? f.obra_id : (V.obraDefecto && obraById(V.obraDefecto) ? V.obraDefecto : null); };
+const obraDeHoyEsPlan = () => (V.planMio || []).some((x) => x.fecha === hoyISO() && obraById(x.obra_id));
 // «Parte de hoy»: con obra planificada se abre ya con ella; sin plan, se elige.
 A.parteDeHoy = () => { const oid = obraDeHoy(); return oid ? A.nuevoParte(oid) : A.nuevoParteElegir(); };
 // Encargado: «Parte de hoy» y «Subir factura» arriba del todo en Hoy (BEN-SIS-INF-001, fase 1).
@@ -4625,7 +4761,7 @@ function hoyAccionesHTML() {
   return `<div class="tarjeta destacada">
       <div class="etq">Parte de hoy</div>
       <div class="tarjeta-tit ell">${o ? esc(nombreObra(o)) : 'Sin obra planificada'}</div>
-      <div class="tiny">${hecho ? '✓ Ya hecho: ' + esc(hecho.ref) + '. Puedes hacer otro.' : o ? 'Planificada hoy' : 'Eliges la obra al empezar'}</div>
+      <div class="tiny">${hecho ? '✓ Ya hecho: ' + esc(hecho.ref) + '. Puedes hacer otro.' : o ? (obraDeHoyEsPlan() ? 'Planificada hoy' : 'Tu obra asignada (puedes cambiarla)') : 'Eliges la obra al empezar'}</div>
       <button class="btn" data-a="parteDeHoy">${hecho ? 'Hacer otro parte' : 'Hacer el parte'}</button>
     </div>
     ${facturaBotonHTML()}
@@ -7125,6 +7261,8 @@ function vHoyAdmin(u) {
     <div style="font:400 13px/1.4 var(--sans);margin-top:8px;color:rgba(255,255,255,.55)">Gestión. No necesitas fichar. Puedes consultar y corregir los fichajes del equipo.</div>
   </div>
   <div class="hoja"><div class="hoja-contenido">
+    ${alertaFichajesHTML()}
+    ${semanaTarjetaHTML()}
     ${controlHorarioTarjetaHTML()}
     ${facturaBotonHTML()}
     <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin:16px 0 10px">Equipo ahora</div>
@@ -7170,7 +7308,7 @@ function vObras() {
       <span class="chip ${!cerradas ? 'on' : ''}" data-a="obrasTab" data-t="curso" style="cursor:pointer">En curso · ${enCurso.length}</span>
       <span class="chip ${cerradas ? 'on' : ''}" data-a="obrasTab" data-t="cerradas" style="cursor:pointer">Cerradas${cerr.length ? ' · ' + cerr.length : ''}</span>
       <span class="grow"></span>
-      ${planifica() ? '<span class="chip" data-a="abrirPlanificacion" style="cursor:pointer;background:var(--verde);color:#fff;border-color:var(--verde)">Planificar semana</span>' : ''}
+      ${planifica() ? '<span class="chip" data-a="abrirSemana" style="cursor:pointer;background:var(--verde);color:#fff;border-color:var(--verde)">Planificar semana</span>' : ''}
       <span class="chip" data-a="obrasOrden" style="cursor:pointer">${V.obrasOrden === 'cliente' ? 'A-Z cliente' : 'Más nuevas'} ⇅</span>
     </div>
   </div>
@@ -7266,6 +7404,7 @@ function vObra() {
   <div class="pad">
     ${puedeObras() ? comentariosObraHTML(o) : ''}
     ${accesoObraHTML(o)}
+    ${planifica() ? `<button class="pill" data-a="abrirSemana" style="width:100%;min-height:48px;margin-bottom:16px">Ver en la semana ›</button>` : ''}
     ${esAdmin() ? ubicacionObraHTML(o) : ''}
     <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin-bottom:8px">Horas por empleado</div>
     <div class="ag-seg" style="margin-bottom:10px">${OBRA_RANGOS.map(([r, l]) => `<span class="${r === rango ? 'on' : ''}" data-a="obraRango" data-r="${r}">${l}</span>`).join('')}</div>
@@ -7540,7 +7679,9 @@ function vAlta() {
       ${(d.categorias || []).includes('OT') ? `<input class="inp" data-f="categoriaOtra" value="${esc(d.categoriaOtra || '')}" placeholder="¿Qué es? Domótica, pérgola, reforma…" style="margin-top:8px">` : ''}
       <div class="tiny" style="margin-top:6px">Puede llevar varias: una vivienda con reforma integral e instalaciones es una sola obra. «Otro» no trae fases: se le añaden desde la ficha.</div></div>` : ''}
     ${campos.map(([k, l, ph]) => `<div style="margin-bottom:14px"><div class="lbl" style="margin-bottom:7px">${l}</div>
-      <input class="inp" data-f="${k}" value="${esc(d[k] || '')}" placeholder="${ph}" ${k === 'email' ? 'type="email" inputmode="email" autocapitalize="off"' : ''}></div>`).join('')}
+      <input class="inp" data-f="${k}" value="${esc(d[k] || '')}" placeholder="${ph}" ${k === 'email' ? 'type="email" inputmode="email" autocapitalize="off"' : k === 'dir' ? 'id="obra-dir" autocomplete="off" aria-controls="dir-sug"' : ''}>
+      ${k === 'dir' ? `<div class="dir-sug" id="dir-sug" role="listbox" aria-label="Direcciones encontradas"></div><div id="aviso-pob">${avisoPoblacionHTML(d)}</div>` : ''}
+      ${k === 'poblacion' && esAdmin() && d.lat != null ? altaMapaHTML(d) : ''}</div>`).join('')}
     ${obraCRMHTML(d)}
     <div class="tiny" style="margin-top:14px">La obra no lleva lista de empleados. Cualquier empleado puede fichar y trabajar en cualquier obra; las horas se asignan luego al imputar.</div>
   </div>`;
@@ -8567,7 +8708,6 @@ function vAjustes() {
   // Sin «Registrar ubicación» ni «Aviso de fichaje»: no hacían nada (dic-2026).
   const opts = [
     ...(esAdmin() ? [['importesOperario', 'Operarios ven importes', 'Por defecto solo los jefes ven precios']] : []),
-    ...(puedePlanificar() ? [['planificacion', 'Mostrar planificación', 'Tablero semanal de quién va a cada obra. Apagado por defecto; vale solo en este móvil.']] : []),
   ];
   return `<div class="hdr"><div class="h1">${esAdmin() ? 'Ajustes' : 'Perfil'}</div></div>
   <div class="scroll pad pb-nav">
@@ -16364,7 +16504,8 @@ function nav(v) {
     || (id === 'horas' && ['imputar', 'revisarImp', 'resumenImp'].includes(v))
     || (id === 'ajustes' && !esPresupuestos() && ['errores', 'legalizaciones', 'legalizacion'].includes(v))
     || (id === 'ajustes' && ['costesPersonal', 'margenObras', 'fasesPlantillas', 'accesoObras', 'basesPrecios', 'externos'].includes(v))
-    || (id === 'obras' && ['alta', 'planificacion'].includes(v))
+    || (id === 'obras' && v === 'alta')
+    || (id === 'planificacion' && v === 'planificacion')
     || (id === 'legalizaciones' && v === 'legalizacion')
     || (id === 'empleados' && (v === 'empleado' || v === 'planilla'))
     || (id === 'visitas' && v === 'visita')
@@ -16381,13 +16522,13 @@ function nav(v) {
     : id === 'rapida' ? false : act(id);
   const accion = PANEL_ADMIN ? { mas: 'navMas', rapida: 'rapida', tesoreria: 'navPanel', facturas: 'navPanel' }
     : { mas: 'navMas', rapida: 'rapida', tesoreria: 'tesoreria', facturas: 'facturasLista' };
-  return `<div class="nav">${items.map(([id, l]) => `<div class="${on(id) ? 'on' : ''}${id === 'rapida' ? ' nav-rapida' : ''}" data-a="${accion[id] || 'ir'}" data-v="${id}" role="button" tabindex="0" aria-label="${l}"${on(id) ? ' aria-current="page"' : ''}>${navIcono(id)}<span>${l}</span></div>`).join('')}</div>`;
+  return `<div class="nav">${items.map(([id, l]) => `<div class="${on(id) ? 'on' : ''}${id === 'rapida' ? ' nav-rapida' : ''}" data-a="${accion[id] || 'ir'}" data-v="${id}" role="button" tabindex="0" aria-label="${l}"${on(id) ? ' aria-current="page"' : ''}>${navIcono(id)}<span>${l}</span>${id === 'hoy' && esAdmin() && colaFichajesN() ? `<b class="nav-badge" aria-label="${colaFichajesN()} fichajes por revisar">${colaFichajesN()}</b>` : ''}</div>`).join('')}</div>`;
 }
 // Panel /admin (PR #34): poner a true al fusionarlo; Tesorería y Facturas de la barra abren el panel.
 const PANEL_ADMIN = false;
 A.navPanel = (mod) => { location.href = '/admin/#/' + (mod === 'facturas' ? 'facturas' : 'tesoreria/movimientos'); };
 const navMasItems = () => (esAdmin()
-  ? [['partes', 'Partes'], ['horas', 'Horas'], ['empleados', 'Empleados'], ['agenda', 'Citas'], ['ajustes', 'Ajustes']]
+  ? [['planificacion', 'Planificar semana'], ['partes', 'Partes'], ['horas', 'Horas'], ['empleados', 'Empleados'], ['agenda', 'Citas'], ['ajustes', 'Ajustes']]
   : [['partes', 'Partes'], ['ajustes', 'Ajustes']]);
 // Iconos de la barra inferior (trazo, 24×24).
 const NAV_ICONOS = {
@@ -16397,6 +16538,7 @@ const NAV_ICONOS = {
   horas: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   empleados: '<circle cx="9" cy="8.5" r="3.3"/><path d="M3 19.5a6 6 0 0 1 12 0"/><path d="M15.5 5.5a3.2 3.2 0 0 1 0 6.2M18 14.2a6 6 0 0 1 3 5.3"/>',
   agenda: '<rect x="3.5" y="5" width="17" height="15.5" rx="1.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  planificacion: '<rect x="3.5" y="5" width="17" height="15.5" rx="1.5"/><path d="M3.5 10h17M8 3v4M16 3v4M7 14h3M11 14h3M15 14h2M7 17h3"/>',
   clientes: '<circle cx="12" cy="8" r="3.6"/><path d="M5 20.5a7 7 0 0 1 14 0"/>',
   presupuestos: '<path d="M6 2.5h8.5L19 7v14.5H6z"/><path d="M14 2.5V7h5"/><path d="M14.5 12.2a3 3 0 1 0 0 4.6M9.5 13.6h4M9.5 15.4h4"/>',
   legalizaciones: '<path d="M6 2.5h8.5L19 7v14.5H6z"/><path d="M14 2.5V7h5"/><path d="m9.5 14 2 2 3.5-4"/>',
@@ -16415,7 +16557,7 @@ A.rapida = () => { V.rapidaTras = null; V.sheet = { tipo: 'rapida' }; render(); 
 // Foto y material van al parte de hoy: se abre con la cámara o con la incidencia puesta.
 A.rapidaParte = (tras) => { V.sheet = null; V.rapidaTras = tras; A.parteDeHoy(); };
 A.rapidaHoras = () => { V.sheet = null; A.abrirImputar(); };
-A.navIr = (v) => { V.sheet = null; A.ir(v); };
+A.navIr = (v) => { V.sheet = null; if (v === 'planificacion') return A.abrirSemana(); A.ir(v); };
 
 /* --- sheets --- */
 function sheet() {
@@ -18021,6 +18163,8 @@ document.addEventListener('click', (e) => {
   if (a === 'partidasPresuAbrir') return A.partidasPresuAbrir();
   if (a === 'presuCapitulo') { const s = V.sheet; if (s && s.tipo === 'presuProductoNuevo') { s.v.capitulo = s.v.capitulo === d.k ? '' : d.k; render(); } return; }
   if (a === 'abrirPlanificacion') return A.abrirPlanificacion();
+  if (a === 'abrirSemana') return A.abrirSemana();
+  if (a === 'dirElegir') return A.dirElegir(Number(d.i));
   if (a === 'planSemana') return A.planSemana(Number(d.d));
   if (a === 'planHoy') return A.planHoy();
   if (a === 'tabDia') return A.tabDia(d.dia);
@@ -18507,6 +18651,12 @@ document.addEventListener('input', (e) => {
   if (f === 'corrEntrada') { V.sheet.entrada = t.value; return; }
   if (f === 'corrSalida') { V.sheet.salida = t.value; return; }
   if (['empresa', 'cif', 'emailCopia'].includes(f)) { S[f] = t.value; save(); return; }
+  if (V.view === 'alta' && (f === 'dir' || f === 'poblacion')) {
+    V.draft[f] = t.value;
+    if (f === 'dir') dirSugerir(t.value);
+    const av = document.getElementById('aviso-pob'); if (av) av.innerHTML = avisoPoblacionHTML(V.draft);
+    return;
+  }
   if (V.view === 'alta') { V.draft[f] = t.value; return; }
   if (V.draft) V.draft[f] = t.value;
 });
