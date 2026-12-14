@@ -11,15 +11,23 @@
   --f-xs:12px; --f-s:14px; --f-m:16px; --f-l:20px; --f-xl:28px; --f-xxl:44px;
   --toque:48px;
   --gris-etq:#f2f2f2;
+  --l3:rgba(20,23,15,.3);   /* borde que se ve a pleno sol */
+  --l-campo:rgba(20,23,15,.48); /* borde de campo: 3:1 (WCAG 1.4.11) */
 }
 
 /* --- lo existente, dentro de .bs: radio de marca, toque de 48 px y escala de letra ---
  * El !important solo gana a los style="border-radius:…" heredados; se quitará
  * cuando esas pantallas pasen a clases. Círculos (avatar, puntos) no se tocan. */
 .bs :is(.btn,.pill,.card,.inp,.chip,.stat,.badge,.dash,.fila-obra),.bs .hoja,.bs.hoja,.bs .sheet>div,.sheet.bs>div{border-radius:var(--r-0)!important}
+/* Auditoría BEN-SIS-INF-003: el radio de marca, en toda la app (no solo en .bs);
+ * el toque de 48 px sigue solo en .bs, que es donde se ha revisado la maqueta. */
+#app :is(.btn,.pill,.card,.inp,.chip,.stat,.badge,.dash,.fila-obra,.toast),#app .sheet>div,.toast{border-radius:var(--r-0)!important}
 .bs :is(.btn,.pill){min-height:var(--toque)}
 .bs .pill{display:inline-flex;align-items:center;justify-content:center;text-align:center}
 .bs .card{padding:var(--e-4)}
+.bs .inp{border-color:var(--l-campo)}
+/* Barra inferior: 52 px de alto por pestaña (con guantes) */
+.nav>div{min-height:52px}
 .bs .lbl,.bs .tiny{font-size:var(--f-xs)}
 .bs .sub{font-size:var(--f-s)}
 .bs .h2{font-size:var(--f-l)}
@@ -33,8 +41,8 @@
 /* Etiqueta pequeña en mayúsculas */
 .etq{font:600 var(--f-xs)/1.2 var(--sans);color:var(--t2);text-transform:uppercase;letter-spacing:.06em}
 /* Tarjeta: blanca, borde fino; .destacada lleva el acento amarillo a la izquierda */
-.tarjeta{background:var(--blanco);border-radius:var(--r-0);padding:var(--e-4);box-shadow:inset 0 0 0 1px var(--l2)}
-.tarjeta.destacada{box-shadow:inset 4px 0 0 var(--acento),inset 0 0 0 1px var(--l2)}
+.tarjeta{background:var(--blanco);border-radius:var(--r-0);padding:var(--e-4);box-shadow:inset 0 0 0 1px var(--l3)}
+.tarjeta.destacada{box-shadow:inset 4px 0 0 var(--acento),inset 0 0 0 1px var(--l3)}
 .tarjeta-tit{font:700 var(--f-l)/1.15 var(--cond);text-transform:uppercase;letter-spacing:.01em;margin-top:var(--e-2)}
 .tarjeta .btn{margin-top:var(--e-4)}
 /* Fila tocable de lista (con chevron) */

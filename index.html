@@ -16,7 +16,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{
-  --tinta:#1a1a1a; --acento:#fabf10; --papel:#f5f4ef; --blanco:#fff;
+  --tinta:#1a1a1a; --acento:#fabf10; --papel:#f2f2f2; --blanco:#fff;
   --verde:#206028; --verde-c:#3d8f4a; --verde-o:#164a1d;
   --ambar:#fabf10; --ambar-o:#7d5410;
   --rojo:#a8402a; --rojo-cl:#f7eae6;
@@ -32,7 +32,7 @@ html,body{margin:0;height:100%;overflow:hidden}
 body{font-family:var(--sans);background:var(--papel);color:var(--tinta);-webkit-font-smoothing:antialiased;font-size:16px}
 button,input,textarea,select{font-family:inherit;font-size:16px;color:inherit;background:none;border:none;outline:none}
 textarea{resize:none}
-::placeholder{color:rgba(20,23,15,.3)}
+::placeholder{color:rgba(20,23,15,.62)} /* 4,9:1 (antes 2:1): se lee a pleno sol */
 a{color:var(--verde-o);text-decoration:none}
 a:hover{color:var(--tinta)}
 #app{height:100%;display:flex;flex-direction:column;overflow:hidden}
@@ -159,13 +159,13 @@ a:hover{color:var(--tinta)}
 .scroll::before{display:none}
 .hoja::before{height:40px;margin-bottom:12px;opacity:.28}
 
-.nav{flex:none;display:flex;align-items:flex-start;padding:10px 6px calc(6px + var(--safe-b));background:rgba(252,251,249,.97);border-top:1px solid rgba(20,23,15,.08);backdrop-filter:blur(12px)}
+.nav{flex:none;display:flex;align-items:flex-start;padding:10px 6px calc(6px + var(--safe-b));background:rgba(255,255,255,.97);border-top:1px solid rgba(20,23,15,.08);backdrop-filter:blur(12px)}
 .nav div{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;padding:3px 0;min-height:44px;color:rgba(20,23,15,.58)}
 .nav div.on{color:var(--tinta)}
 .nav svg{width:24px;height:24px;display:block}
 .nav div.on svg{stroke-width:2.2}
 .nav div.on span{font-weight:700;box-shadow:inset 0 -2px 0 var(--acento)}
-.nav span{font:500 11px/1.2 var(--sans);padding-bottom:1px}
+.nav span{font:500 12px/1.2 var(--sans);padding-bottom:1px}
 .nav div.nav-rapida{color:var(--tinta)}
 .nav div.nav-rapida svg{width:48px;height:48px;padding:12px;margin-top:-14px;background:var(--tinta);color:#fff;border-radius:2px;stroke-width:2.4;box-shadow:0 4px 12px rgba(20,23,15,.25)}
 .nav div.nav-rapida span{margin-top:-2px}
@@ -16315,7 +16315,7 @@ function nav(v) {
     : id === 'facturas' ? ['facturasLista', 'factura'].includes(hoja)
     : id === 'rapida' ? false : act(id);
   const accion = { mas: 'navMas', rapida: 'rapida', tesoreria: 'tesoreria', facturas: 'facturasLista' };
-  return `<div class="nav">${items.map(([id, l]) => `<div class="${on(id) ? 'on' : ''}${id === 'rapida' ? ' nav-rapida' : ''}" data-a="${accion[id] || 'ir'}" data-v="${id}" role="button" aria-label="${l}">${navIcono(id)}<span>${l}</span></div>`).join('')}</div>`;
+  return `<div class="nav">${items.map(([id, l]) => `<div class="${on(id) ? 'on' : ''}${id === 'rapida' ? ' nav-rapida' : ''}" data-a="${accion[id] || 'ir'}" data-v="${id}" role="button" tabindex="0" aria-label="${l}"${on(id) ? ' aria-current="page"' : ''}>${navIcono(id)}<span>${l}</span></div>`).join('')}</div>`;
 }
 const navMasItems = () => (esAdmin()
   ? [['partes', 'Partes'], ['horas', 'Horas'], ['empleados', 'Empleados'], ['agenda', 'Citas'], ['ajustes', 'Ajustes']]
@@ -17622,6 +17622,11 @@ document.addEventListener('keydown', (e) => {
   if (/^[0-9]$/.test(e.key)) { e.preventDefault(); A.pinTecla(e.key); }
   else if (e.key === 'Backspace') { e.preventDefault(); A.pinTecla('del'); }
   else if (e.key === 'Escape') { e.preventDefault(); const b = document.querySelector('[data-a="volverLogin"]'); if (b) b.click(); }
+});
+// Botones que son <div role="button"> (la barra inferior): Intro y Espacio los pulsan.
+document.addEventListener('keydown', (e) => {
+  const t = e.target;
+  if ((e.key === 'Enter' || e.key === ' ') && t && t.matches && t.matches('[role="button"][data-a]')) { e.preventDefault(); t.click(); }
 });
 // El visor de fotos: flechas del teclado y deslizar con el dedo.
 document.addEventListener('keydown', (e) => {
