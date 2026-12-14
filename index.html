@@ -166,6 +166,9 @@ a:hover{color:var(--tinta)}
 .nav div.on svg{stroke-width:2.2}
 .nav div.on span{font-weight:700;box-shadow:inset 0 -2px 0 var(--acento)}
 .nav span{font:500 11px/1.2 var(--sans);padding-bottom:1px}
+.nav div.nav-rapida{color:var(--tinta)}
+.nav div.nav-rapida svg{width:48px;height:48px;padding:12px;margin-top:-14px;background:var(--tinta);color:#fff;border-radius:2px;stroke-width:2.4;box-shadow:0 4px 12px rgba(20,23,15,.25)}
+.nav div.nav-rapida span{margin-top:-2px}
 .deshacer{position:fixed;left:12px;right:12px;bottom:calc(84px + var(--safe-b));max-width:520px;margin:0 auto;z-index:60;display:flex;align-items:center;gap:12px;background:var(--tinta);color:#fff;padding:6px 6px 6px 16px;border-radius:2px;font:500 15px/1.3 var(--sans);box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .deshacer button{min-height:48px;padding:0 18px;color:var(--acento);font:700 15px/1 var(--cond);letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
 .nav-ico{display:inline-flex;width:22px;height:22px;flex:none}.nav-ico svg{width:22px;height:22px}
@@ -3219,7 +3222,7 @@ A.pedirFichaje = (userId) => {
   // 1 toque (BEN-SIS-INF-001, fase 1): sin hoja de confirmar; se ficha con «Deshacer» 5 s.
   return A.ficharYa();
 };
-A.cerrarSheet = () => { V.sheet = null; render(); };
+A.cerrarSheet = () => { V.sheet = null; V.rapidaTras = null; render(); };
 A.menuUsuario = () => { V.sheet = { tipo: 'menuUsuario' }; render(); };
 
 // Emojis para el avatar: oficios y cosas de obra, más algunas caras. Es una
@@ -5060,7 +5063,10 @@ A.nuevoParte = (obraId, planId, seguro) => {
   };
   precargarDeUltimoParte(V.draft);
   cargarExternos();
+  const tras = V.rapidaTras; V.rapidaTras = null;   // desde el «+» (fase 2)
+  if (tras === 'material') V.draft.nivel = 'Falta material';
   V.view = 'p1'; render();
+  if (tras === 'foto') A.pedirArchivo(true);
 };
 // Cambiar la fecha del parte (p. ej. hacer hoy un parte de la semana pasada).
 // Las horas se recalculan con las imputaciones de ESE día, que es justo el
@@ -16278,11 +16284,13 @@ function nav(v) {
     ? [['agenda', 'Agenda', '5px'], ['clientes', 'Clientes', '3px'], ['presupuestos', 'Presup.', '2px'], ['ajustes', 'Perfil', '99px']]
     : esPresupuestos()
     ? [['agenda', 'Agenda', '5px'], ['clientes', 'Clientes', '3px'], ['presupuestos', 'Presup.', '2px'], ['obras', 'Obras', '5px'], ...(HEREDADO ? [['legalizaciones', 'Legaliz.', '6px']] : []), ['ajustes', 'Perfil', '99px']]
+    // Obra (BEN-SIS-INF-001, fase 2): «+» en el centro con las acciones del día.
+    // Administración: Tesorería y Facturas en la barra (antes, en el menú del perfil).
     : esAdmin()
-    ? [['hoy', 'Hoy', '99px'], ['obras', 'Obras', '5px'], ['partes', 'Partes', '3px'], ['horas', 'Horas', '2px'], ['mas', 'Más', '99px']]
+    ? [['hoy', 'Hoy'], ['obras', 'Obras'], ['tesoreria', 'Tesorería'], ['facturas', 'Facturas'], ['mas', 'Más']]
     : puedeCrear()
-    ? [['hoy', 'Hoy', '99px'], ['obras', 'Obras', '5px'], ['partes', 'Partes', '3px'], ['horas', 'Horas', '2px'], ['ajustes', 'Ajustes', '99px']]
-    : [['hoy', 'Hoy', '99px'], ['obras', 'Obras', '5px'], ['horas', 'Horas', '2px'], ['ajustes', 'Perfil', '99px']];
+    ? [['hoy', 'Hoy'], ['obras', 'Obras'], ['rapida', 'Añadir'], ['horas', 'Horas'], ['mas', 'Más']]
+    : [['hoy', 'Hoy'], ['obras', 'Obras'], ['rapida', 'Añadir'], ['horas', 'Horas'], ['ajustes', 'Perfil']];
   const act = (id) => v === id
     || (id === 'obras' && v === 'obra')
     || (id === 'horas' && ['imputar', 'revisarImp', 'resumenImp'].includes(v))
@@ -16296,11 +16304,19 @@ function nav(v) {
     || (id === 'hoy' && esAdmin() && ['presupuestos', 'presuNuevo', 'presupuestoVer'].includes(v))
     || (id === 'agenda' && (v === 'citaVer' || (!esPresupuestos() && (v === 'clientes' || v === 'clienteVer'))))
     || (id === 'clientes' && ['clienteVer', 'visitas', 'visita'].includes(v));
-  // «Más» (solo admin): Empleados, Citas y Ajustes, para no pasar de 5 pestañas.
-  const actMas = () => NAV_MAS.some(([id]) => act(id));
-  return `<div class="nav">${items.map(([id, l]) => `<div class="${(id === 'mas' ? actMas() : act(id)) ? 'on' : ''}" data-a="${id === 'mas' ? 'navMas' : 'ir'}" data-v="${id}">${navIcono(id)}<span>${l}</span></div>`).join('')}</div>`;
+  // «Más» (admin y encargado): lo que no cabe en 5 pestañas.
+  const actMas = () => navMasItems().some(([id]) => act(id));
+  const hoja = V.sheet ? V.sheet.tipo : '';
+  const on = (id) => id === 'mas' ? actMas()
+    : id === 'tesoreria' ? ['tesoreria', 'librosIva', 'paqueteGestoria'].includes(hoja)
+    : id === 'facturas' ? ['facturasLista', 'factura'].includes(hoja)
+    : id === 'rapida' ? false : act(id);
+  const accion = { mas: 'navMas', rapida: 'rapida', tesoreria: 'tesoreria', facturas: 'facturasLista' };
+  return `<div class="nav">${items.map(([id, l]) => `<div class="${on(id) ? 'on' : ''}${id === 'rapida' ? ' nav-rapida' : ''}" data-a="${accion[id] || 'ir'}" data-v="${id}" role="button" aria-label="${l}">${navIcono(id)}<span>${l}</span></div>`).join('')}</div>`;
 }
-const NAV_MAS = [['empleados', 'Empleados'], ['agenda', 'Citas'], ['ajustes', 'Ajustes']];
+const navMasItems = () => (esAdmin()
+  ? [['partes', 'Partes'], ['horas', 'Horas'], ['empleados', 'Empleados'], ['agenda', 'Citas'], ['ajustes', 'Ajustes']]
+  : [['partes', 'Partes'], ['ajustes', 'Ajustes']]);
 // Iconos de la barra inferior (trazo, 24×24).
 const NAV_ICONOS = {
   hoy: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5h4v5"/>',
@@ -16314,9 +16330,19 @@ const NAV_ICONOS = {
   legalizaciones: '<path d="M6 2.5h8.5L19 7v14.5H6z"/><path d="M14 2.5V7h5"/><path d="m9.5 14 2 2 3.5-4"/>',
   ajustes: '<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8"/>',
   mas: '<circle cx="5.5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18.5" cy="12" r="1.6"/>',
+  rapida: '<path d="M12 5v14M5 12h14"/>',
+  tesoreria: '<rect x="2.5" y="6" width="19" height="12.5" rx="1.5"/><path d="M2.5 10h19"/><path d="M6.5 14.5h4"/>',
+  facturas: '<path d="M6 2.5h12v19l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 11.5h6M9 15h3.5"/>',
+  foto: '<path d="M3 8h4l2-2.5h6L17 8h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>',
+  material: '<path d="M3.5 8 12 3.5 20.5 8v8.5L12 21l-8.5-4.5z"/><path d="M3.5 8 12 12.5 20.5 8M12 12.5V21"/>',
 };
 const navIcono = (id) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICONOS[id] || NAV_ICONOS.mas}</svg>`;
 A.navMas = () => { V.sheet = { tipo: 'navMas' }; render(); };
+// «+» de la barra: acciones del día con la obra planificada hoy ya puesta.
+A.rapida = () => { V.rapidaTras = null; V.sheet = { tipo: 'rapida' }; render(); };
+// Foto y material van al parte de hoy: se abre con la cámara o con la incidencia puesta.
+A.rapidaParte = (tras) => { V.sheet = null; V.rapidaTras = tras; A.parteDeHoy(); };
+A.rapidaHoras = () => { V.sheet = null; A.abrirImputar(); };
 A.navIr = (v) => { V.sheet = null; A.ir(v); };
 
 /* --- sheets --- */
@@ -16328,10 +16354,26 @@ function sheet() {
   if (s.tipo === 'tesoreria') return tesoreriaHTML(s);
   if (s.tipo === 'paqueteGestoria') return paqueteGestoriaHTML(s);
   if (s.tipo === 'librosIva') return librosIvaHTML(s);
+  if (s.tipo === 'rapida') {
+    const o = obraById(obraDeHoy());
+    const op = (a, ico, t, sub, extra) => `<button class="btn btn-gris" data-a="${a}" ${extra || ''} style="border-radius:14px;display:flex;align-items:center;gap:12px;text-align:left"><span class="nav-ico">${navIcono(ico)}</span><span class="grow">${t}<small style="display:block;font:400 12px/1.3 var(--sans);text-transform:none;letter-spacing:0;color:var(--t2);margin-top:4px">${sub}</small></span></button>`;
+    const obra = o ? esc(nombreObra(o)) : 'Eliges la obra';
+    return `<div class="sheet"><div>
+      <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Añadir</div>
+      <div class="col g8" style="margin-top:14px">
+        ${op('parteDeHoy', 'partes', 'Parte de hoy', obra)}
+        ${op('rapidaParte', 'foto', 'Foto a la obra', 'Va al parte de hoy · ' + obra, 'data-t="foto"')}
+        ${esComercial() ? op('facturaNueva', 'facturas', 'Factura', 'Foto o PDF' + (o ? ' · ' + obra : '')) : ''}
+        ${op('rapidaParte', 'material', 'Material que falta', 'Incidencia en el parte de hoy', 'data-t="material"')}
+        ${puedeCrear() ? op('rapidaHoras', 'horas', 'Horas', 'Imputar las de hoy') : ''}
+      </div>
+      <button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:12px;border-radius:99px">Cerrar</button>
+    </div></div>`;
+  }
   if (s.tipo === 'navMas') {
     return `<div class="sheet"><div>
       <div style="font:700 24px/1.15 var(--cond);text-transform:uppercase">Más</div>
-      <div class="col g8" style="margin-top:14px">${NAV_MAS.map(([id, l]) => `<button class="btn btn-gris" data-a="navIr" data-v="${id}" style="border-radius:14px;display:flex;align-items:center;gap:12px;text-align:left"><span class="nav-ico">${navIcono(id)}</span>${l}</button>`).join('')}</div>
+      <div class="col g8" style="margin-top:14px">${navMasItems().map(([id, l]) => `<button class="btn btn-gris" data-a="navIr" data-v="${id}" style="border-radius:14px;display:flex;align-items:center;gap:12px;text-align:left"><span class="nav-ico">${navIcono(id)}</span>${l}</button>`).join('')}</div>
       <button class="btn btn-gris" data-a="cerrarSheet" style="margin-top:12px;border-radius:99px">Cerrar</button>
     </div></div>`;
   }
@@ -16343,8 +16385,7 @@ function sheet() {
       <div class="sub" style="margin-top:4px">${rolNombre(u.rol)}</div>
       <button class="btn btn-gris" data-a="abrirAvatar" style="margin-top:18px;border-radius:14px">Cambiar mi foto</button>
       ${esAdmin() ? '' : '<button class="btn btn-gris" data-a="gf_misDocs" style="margin-top:8px;border-radius:14px">Mis documentos</button>'}
-      ${esComercial() ? '<button class="btn btn-gris" data-a="facturaNueva" style="margin-top:8px;border-radius:14px">Subir factura</button><button class="btn btn-gris" data-a="facturasLista" style="margin-top:8px;border-radius:14px">Facturas recibidas</button>' : ''}
-      ${esAdmin() ? '<button class="btn btn-gris" data-a="tesoreria" style="margin-top:8px;border-radius:14px">Tesorería</button>' : ''}
+      ${esComercial() && !esAdmin() ? '<button class="btn btn-gris" data-a="facturaNueva" style="margin-top:8px;border-radius:14px">Subir factura</button><button class="btn btn-gris" data-a="facturasLista" style="margin-top:8px;border-radius:14px">Facturas recibidas</button>' : ''}
       <div class="row g8" style="margin-top:8px">
         <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
         <button class="btn btn-rojo" data-a="salir" style="font-size:14px">Salir</button>
@@ -17756,6 +17797,9 @@ document.addEventListener('click', (e) => {
   if (a === 'otroUsuarioSeguir') return A.otroUsuarioSeguir();
   if (a === 'ir') return A.ir(d.v);
   if (a === 'navMas') return A.navMas();
+  if (a === 'rapida') return A.rapida();
+  if (a === 'rapidaParte') return A.rapidaParte(d.t);
+  if (a === 'rapidaHoras') return A.rapidaHoras();
   if (a === 'navIr') return A.navIr(d.v);
   if (a === 'presuNuevo') return A.presuNuevo();
   if (a === 'presuAbrir') return A.presuAbrir(d.id);
