@@ -1,0 +1,79 @@
+/* BENSOL · valores de diseño y componentes básicos (BEN-SIS-INF-001 §5.3, fase 3).
+ * Solo BENSOL: Marès Fachadas va aparte, con sus colores.
+ * Colores: los tokens de :root en index.html (--tinta #1a1a1a; --acento #fabf10
+ * solo en acentos; --verde para estados; --rojo para errores) más el gris de
+ * etiquetas #f2f2f2. Marca cuadrada: radio 2 px.
+ * Se aplica dentro de .bs (de momento: Hoy, parte y factura). El resto de la
+ * app se irá pasando pantalla a pantalla. Lo nuevo, con clases, sin style="". */
+/* Valores (tokens): css/tokens.css, único origen con el panel /admin. */
+
+/* --- lo existente, dentro de .bs: radio de marca, toque de 48 px y escala de letra ---
+ * Círculos (avatar, puntos) conservan su radio. */
+/* Radio de marca: ya en las clases base (index.html) y en los estilos en línea; sin !important. */
+.bs .hoja,.bs.hoja,.bs .sheet>div,.sheet.bs>div,#app .sheet>div{border-radius:var(--r-0)}
+.bs :is(.btn,.pill){min-height:var(--toque)}
+.bs .pill{display:inline-flex;align-items:center;justify-content:center;text-align:center}
+.bs .card{padding:var(--e-4)}
+.bs .inp{border-color:var(--l-campo)}
+/* Barra inferior: 52 px de alto por pestaña (con guantes) */
+.nav>div{min-height:52px}
+.bs .lbl,.bs .tiny{font-size:var(--f-xs)}
+.bs .sub{font-size:var(--f-s)}
+.bs .h2{font-size:var(--f-l)}
+.bs .h1{font-size:var(--f-xl)}
+
+/* --- componentes --- */
+/* Botón: .btn (primario, negro de marca) · .btn-2 (secundario) · .btn-peligro · .btn-texto */
+.btn-2{background:var(--blanco);color:var(--tinta);box-shadow:inset 0 0 0 1.5px var(--tinta)}
+.btn-peligro{background:var(--rojo);color:#fff}
+.btn-texto{background:none;color:var(--tinta);text-decoration:underline;text-underline-offset:3px}
+/* Etiqueta pequeña en mayúsculas */
+.etq{font:600 var(--f-xs)/1.2 var(--sans);color:var(--t2);text-transform:uppercase;letter-spacing:.06em}
+/* Tarjeta: blanca, borde fino; .destacada lleva el acento amarillo a la izquierda */
+.tarjeta{background:var(--blanco);border-radius:var(--r-0);padding:var(--e-4);box-shadow:inset 0 0 0 1px var(--l3)}
+.tarjeta.destacada{box-shadow:inset 4px 0 0 var(--acento),inset 0 0 0 1px var(--l3)}
+.tarjeta-tit{font:700 var(--f-l)/1.15 var(--cond);text-transform:uppercase;letter-spacing:.01em;margin-top:var(--e-2)}
+.tarjeta .btn{margin-top:var(--e-4)}
+/* Fila tocable de lista (con chevron) */
+.fila{display:flex;align-items:center;gap:var(--e-3);width:100%;min-height:var(--toque);padding:var(--e-3) var(--e-4);background:var(--blanco);border-radius:var(--r-0);box-shadow:inset 0 0 0 1px var(--l2);text-align:left;cursor:pointer;font:600 var(--f-m)/1.25 var(--sans);color:var(--tinta)}
+.fila:active{background:var(--gris-etq)}
+.fila::after{content:'›';flex:none;font:400 22px/1 var(--sans);color:var(--t3)}
+.fila>.grow{min-width:0}
+.fila small{display:block;margin-top:var(--e-1);font:400 var(--f-xs)/1.3 var(--sans);color:var(--t2)}
+.fila .nav-ico{width:24px;height:24px}
+.filas{display:flex;flex-direction:column;gap:var(--e-2)}
+.filas-2{display:grid;grid-template-columns:1fr 1fr;gap:var(--e-2)}
+/* Aviso: info (gris) · .ok · .atencion · .error */
+.aviso{padding:var(--e-3) var(--e-4);border-radius:var(--r-0);border-left:4px solid var(--t3);background:var(--gris-etq);color:var(--tinta);font:500 var(--f-s)/1.4 var(--sans)}
+.aviso.ok{border-color:var(--verde);background:#e3efe5;color:var(--verde-o)}
+.aviso.atencion{border-color:var(--acento);background:#f8efdc;color:var(--ambar-o)}
+.aviso.error{border-color:var(--rojo);background:var(--rojo-cl);color:var(--rojo)}
+/* Estado vacío, con su acción */
+.vacio{padding:var(--e-5) var(--e-4);border:1.5px dashed var(--l2);border-radius:var(--r-0);text-align:center;color:var(--t2);font:400 var(--f-s)/1.5 var(--sans)}
+.vacio b{display:block;color:var(--tinta);font:700 var(--f-m)/1.3 var(--sans);margin-bottom:var(--e-1)}
+.vacio .btn{margin-top:var(--e-3)}
+/* Separaciones verticales de la escala */
+.sep-arriba{margin-top:var(--e-3)}
+.sep-hoy{margin-bottom:var(--e-3)}
+
+/* --- auditoría INF-003 --- */
+/* Esqueleto de carga */
+.esqueleto{display:flex;flex-direction:column;gap:var(--e-2)}
+.esqueleto div{height:56px;border-radius:var(--r-0);background:linear-gradient(90deg,#e9e9e9 0 40%,#f7f7f7 50%,#e9e9e9 60% 100%) 0 0/300% 100%;animation:esq-brillo 1.4s linear infinite}
+@keyframes esq-brillo{to{background-position:-150% 0}}
+@media (prefers-reduced-motion:reduce){.esqueleto div{animation:none}}
+/* Dictado */
+.pill.dictar{min-height:44px;padding:8px 14px;text-transform:none;letter-spacing:0;font:600 14px/1 var(--sans)}
+.pill.dictar.on{background:var(--rojo);color:#fff}
+/* Factura: dato a revisar */
+.dudoso .lbl{color:var(--ambar-o);font-weight:700}
+.bs .dudoso .inp,.dudoso .inp{border-color:var(--acento);box-shadow:0 0 0 2px var(--acento);background:#fffbea}
+/* Botón sin red: atenuado, con la razón en el texto */
+.fila:disabled{opacity:.55;cursor:not-allowed}
+.fila:disabled::after{content:''}
+.fila.sep-abajo{margin-bottom:var(--e-5)}
+.campo-cab{display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--e-2)}
+.a-dcha{text-align:right;margin-bottom:var(--e-2)}
+.entrando{flex:1;display:flex;flex-direction:column;justify-content:center;gap:var(--e-5);padding:var(--e-6) var(--e-5);color:#fff;font:600 var(--f-m) var(--sans)}
+.entrando img{width:180px}
+.entrando .esqueleto div{height:48px;opacity:.25}
