@@ -3482,8 +3482,8 @@ A.ficharYa = async () => {
   p.pos.then((pos) => { if (ficharPend === p) { p.geo = geoPrevia(pos, userId === V.user.id ? obraDeHoy() : null); render(); } });
   ficharPend = p; render();
 };
-// Misma regla que el servidor (G_fichajes_geovalla): fuera si distancia > radio + min(precisión, 50);
-// impreciso si la precisión pasa de 150 m.
+// ORIENTATIVO: repite la regla del servidor (etapa140_g: fuera si distancia > radio + min(precisión, 50);
+// impreciso si la precisión pasa de ajustes.fichaje_geo_precision_max, 150 m). Quien decide es el servidor.
 const distM = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r; return Math.round(Math.hypot(x, y) * 6371000); };
 function geoPrevia(pos, obraId) {
   const o = obraId ? obraById(obraId) : null, cod = o ? esc(codigoObra(o) || nombreObra(o)) : '';
@@ -3491,9 +3491,9 @@ function geoPrevia(pos, obraId) {
   if (!o) return { t: 'Sin obra planificada hoy: Administración lo revisará', alerta: true };
   if (o.lat == null) return { t: cod + ' sin ubicación: se valida a mano', alerta: true };
   const d = distM(pos, o);
-  if (pos.precision_m > 150) return { t: 'GPS impreciso (±' + pos.precision_m + ' m): Administración lo revisará', alerta: true };
-  if (d > (o.radioM || 100) + Math.min(pos.precision_m || 0, 50)) return { t: 'Fuera del radio de ' + cod + ' (' + gfDist(d) + '): Administración lo revisará', alerta: true };
-  return { t: 'En ' + cod + ' (' + gfDist(d) + ')', alerta: false };
+  if (pos.precision_m > 150) return { t: 'GPS impreciso (±' + pos.precision_m + ' m): lo revisará Administración', alerta: true };
+  if (d > (o.radioM || 100) + Math.min(pos.precision_m || 0, 50)) return { t: 'Parece fuera del radio de ' + cod + ' (' + gfDist(d) + '): lo revisará Administración', alerta: true };
+  return { t: 'En ' + cod + ' (a ' + gfDist(d) + ')', alerta: false };
 }
 async function ficharPendGuardar() {
   const p = ficharPend; if (!p) return;

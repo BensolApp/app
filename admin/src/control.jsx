@@ -17,11 +17,12 @@ const metros = (m) => (m == null ? '' : m >= 1000 ? (m / 1000).toLocaleString('e
 const motivosDe = (f) => [f.geo_motivo, f.salida_geo_motivo].filter(Boolean);
 
 // v_fichajes_revision (migración G). Mientras no esté aplicada, se lee de fichajes
-// con el mismo contrato para poder trabajar (estado pendiente_validar o salida dudosa).
+// con el mismo contrato para poder trabajar (estado pendiente_validar).
 async function cargarCola(base) {
   const v = await supabase.from('v_fichajes_revision').select('*').order('entrada', { ascending: false }).limit(500);
-  if (!v.error) return v.data;
-  const r = await supabase.from('fichajes').select('*').or('estado.eq.pendiente_validar,salida_geo_motivo.not.is.null').order('entrada', { ascending: false }).limit(500);
+  // validar_fichaje solo admite estado 'pendiente_validar': lo demás no se puede decidir aquí.
+  if (!v.error) return v.data.filter((f) => f.estado === 'pendiente_validar');
+  const r = await supabase.from('fichajes').select('*').eq('estado', 'pendiente_validar').order('entrada', { ascending: false }).limit(500);
   if (r.error) throw r.error;
   return r.data.map((f) => ({ ...f, nombre: (porId(base.empleados, f.empleado_id) || {}).nombre || '', obra: nombreObra(porId(base.obras, f.obra_id || f.geo_obra_id)) }));
 }
@@ -34,6 +35,7 @@ export function ControlHorario({ base }) {
   const [coment, setComent] = useState('');
   const [aviso, setAviso] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirmar, setConfirmar] = useState(false);   // aceptar varios: segundo toque
   const cargar = async () => {
     try { const d = await cargarCola(base); setFilas(d); setSel((s) => (d.some((x) => x.id === s) ? s : (d[0] || {}).id || null)); }
     catch (e) { setAviso('No se pudo cargar: ' + e.message); setFilas([]); }
@@ -45,12 +47,15 @@ export function ControlHorario({ base }) {
   const f = porId(lista, sel);
   const objetivo = marcados.size ? [...marcados] : f ? [f.id] : [];
 
+  useEffect(() => { setConfirmar(false); }, [marcados, sel]);
   const marcar = (id) => setMarcados((m) => { const n = new Set(m); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const todos = () => setMarcados((m) => (m.size === lista.length ? new Set() : new Set(lista.map((x) => x.id))));
   const mover = (d) => { const i = lista.findIndex((x) => x.id === sel); const n = lista[Math.max(0, Math.min(lista.length - 1, i + d))]; if (n) setSel(n.id); };
 
   const decidir = async (validar) => {
     if (!objetivo.length || busy) return;
+    if (validar && objetivo.length > 1 && !confirmar) { setConfirmar(true); setAviso(`¿Aceptar ${objetivo.length} fichajes? Pulsa otra vez «Aceptar» (o A) para confirmar.`); return; }
+    setConfirmar(false);
     if (!validar && !coment.trim()) { setAviso('Para rechazar hay que escribir el motivo.'); document.getElementById('ch-coment')?.focus(); return; }
     setBusy(true); setAviso('');
     let ok = 0; const fallos = [];
@@ -62,7 +67,7 @@ export function ControlHorario({ base }) {
     setAviso(`${ok} ${validar ? 'aceptado' : 'rechazado'}${ok === 1 ? '' : 's'}.` + (fallos.length ? ` ${fallos.length} con error: ${fallos[0]}` : ''));
     await cargar();
   };
-  useTeclas({ arrowdown: () => mover(1), j: () => mover(1), arrowup: () => mover(-1), k: () => mover(-1), ' ': () => sel && marcar(sel), a: () => decidir(true), r: () => decidir(false) }, [lista, sel, marcados, coment, busy]);
+  useTeclas({ arrowdown: () => mover(1), j: () => mover(1), arrowup: () => mover(-1), k: () => mover(-1), ' ': () => sel && marcar(sel), a: () => decidir(true), r: () => decidir(false) }, [lista, sel, marcados, coment, busy, confirmar]);
 
   return (
     <>
@@ -106,7 +111,7 @@ export function ControlHorario({ base }) {
               <label class="campo"><span class="etq">Comentario {objetivo.length > 1 ? `(para los ${objetivo.length})` : ''} · obligatorio para rechazar</span>
                 <input id="ch-coment" value={coment} onInput={(e) => setComent(e.target.value)} placeholder="P. ej. «estaba en el almacén, confirmado por el encargado»" /></label>
               <div class="acciones">
-                <button class="btn btn-pri" disabled={busy} onClick={() => decidir(true)}>Aceptar{objetivo.length > 1 ? ` ${objetivo.length}` : ''} <Kbd>A</Kbd></button>
+                <button class="btn btn-pri" disabled={busy} onClick={() => decidir(true)}>{confirmar ? `Confirmar: aceptar ${objetivo.length}` : `Aceptar${objetivo.length > 1 ? ' ' + objetivo.length : ''}`} <Kbd>A</Kbd></button>
                 <button class="btn btn-sec" disabled={busy} onClick={() => decidir(false)}>Rechazar{objetivo.length > 1 ? ` ${objetivo.length}` : ''} <Kbd>R</Kbd></button>
               </div>
             </div>
