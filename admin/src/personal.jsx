@@ -20,7 +20,7 @@ const funcion = async (accion, body) => {
 const aBase64 = (blobOArchivo) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blobOArchivo); });
 
 let jspdf = null;
-const cargarJsPDF = () => jspdf || (jspdf = new Promise((res, rej) => {
+export const cargarJsPDF = () => jspdf || (jspdf = new Promise((res, rej) => {
   if (window.jspdf) return res(window.jspdf.jsPDF);
   const s = document.createElement('script'); s.src = '/vendor/jspdf.umd.min.js';
   s.onload = () => res(window.jspdf.jsPDF); s.onerror = () => { jspdf = null; rej(new Error('No se pudo cargar el generador de PDF')); };

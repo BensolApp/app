@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { supabase, teso, fr, MARCA } from './datos.js';
+import { supabase, teso, MARCA } from './datos.js';
+import { Conciliacion, SinObra } from './conciliacion.jsx';
 import { eur, fecha, nombreObra, porId } from './util.js';
 import { Tabla, Dato, Campo, Kbd, EnlaceDrive, useTeclas } from './comun.jsx';
 
@@ -12,11 +13,16 @@ export function Tesoreria({ base, recargar, vista, foco }) {
       <header class="cab">
         <h1>Tesorería</h1>
         <nav class="pestanas">
-          <a href="#/tesoreria/movimientos" class={vista !== 'gastos' ? 'on' : ''}>Movimientos</a>
+          <a href="#/tesoreria/movimientos" class={!['gastos', 'conciliacion', 'sin-obra'].includes(vista) ? 'on' : ''}>Movimientos</a>
           <a href="#/tesoreria/gastos" class={vista === 'gastos' ? 'on' : ''}>Gastos</a>
+          <a href="#/tesoreria/conciliacion" class={vista === 'conciliacion' ? 'on' : ''}>Conciliación</a>
+          <a href="#/tesoreria/sin-obra" class={vista === 'sin-obra' ? 'on' : ''}>Sin obra</a>
         </nav>
       </header>
-      {vista === 'gastos' ? <Gastos key={foco || ''} base={base} foco={foco} /> : <Movimientos base={base} recargar={recargar} />}
+      {vista === 'gastos' ? <Gastos key={foco || ''} base={base} foco={foco} />
+        : vista === 'conciliacion' ? <Conciliacion base={base} recargar={recargar} />
+        : vista === 'sin-obra' ? <SinObra base={base} recargar={recargar} />
+        : <Movimientos base={base} recargar={recargar} />}
     </>
   );
 }
@@ -43,7 +49,7 @@ function Movimientos({ base, recargar }) {
   // Lo mismo que usa la app para proponer (reglas, terceros, facturas revisadas, obras abiertas).
   const ctx = useMemo(() => ({
     reglas: base.reglas, terceros: base.terceros,
-    facturas: base.facturas.filter((f) => f.estado === 'revisada'),
+    facturas: base.facturas.filter((f) => f.estado !== 'pendiente_revision' && (base.pagos.get(f.id) || {}).estado_pago !== 'pagada'),
     obras: base.obras.filter((o) => o.estado !== 'cerrada').map((o) => ({ id: o.id, claves: [o.nombre || o.cliente, o.poblacion] })),
   }), [base]);
 
@@ -106,7 +112,7 @@ function EditorMovimiento({ m, base, ctx, cuenta, onGuardado }) {
   const p = ini.p;
   const sugerencia = [teso.TIPOS[p.tipo], nombre(base.terceros, p.tercero_id), nombreObra(porId(base.obras, p.obra_id)), p.factura_id && 'factura del mismo importe'].filter(Boolean);
 
-  // Misma lógica que A.tesoGuardar de la app (index.html), sin escrituras nuevas.
+  // Misma lógica que A.tesoGuardar de la app (index.html): una sola RPC transaccional (etapa141).
   const guardar = async (estado) => {
     if (busy) return;
     const v = { ...c };
@@ -116,15 +122,12 @@ function EditorMovimiento({ m, base, ctx, cuenta, onGuardado }) {
     try {
       const f = v.factura_id ? porId(base.facturas, v.factura_id) : null;
       const n = teso.numero(v.base);
-      await teso.guardar(supabase, 'movimientos', {
-        id: m.id, estado, tipo: v.tipo || null, tercero_id: v.tercero_id || null, obra_id: v.obra_id || (f && f.obra_id) || null,
-        factura_id: v.factura_id || null, base: Number.isFinite(n) ? n : (f && f.base != null ? Number(f.base) : null), nota: v.nota.trim() || null, actualizado_en: new Date().toISOString(),
-      });
-      const pagar = estado === 'clasificado' && f && f.estado === 'revisada';
       const regla = estado === 'clasificado' && v.regla && v.patron.trim().length >= 3;
-      if (pagar) await fr.marcarEstado(supabase, f.id, 'pagada');
-      if (regla) await teso.guardar(supabase, 'reglas', { marca: MARCA, patron: v.patron.trim(), tipo: v.tipo, tercero_id: v.tercero_id || null, obra_id: v.obra_id || null });
-      await onGuardado(estado === m.estado, pagar || regla);
+      await teso.clasificarMovimiento(supabase, m.id, {
+        estado, tipo: v.tipo, tercero_id: v.tercero_id, obra_id: v.obra_id || (f && f.obra_id) || '',
+        factura_id: v.factura_id, base: Number.isFinite(n) ? n : (f && f.base != null ? Number(f.base) : ''), nota: v.nota.trim(),
+      }, regla ? { marca: MARCA, patron: v.patron.trim(), tipo: v.tipo, tercero_id: v.tercero_id || '', obra_id: v.obra_id || '' } : null);
+      await onGuardado(estado === m.estado, !!(estado === 'clasificado' && f) || regla);
     } catch (e) { setAviso('No se pudo guardar: ' + e.message); }
     setBusy(false);
   };
@@ -247,7 +250,7 @@ export function FichaGasto({ g, base }) {
       </div>
       <h2>Reparto</h2>
       {(g.lineas || []).length ? (
-        <table class="mini">{g.lineas.map((l) => <tr><td>{nombreObra(porId(base.obras, l.obra_id)) || 'Sin obra'}</td><td>{teso.CATEGORIAS[l.categoria] || l.categoria}</td><td class="num">{eur(l.importe)}</td></tr>)}</table>
+        <table class="mini">{g.lineas.map((l) => <tr><td>{l.imputacion === teso.GENERAL ? `Estructura / general · ${l.motivo_general || ''}` : nombreObra(porId(base.obras, l.obra_id)) || <span class="falta">Sin obra</span>}</td><td>{teso.CATEGORIAS[l.categoria] || l.categoria}{l.cuenta_pgc ? ` · ${l.cuenta_pgc}` : ''}</td><td class="num">{eur(l.importe)}</td></tr>)}</table>
       ) : <div class="sub">Sin líneas.</div>}
       <h2>Banco</h2>
       {(g.conc || []).length ? (

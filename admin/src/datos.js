@@ -24,12 +24,13 @@ export async function acceso() {
 }
 
 export async function cargarBase() {
-  const [d, obras, facturas, gastos, empleados] = await Promise.all([
+  const [d, obras, facturas, gastos, empleados, pagos] = await Promise.all([
     teso.cargar(supabase, MARCA),
     supabase.from('obras').select('id,numero,nombre,cliente,direccion,poblacion,estado,lat,lng,radio_m').order('numero', { ascending: false }).then(ok),
     fr.listar(supabase, { marca: MARCA, limite: 2000 }),
     teso.gastos(supabase, { marca: MARCA }),
-    supabase.from('empleados').select('id,nombre,rol,activo,orden_plan').then(ok),
+    supabase.from('empleados').select('id,nombre,nombre_completo,rol,activo,orden_plan').then(ok),
+    teso.pagosFacturas(supabase, MARCA),   // «pagada» sale de la conciliación (v_factura_pago)
   ]);
-  return { ...d, obras, facturas, gastos, empleados };
+  return { ...d, obras, facturas, gastos, empleados, pagos };
 }

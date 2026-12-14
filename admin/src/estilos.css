@@ -192,3 +192,12 @@ input:disabled { background: var(--gris); color: var(--t3); }
 .chip.falta { background: var(--rojo-cl); }
 @media (max-width: 900px) { .personal .btn { min-height: 44px; } }
 .personal .c-corta { width: 92px; }
+
+/* Colas del ERP (Conciliación, Sin obra) y Registro de jornada */
+.tabla-caja > .acciones { margin: 0; padding: var(--e-2); border-bottom: 1px solid var(--l2); }
+.imputar { display: flex; flex-wrap: wrap; gap: var(--e-2); }
+.imputar > select, .imputar > input { flex: 1 1 160px; width: auto; }
+.tabla td .chip { margin-left: var(--e-1); }
+.tabla tr.grupo td { background: var(--gris); border-top: 1px solid var(--tinta); }
+.filtros .campo { margin-top: 0; }
+.filtros .acciones { margin-top: 0; margin-left: auto; }

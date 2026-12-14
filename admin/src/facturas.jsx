@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { supabase, fr } from './datos.js';
+import { fr, teso } from './datos.js';
 import { eur, fecha, trimestre, nombreObra, porId } from './util.js';
-import { Tabla, Dato, Kbd, EnlaceDrive, useTeclas } from './comun.jsx';
+import { Tabla, Dato, EnlaceDrive } from './comun.jsx';
+
+// El pago no se marca a mano: sale de la conciliación con el banco (v_factura_pago, etapa141).
+const PAGO = { pendiente: 'Sin pagar', parcial: 'Pago parcial', pagada: 'Pagada' };
 
 export function Facturas({ base, recargar, foco }) {
   const trims = useMemo(() => [...new Set(base.facturas.map((f) => trimestre(f.fecha)).filter(Boolean))].sort().reverse(), [base]);
@@ -49,25 +52,17 @@ export function Facturas({ base, recargar, foco }) {
             { t: 'Número', f: (x) => x.numero, cls: 'trunc c-numero' },
             { t: 'Total', f: (x) => eur(x.total), cls: 'num c-imp' },
             { t: 'Estado', f: (x) => <span class={'chip' + (x.estado === 'pendiente_revision' ? ' chip-aviso' : '')}>{fr.ESTADOS[x.estado] || x.estado}</span>, cls: 'c-media' },
+            { t: 'Pago', f: (x) => PAGO[(base.pagos.get(x.id) || {}).estado_pago] || <span class="sub">—</span>, cls: 'c-media' },
             { t: 'Gasto', f: (x) => (gastoDe.has(x.id) ? '✓' : Number(x.total) ? <span class="falta">Sin gasto</span> : <span class="sub">0 €</span>), cls: 'c-gasto' },
           ]} />
-        <aside class="detalle">{f ? <FichaFactura key={f.id} f={f} gasto={gastoDe.get(f.id)} base={base} recargar={recargar} /> : <div class="vacio">Elige una factura.</div>}</aside>
+        <aside class="detalle">{f ? <FichaFactura key={f.id} f={f} gasto={gastoDe.get(f.id)} base={base} /> : <div class="vacio">Elige una factura.</div>}</aside>
       </div>
     </>
   );
 }
 
-function FichaFactura({ f, gasto, base, recargar }) {
-  const [busy, setBusy] = useState(false);
-  const [aviso, setAviso] = useState('');
-  // Única acción: «Marcar pagada», la misma que en la app (Edge Function factura-recibida).
-  const pagada = async () => {
-    if (busy || f.estado !== 'revisada') return;
-    setBusy(true); setAviso('');
-    try { await fr.marcarEstado(supabase, f.id, 'pagada'); await recargar(); } catch (e) { setAviso('No se pudo: ' + e.message); }
-    setBusy(false);
-  };
-  useTeclas({ m: pagada }, [f.id, f.estado, busy]);
+function FichaFactura({ f, gasto, base }) {
+  const pago = base.pagos.get(f.id);
   return (
     <div class="ficha">
       <div class="etq">{fecha(f.fecha)} · {trimestre(f.fecha).replace('-', ' ')}</div>
@@ -79,16 +74,16 @@ function FichaFactura({ f, gasto, base, recargar }) {
         <Dato k="Base">{eur(f.base)}</Dato>
         <Dato k="IVA">{eur(f.iva)}</Dato>
         <Dato k="Estado">{fr.ESTADOS[f.estado] || f.estado}</Dato>
-        <Dato k="Obra">{nombreObra(porId(base.obras, f.obra_id)) || null}</Dato>
+        <Dato k="Obra">{f.imputacion === teso.GENERAL ? `Estructura / general · ${f.motivo_general || ''}` : nombreObra(porId(base.obras, f.obra_id)) || null}</Dato>
+        <Dato k="Categoría">{teso.CATEGORIAS[f.categoria] || null}</Dato>
+        <Dato k="Pago">{pago ? `${PAGO[pago.estado_pago] || pago.estado_pago}${Number(pago.pagado) ? ` · ${eur(pago.pagado)}${pago.ultimo_pago ? ' el ' + fecha(pago.ultimo_pago) : ''}` : ''}` : null}</Dato>
       </div>
       {f.concepto && <p class="nota">{f.concepto}</p>}
       {f.drive_error && <div class="aviso aviso-error">Drive: {f.drive_error}</div>}
-      {aviso && <div class="aviso aviso-error">{aviso}</div>}
       <div class="acciones">
         <EnlaceDrive url={f.drive_url}>PDF en Drive</EnlaceDrive>
         <EnlaceDrive url={f.drive_obra_url}>Copia en la obra</EnlaceDrive>
         {!f.drive_url && <span class="sub">Sin copia en Drive.</span>}
-        {f.estado === 'revisada' && <button class="btn btn-pri" disabled={busy} onClick={pagada}>{busy ? 'Guardando…' : 'Marcar pagada'} <Kbd>M</Kbd></button>}
       </div>
       <h2>Gasto</h2>
       {gasto ? (
@@ -96,7 +91,7 @@ function FichaFactura({ f, gasto, base, recargar }) {
           <div>{fecha(gasto.fecha)} · {eur(gasto.total)} · {gasto.estado === 'pendiente_factura' ? 'falta factura' : 'completo'} · {(gasto.conc || []).length ? 'con banco' : 'sin banco'}</div>
           <a class="btn btn-sec" href={`#/tesoreria/gastos/${gasto.id}`}>Ver gasto</a>
         </div>
-      ) : <div class="falta">Sin gasto.{Number(f.total) ? ' Se crea en la app (Tesorería → Gastos).' : ''}</div>}
+      ) : <div class="falta">Sin gasto.{Number(f.total) && f.estado !== 'pendiente_revision' ? <> <a href="#/tesoreria/conciliacion">Pasarla a gasto en Conciliación</a></> : ''}</div>}
     </div>
   );
 }

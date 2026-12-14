@@ -185,6 +185,27 @@ export async function guardar(supabase, tabla, fila) {
   const t = supabase.from('teso_' + tabla);
   return ok(await (id ? t.update(campos).eq('id', id) : t.insert(campos)).select().single());
 }
+// Clasificar un movimiento en UNA transacción (RPC de etapa141): movimiento, conciliación con el gasto de
+// su factura y regla. «Pagada» no se escribe en ningún sitio: se lee de v_factura_pago.
+// datos: { estado, tipo, tercero_id, obra_id, factura_id, base, nota }; regla: { marca, patron, tipo, tercero_id, obra_id } o null.
+export async function clasificarMovimiento(supabase, id, datos, regla = null) {
+  const t = (v) => (v == null ? '' : String(v));
+  const p_datos = { estado: datos.estado, tipo: t(datos.tipo), tercero_id: t(datos.tercero_id), obra_id: t(datos.obra_id), factura_id: t(datos.factura_id), base: t(datos.base), nota: t(datos.nota) };
+  ok(await supabase.rpc('teso_clasificar_movimiento', { p_mov: id, p_datos, p_regla: regla }));
+}
+// Estado de pago de cada factura recibida (v_factura_pago, etapa141): Map factura_id → { estado_pago, pagado, pendiente, ultimo_pago }.
+export async function pagosFacturas(supabase, marca = 'BENSOL') {
+  const filas = ok(await supabase.from('v_factura_pago').select('factura_id,estado_pago,pagado,pendiente,ultimo_pago').eq('marca', marca).limit(5000));
+  return new Map(filas.map((x) => [x.factura_id, x]));
+}
+// Facturas revisadas que aún no están pagadas: las que se proponen al clasificar un movimiento.
+export async function facturasPorPagar(supabase, marca = 'BENSOL') {
+  const [f, pagos] = await Promise.all([
+    supabase.from('facturas_recibidas').select('*').eq('marca', marca).neq('estado', 'pendiente_revision').order('creado_en', { ascending: false }).limit(500),
+    pagosFacturas(supabase, marca),
+  ]);
+  return ok(f).filter((x) => (pagos.get(x.id) || {}).estado_pago !== 'pagada');
+}
 export async function borrar(supabase, tabla, id) {
   ok(await supabase.from('teso_' + tabla).delete().eq('id', id));
 }
@@ -299,22 +320,49 @@ export function filtrarGastos(lista, f = {}, terceros = []) {
   const sum = (k) => r2(filas.reduce((a, g) => a + (Number(g[k]) || 0), 0));
   return { filas, n: filas.length, base: sum('base'), iva: sum('iva'), total: sum('total') };
 }
-// g: campos de teso_gastos (con id para editar); lineas: [{ obra_id, categoria, capitulo, importe }].
+/* Imputación obligatoria (D5, etapa151): cada línea va a una obra o a «Estructura / general» con motivo,
+ * y lleva categoría. En los formularios, obra_id = GENERAL marca lo general. La cuenta PGC la fija el
+ * servidor desde la categoría si no se corrige a mano. */
+export const GENERAL = 'general';
+export const MOTIVO_MIN = 3;
+// '' si la línea está bien imputada; si no, qué falta: 'obra' | 'motivo' | 'categoria'.
+export function faltaImputacion(l) {
+  if (!l.categoria) return 'categoria';
+  if (l.obra_id === GENERAL || l.imputacion === GENERAL) return String(l.motivo_general || '').trim().length < MOTIVO_MIN ? 'motivo' : '';
+  return l.obra_id ? '' : 'obra';
+}
+export const AVISO_IMPUTACION = { obra: 'Elige la obra de cada línea (o «Estructura / general» con el motivo).', motivo: 'Escribe el motivo de lo imputado a «Estructura / general».', categoria: 'Elige la categoría de cada línea.' };
+const filaImputacion = (l) => (l.obra_id === GENERAL || l.imputacion === GENERAL
+  ? { obra_id: null, imputacion: GENERAL, motivo_general: String(l.motivo_general).trim() }
+  : { obra_id: l.obra_id, imputacion: 'obra', motivo_general: null });
+
+// g: campos de teso_gastos (con id para editar); lineas: [{ obra_id | GENERAL, motivo_general, categoria, capitulo, importe, cuenta_pgc }].
 export async function guardarGasto(supabase, g, lineas) {
+  const mal = lineas.map(faltaImputacion).find(Boolean);
+  if (mal) throw new Error(AVISO_IMPUTACION[mal]);
   const { id, lineas: _l, conc: _c, ...campos } = g;
   const t = supabase.from('teso_gastos');
   const fila = ok(await (id ? t.update({ ...campos, actualizado_en: new Date().toISOString() }).eq('id', id) : t.insert(campos)).select().single());
   ok(await supabase.from('teso_gasto_lineas').delete().eq('gasto_id', fila.id));
-  if (lineas.length) ok(await supabase.from('teso_gasto_lineas').insert(lineas.map((l) => ({ gasto_id: fila.id, obra_id: l.obra_id || null, categoria: l.categoria || 'otro', capitulo: l.capitulo || null, importe: r2(l.importe), ...(l.cuenta_pgc ? { cuenta_pgc: l.cuenta_pgc } : {}) }))));
+  if (lineas.length) ok(await supabase.from('teso_gasto_lineas').insert(lineas.map((l) => ({ gasto_id: fila.id, ...filaImputacion(l), categoria: l.categoria, capitulo: l.capitulo || null, importe: r2(l.importe), ...(l.cuenta_pgc ? { cuenta_pgc: l.cuenta_pgc } : {}) }))));
   return fila;
+}
+// Cola «gastos sin obra» (D5): asigna en bloque una obra, o GENERAL con motivo, a varias líneas en una sola escritura.
+export async function imputarLineas(supabase, ids, obraId, motivo = '') {
+  const l = { obra_id: obraId, motivo_general: motivo, categoria: 'x' };
+  const mal = faltaImputacion(l);
+  if (mal) throw new Error(AVISO_IMPUTACION[mal]);
+  if (!ids.length) return 0;
+  return ok(await supabase.from('teso_gasto_lineas').update(filaImputacion(l)).in('id', ids).select('id')).length;
 }
 export async function borrarGasto(supabase, id) { ok(await supabase.from('teso_gastos').delete().eq('id', id)); }
 // Solo gastos con una línea; si tienen un único movimiento conciliado, también se le pone la obra.
 export async function asignarObra(supabase, lista, obraId) {
+  if (!obraId || obraId === GENERAL) throw new Error(AVISO_IMPUTACION.obra);
   let hechos = 0, saltados = 0;
   for (const g of lista) {
     if ((g.lineas || []).length !== 1) { saltados++; continue; }
-    ok(await supabase.from('teso_gasto_lineas').update({ obra_id: obraId || null }).eq('id', g.lineas[0].id));
+    ok(await supabase.from('teso_gasto_lineas').update({ obra_id: obraId, imputacion: 'obra', motivo_general: null }).eq('id', g.lineas[0].id));
     if ((g.conc || []).length === 1) ok(await supabase.from('teso_movimientos').update({ obra_id: obraId || null, actualizado_en: new Date().toISOString() }).eq('id', g.conc[0].movimiento_id));
     hechos++;
   }
@@ -333,6 +381,25 @@ export async function conciliar(supabase, gastoId, movimientoId, importe) {
   return ok(await supabase.from('teso_conciliacion').insert({ gasto_id: gastoId, movimiento_id: movimientoId, importe: r2(importe) }).select().single());
 }
 export async function desconciliar(supabase, id) { ok(await supabase.from('teso_conciliacion').delete().eq('id', id)); }
+
+/* --- cola de conciliación (D7, etapa152) ----------------------------------- */
+// Propuestas gasto ↔ movimiento (mismo importe ±0,01, fecha ±45 días, sin tercero contradictorio).
+export async function propuestasConciliacion(supabase, marca = 'BENSOL') {
+  return ok(await supabase.from('v_conciliacion_propuestas').select('*').eq('marca', marca).order('gasto_fecha', { ascending: false }).order('rango').limit(5000));
+}
+// pares: [{ gasto_id, movimiento_id }]. Todo o nada, en el servidor. Devuelve { hechos, saltados }.
+export async function conciliarLote(supabase, pares) {
+  return ok(await supabase.rpc('teso_conciliar_lote', { p_pares: pares.map(({ gasto_id, movimiento_id }) => ({ gasto_id, movimiento_id })) }));
+}
+// Facturas revisadas sin gasto, con el gasto sin factura que mejor encaja (o ninguno).
+export async function facturasSinGasto(supabase, marca = 'BENSOL') {
+  return ok(await supabase.from('v_facturas_sin_gasto').select('*').eq('marca', marca).order('fecha', { ascending: false }).limit(1000));
+}
+// Enlaza la factura con un gasto existente (gastoId) o crea su gasto con una línea imputada.
+export async function facturaAGasto(supabase, facturaId, { gastoId = null, categoria = null, obraId = null, motivo = null } = {}) {
+  const general = obraId === GENERAL;
+  return ok(await supabase.rpc('teso_factura_a_gasto', { p_factura: facturaId, p_gasto: gastoId, p_categoria: categoria, p_obra: general ? null : obraId || null, p_motivo: general ? motivo : null }));
+}
 
 /* --- avisos y ficha de obra (fase 3, bloque E): todo se calcula aquí, sin vistas nuevas --- */
 const PAGO_DE_GASTO = ['material', 'subcontrata', 'alquiler', 'otro'];
