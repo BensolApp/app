@@ -50,6 +50,8 @@ self.addEventListener('fetch', (e) => {
   // deben ir siempre a la red para que la app online muestre datos reales.
   const url = new URL(req.url);
   if (url.origin !== location.origin || url.hostname.endsWith('.supabase.co')) return;
+  // El panel /admin/ va por su cuenta (build con hash): ni cachear ni interceptar.
+  if (url.pathname.startsWith('/admin/') || url.pathname === '/admin') return;
 
   if (esCodigo(req, url)) {
     e.respondWith(

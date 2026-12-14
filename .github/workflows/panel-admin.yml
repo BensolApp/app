@@ -1,0 +1,21 @@
+# Comprueba que el build publicado del panel (/admin) está al día con su código.
+# No despliega nada: GitHub Pages sigue publicando la rama main tal cual.
+name: Panel admin · build al día
+on:
+  pull_request:
+    paths: ['admin/**', 'css/tokens.css', 'supabase-client.js', 'tesoreria.js', 'facturas-recibidas.js', 'vendor/supabase-js-*.js']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm run build
+        working-directory: admin
+      - name: El build commiteado coincide
+        run: |
+          git add -A admin
+          git diff --cached --stat --exit-code -- admin || { echo "Falta ejecutar 'npm run build' en admin/ y subir el resultado."; exit 1; }
