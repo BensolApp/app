@@ -1,8 +1,8 @@
 // Tesorería · colas de trabajo del ERP (BEN-SIS-MEM-002).
-//  Conciliación (D7, etapa150): gastos sin movimiento de banco con su propuesta (mismo importe ±0,01,
+//  Conciliación (D7, etapa152): gastos sin movimiento de banco con su propuesta (mismo importe ±0,01,
 //    fecha ±45 días, sin proveedor contradictorio) y facturas revisadas sin gasto. Aceptar = una RPC
 //    (teso_conciliar_lote / teso_factura_a_gasto) que vuelve a comprobarlo todo en el servidor.
-//  Sin obra (D5, etapa149): líneas de gasto sin obra ni «Estructura / general»; asignación en bloque.
+//  Sin obra (D5, etapa151): líneas de gasto sin obra ni «Estructura / general»; asignación en bloque.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { supabase, teso, MARCA } from './datos.js';
 import { eur, fecha, nombreObra, porId } from './util.js';

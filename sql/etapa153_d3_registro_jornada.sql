@@ -1,4 +1,4 @@
--- etapa151_d3_registro_jornada (BEN-SIS-MEM-002 · D3.3, E18 · RD-ley 8/2019, art. 34.9 ET)
+-- etapa153_d3_registro_jornada (BEN-SIS-MEM-002 · D3.3, E18 · RD-ley 8/2019, art. 34.9 ET)
 -- Qué hace:
 --   v_registro_jornada (security_invoker): un tramo por fichaje con trabajador, día, entrada/salida,
 --     minutos reales y computables (mismo cálculo que v_presencia_diaria), obra, estado y las

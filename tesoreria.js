@@ -320,7 +320,7 @@ export function filtrarGastos(lista, f = {}, terceros = []) {
   const sum = (k) => r2(filas.reduce((a, g) => a + (Number(g[k]) || 0), 0));
   return { filas, n: filas.length, base: sum('base'), iva: sum('iva'), total: sum('total') };
 }
-/* Imputación obligatoria (D5, etapa149): cada línea va a una obra o a «Estructura / general» con motivo,
+/* Imputación obligatoria (D5, etapa151): cada línea va a una obra o a «Estructura / general» con motivo,
  * y lleva categoría. En los formularios, obra_id = GENERAL marca lo general. La cuenta PGC la fija el
  * servidor desde la categoría si no se corrige a mano. */
 export const GENERAL = 'general';
@@ -382,7 +382,7 @@ export async function conciliar(supabase, gastoId, movimientoId, importe) {
 }
 export async function desconciliar(supabase, id) { ok(await supabase.from('teso_conciliacion').delete().eq('id', id)); }
 
-/* --- cola de conciliación (D7, etapa150) ----------------------------------- */
+/* --- cola de conciliación (D7, etapa152) ----------------------------------- */
 // Propuestas gasto ↔ movimiento (mismo importe ±0,01, fecha ±45 días, sin tercero contradictorio).
 export async function propuestasConciliacion(supabase, marca = 'BENSOL') {
   return ok(await supabase.from('v_conciliacion_propuestas').select('*').eq('marca', marca).order('gasto_fecha', { ascending: false }).order('rango').limit(5000));

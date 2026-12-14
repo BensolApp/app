@@ -428,7 +428,7 @@ export async function importarFichajes(filas) {
 }
 
 // Anular un fichaje mal cargado (duplicado, día equivocado): queda en el registro
-// de jornada con 0 h computables, motivo y rastro (etapa151). No se borra: el
+// de jornada con 0 h computables, motivo y rastro (etapa153). No se borra: el
 // registro se conserva 4 años. Solo jefe/admin (lo comprueba la RPC).
 export async function anularFichaje(fichajeId, motivo) {
   return unwrap(await supabase.rpc('anular_fichaje', { p_id: fichajeId, p_motivo: motivo }));

@@ -115,7 +115,7 @@ export async function descartar(supabase, id) {
   await llamar(supabase, { accion: 'descartar', id });
 }
 
-/** Imputación obligatoria (D5, etapa149): se guarda antes de «confirmar»; el servidor la exige al pasar a
+/** Imputación obligatoria (D5, etapa151): se guarda antes de «confirmar»; el servidor la exige al pasar a
  *  revisada. obraId = 'general' → «Estructura / general» con motivo. La obra va en la misma escritura (el
  *  servidor comprueba obra y categoría juntas); si cambia, se quita la copia de la obra anterior para que
  *  «confirmar» la suba a la nueva. El pago no se marca aquí: sale de la conciliación (v_factura_pago). */

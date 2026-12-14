@@ -1,5 +1,5 @@
 // Control horario · Registro de jornada (D3.3, E18 · art. 34.9 ET, RD-ley 8/2019).
-// Lee v_registro_jornada (etapa151): un tramo por fichaje con horas computables, obra y correcciones
+// Lee v_registro_jornada (etapa153): un tramo por fichaje con horas computables, obra y correcciones
 // (motivo, autor y fecha). Exporta por trabajador y mes en CSV y PDF, y envía el PDF a «Mis documentos»
 // para que el trabajador firme el acuse (Edge Function firmas-laborales, doc_subir; la misma que Personal).
 import { useEffect, useMemo, useState } from 'preact/hooks';

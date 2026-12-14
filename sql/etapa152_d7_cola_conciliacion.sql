@@ -1,5 +1,5 @@
--- etapa150_d7_cola_conciliacion (BEN-SIS-MEM-002 · D7, E4). Requiere etapa141 (v_factura_pago,
--- teso_clasificar_movimiento) y etapa149 (imputación de las líneas).
+-- etapa152_d7_cola_conciliacion (BEN-SIS-MEM-002 · D7, E4). Requiere etapa141 (v_factura_pago,
+-- teso_clasificar_movimiento) y etapa151 (imputación de las líneas). Facturas: solo BENSOL (Marès va aparte).
 -- Qué hace (aditiva; solo vistas y funciones):
 --   v_conciliacion_propuestas: cada gasto con importe sin conciliar ↔ movimientos de banco de su misma marca
 --     con el mismo importe (±0,01) y fecha ±45 días que aún tengan importe libre. Si gasto y movimiento
@@ -59,7 +59,7 @@ select f.id factura_id, f.marca, f.proveedor, f.numero, f.fecha, f.base, f.iva, 
        and g.fecha between f.fecha - 45 and f.fecha + 45
      order by (g.tercero_id is not null and g.tercero_id = f.tercero_id) desc, abs(g.fecha - f.fecha), g.id
      limit 1) c on true
- where f.estado <> 'pendiente_revision' and coalesce(f.total, 0) <> 0
+ where f.marca = 'BENSOL' and f.estado <> 'pendiente_revision' and coalesce(f.total, 0) <> 0
    and not exists (select 1 from public.teso_gastos g where g.factura_id = f.id);
 
 create or replace function public.teso_conciliar_lote(p_pares jsonb) returns jsonb
@@ -97,6 +97,7 @@ declare v_f public.facturas_recibidas; v_g public.teso_gastos; v_id uuid; v_base
 begin
   select * into v_f from public.facturas_recibidas where id = p_factura for update;
   if v_f.id is null then raise exception 'Factura no existe o sin permiso.'; end if;
+  if v_f.marca <> 'BENSOL' then raise exception 'Solo facturas de BENSOL.'; end if;
   if v_f.estado = 'pendiente_revision' then raise exception 'Revisa la factura antes de pasarla a gasto.'; end if;
   if exists (select 1 from public.teso_gastos where factura_id = p_factura) then raise exception 'Esa factura ya tiene gasto.'; end if;
   if p_gasto is not null then
