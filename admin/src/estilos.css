@@ -130,5 +130,7 @@ input:disabled { background: var(--gris); color: var(--t3); }
   .ayuda { display: none; }
   :root { --toque: 44px; }
   .menu { min-height: 44px; display: flex; align-items: center; }
+  .pestanas a, .segmentos button { min-height: 44px; display: inline-flex; align-items: center; }
+  .usuario { display: none; }
   .filtros .buscar, .filtros select { width: 100%; }
 }
