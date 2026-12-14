@@ -8525,6 +8525,11 @@ function vAjustes() {
       <div class="sub" style="font-size:12px;margin-top:4px">Catálogo de partidas (BC3) y buscador de precios para presupuestar.</div></div>
       <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
     </div>` : ''}
+    ${esAdmin() ? `<div class="card row" data-a="tesoreria" style="margin-top:14px;cursor:pointer">
+      <div class="grow"><div style="font:600 15px var(--sans)">Tesorería</div>
+      <div class="sub" style="font-size:12px;margin-top:4px">Extractos del banco: clasificar cada movimiento por tipo, proveedor y obra.</div></div>
+      <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
+    </div>` : ''}
     ${veCostes() ? `<div class="card row" data-a="abrirMargen" style="margin-top:14px;cursor:pointer">
       <div class="grow"><div style="font:600 15px var(--sans)">Margen por obra</div>
       <div class="sub" style="font-size:12px;margin-top:4px">Presupuestado frente a gastado (personal, gastos y facturas) y la desviación de cada obra.</div></div>
