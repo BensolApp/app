@@ -427,10 +427,11 @@ export async function importarFichajes(filas) {
   return puestos;
 }
 
-// Borrar un fichaje mal cargado (duplicado, día equivocado). Solo jefe/admin
-// por RLS.
-export async function borrarFichaje(fichajeId) {
-  return unwrap(await supabase.from('fichajes').delete().eq('id', fichajeId).select());
+// Anular un fichaje mal cargado (duplicado, día equivocado): queda en el registro
+// de jornada con 0 h computables, motivo y rastro (etapa151). No se borra: el
+// registro se conserva 4 años. Solo jefe/admin (lo comprueba la RPC).
+export async function anularFichaje(fichajeId, motivo) {
+  return unwrap(await supabase.rpc('anular_fichaje', { p_id: fichajeId, p_motivo: motivo }));
 }
 
 export async function fichajesDelDia(dia) {
@@ -1026,7 +1027,7 @@ export default {
   listarPlanificacion, crearPlanificacion, actualizarPlanificacion, borrarPlanificacion, obrasSinPlanificar, partesFueraDePlan, revisarParteFueraDePlan,
   listarFases, actualizarFase, crearFase, borrarFase, guardarAvanceParte, avanceDeParte, generarFasesObra, listarPlantillasFases, guardarPlantillaFase,
   empleadosDeObra, listarAsignaciones, asignarEmpleadoAObra, quitarEmpleadoDeObra,
-  fichajeAbierto, ficharEntrada, ficharSalida, corregirFichaje, crearFichajeManual, importarFichajes, borrarFichaje,
+  fichajeAbierto, ficharEntrada, ficharSalida, corregirFichaje, crearFichajeManual, importarFichajes, anularFichaje,
   fichajesDelDia, listarFichajes, escucharFichajes,
   listarPartes, crearParte, actualizarParte, guardarHorasParte, guardarMaterialesParte,
   listarHorasPartes, listarMaterialesPartes, borrarParte, enviarParteCorreo, crearParteCompleto,

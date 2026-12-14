@@ -4,7 +4,8 @@ import { eur, fecha, porId } from './util.js';
 import { Kbd, Esqueleto } from './comun.jsx';
 import { Tesoreria } from './tesoreria.jsx';
 import { Facturas } from './facturas.jsx';
-import { ControlHorario, MOTIVOS } from './control.jsx';
+import { ControlHorario, MOTIVOS, PestanasControl } from './control.jsx';
+import { RegistroJornada } from './registro.jsx';
 import { Semana, hayPlanSemana } from './semana.jsx';
 import { Personal } from './personal.jsx';
 
@@ -72,6 +73,7 @@ export function App() {
         {error && <div class="aviso aviso-error">{error}</div>}
         {!base ? <Esqueleto n={12} />
           : ruta.mod === 'semana' ? <Semana base={base} lunesRuta={ruta.vista} />
+          : ruta.mod === 'control' && ruta.vista === 'registro' ? <><header class="cab"><h1>Control horario</h1><PestanasControl vista="registro" /></header><RegistroJornada base={base} /></>
           : ruta.mod === 'control' ? <ControlHorario base={base} />
           : ruta.mod === 'personal' ? <Personal />
           : ruta.mod === 'facturas' ? <Facturas key={ruta.foco} base={base} recargar={recargar} foco={ruta.foco} />
@@ -127,6 +129,9 @@ function Paleta({ base, cerrar }) {
     { t: 'Tesorería · Gastos', h: '#/tesoreria/gastos' },
     { t: 'Facturas recibidas', h: '#/facturas' },
     { t: 'Control horario · fichajes a revisar', h: '#/control' },
+    { t: 'Control horario · registro de jornada (exportar y firmar)', h: '#/control/registro' },
+    { t: 'Tesorería · Conciliación (gastos sin banco, facturas sin gasto)', h: '#/tesoreria/conciliacion' },
+    { t: 'Tesorería · Gastos sin obra', h: '#/tesoreria/sin-obra' },
     { t: 'Personal · documentos, EPIs y aviso GPS', h: '#/personal' },
     ...base.facturas.map((f) => ({ t: `Factura · ${f.proveedor || 'sin leer'} ${f.numero || ''}`, d: `${fecha(f.fecha)} · ${eur(f.total)}`, s: `${f.cif || ''} ${f.total}`, h: `#/facturas/-/${f.id}` })),
     ...base.gastos.map((g) => ({ t: `Gasto · ${(porId(base.terceros, g.tercero_id) || {}).nombre || g.concepto || g.nota || ''}`, d: `${fecha(g.fecha)} · ${eur(g.total)}`, s: `${g.numero || ''} ${g.total}`, h: `#/tesoreria/gastos/${g.id}` })),

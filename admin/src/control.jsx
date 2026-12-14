@@ -73,6 +73,7 @@ export function ControlHorario({ base }) {
     <>
       <header class="cab">
         <h1>Control horario</h1>
+        <PestanasControl vista="" />
         <span class="sub">Fichajes a revisar. Lo de dentro del radio con buen GPS se valida solo.</span>
       </header>
       <div class="filtros">
@@ -121,6 +122,13 @@ export function ControlHorario({ base }) {
     </>
   );
 }
+
+export const PestanasControl = ({ vista }) => (
+  <nav class="pestanas">
+    <a href="#/control" class={vista !== 'registro' ? 'on' : ''}>Fichajes a revisar</a>
+    <a href="#/control/registro" class={vista === 'registro' ? 'on' : ''}>Registro de jornada</a>
+  </nav>
+);
 
 function Ficha({ f, base, children }) {
   const o = porId(base.obras, f.obra_id || f.geo_obra_id);

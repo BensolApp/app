@@ -2,7 +2,7 @@
 //
 // Módulo sin dependencias de la app para poder reutilizarlo en MaresApp:
 //   armarPdf(archivos, PDFLib)  fotos y/o PDF → un solo PDF (una foto = una página)
-//   extraer / confirmar / descartar / marcarEstado / listar  hablan con la Edge Function
+//   extraer / confirmar / descartar / imputar / listar  hablan con la Edge Function
 //   `factura-recibida` y con la tabla `facturas_recibidas`.
 // La marca (BENSOL / MARES) la pasa quien llama.
 
@@ -115,8 +115,18 @@ export async function descartar(supabase, id) {
   await llamar(supabase, { accion: 'descartar', id });
 }
 
-export async function marcarEstado(supabase, id, estado) {
-  return (await llamar(supabase, { accion: 'estado', id, estado })).factura;
+/** Imputación obligatoria (D5, etapa149): se guarda antes de «confirmar»; el servidor la exige al pasar a
+ *  revisada. obraId = 'general' → «Estructura / general» con motivo. La obra va en la misma escritura (el
+ *  servidor comprueba obra y categoría juntas); si cambia, se quita la copia de la obra anterior para que
+ *  «confirmar» la suba a la nueva. El pago no se marca aquí: sale de la conciliación (v_factura_pago). */
+export async function imputar(supabase, factura, { obraId, motivo, categoria }) {
+  const general = obraId === 'general';
+  const obra = general ? null : obraId || null;
+  const { error } = await supabase.from('facturas_recibidas')
+    .update({ imputacion: general ? 'general' : 'obra', motivo_general: general ? String(motivo || '').trim() : null, categoria: categoria || null, obra_id: obra,
+      ...(obra !== (factura.obra_id || null) ? { drive_obra_id: null, drive_obra_url: null } : {}) })
+    .eq('id', factura.id);
+  if (error) throw new Error(error.message);
 }
 
 /** Facturas visibles para quien llama (RLS: ve_costes() o las suyas). */
