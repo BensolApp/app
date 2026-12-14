@@ -13,6 +13,8 @@
 --      tercero, obra, factura recibida enlazada, base sin IVA). La huella
 --      (cuenta + fecha + importe + saldo + concepto) evita duplicados al
 --      volver a cargar un extracto que se solapa.
+--      estado 'provisional': clasificado a falta de que el banco lo detalle
+--      (p. ej. pago con tarjeta retenido); se confirma o se descarta después.
 --   5. teso_reglas: «si el concepto contiene X → tipo, tercero, obra».
 --   El extracto se lee en el navegador (tesoreria.js); aquí no hay funciones.
 --
@@ -80,7 +82,7 @@ create table if not exists public.teso_movimientos (
   factura_id     uuid references public.facturas_recibidas(id) on delete set null,
   base           numeric(12,2),            -- importe sin IVA; null = no desglosado
   nota           text,
-  estado         text not null default 'pendiente' check (estado in ('pendiente', 'clasificado', 'ignorado')),
+  estado         text not null default 'pendiente' check (estado in ('pendiente', 'provisional', 'clasificado', 'ignorado')),
   creado_en      timestamptz not null default now(),
   actualizado_en timestamptz not null default now(),
   unique (cuenta_id, huella)

@@ -12278,7 +12278,7 @@ A.tesoGuardar = async (estado) => {
   const c = ed.c;
   const socio = (s.datos.cuentas.find((x) => x.id === s.cuentaId) || {}).tipo === 'socio';
   if (estado === 'ignorado' && socio) { estado = 'clasificado'; Object.assign(c, { tipo: 'personal', tercero_id: '', obra_id: '', factura_id: '', base: '', regla: false }); }
-  if (estado === 'clasificado' && !c.tipo) return avisar('Elige el tipo de movimiento.');
+  if (estado !== 'ignorado' && !c.tipo) return avisar('Elige el tipo de movimiento.');
   s.busy = true; render();
   try {
     const f = c.factura_id ? s.facturas.find((x) => x.id === c.factura_id) : null;
@@ -12344,6 +12344,7 @@ function tesoEditorHTML(s, m) {
       <button class="btn btn-gris" data-a="tesoGuardar" data-e="ignorado" ${s.busy ? 'disabled' : ''} style="border-radius:99px">No es de empresa</button>
       <button class="btn btn-verde" data-a="tesoGuardar" data-e="clasificado" ${s.busy ? 'disabled' : ''} style="font-size:14px">${s.busy ? 'Guardando…' : 'Guardar'}</button>
     </div>
+    ${m.estado === 'clasificado' ? '' : `<button class="btn btn-gris" data-a="tesoGuardar" data-e="provisional" ${s.busy ? 'disabled' : ''} style="margin-top:8px;border-radius:14px">Guardar como provisional (pendiente de confirmar)</button>`}
   </div>`;
 }
 function tesoAjustesHTML(s) {
@@ -12357,7 +12358,7 @@ function tesoAjustesHTML(s) {
     <div class="lbl" style="margin-top:20px">Proveedores, subcontratas y personas</div>
     <div class="lista-obras" style="margin-top:6px">${d.terceros.map((t) => `<button class="fila-obra" data-a="tesoTerceroEditar" data-id="${t.id}">${esc(t.nombre)}<small>${esc([teso.TIPOS_TERCERO[t.tipo], ...(t.alias || [])].join(' · '))}</small></button>`).join('')}</div>
     <div class="row g8" style="margin-top:6px">${inp('ter', 'nombre', 'Nombre')}<select class="inp" data-f="tesoForm" data-g="ter" data-k="tipo">${tesoOpciones(teso.TIPOS_TERCERO, s.ter.tipo || 'proveedor')}</select></div>
-    <div class="row g8" style="margin-top:6px">${inp('ter', 'alias', 'Otros nombres en el extracto, separados por comas')}
+    <div class="row g8" style="margin-top:6px">${inp('ter', 'alias', 'Otros nombres en el extracto o personas de su cuadrilla, separados por comas')}
       <button class="pill pill-borde" data-a="tesoTerceroGuardar">${s.ter.id ? 'Guardar' : 'Añadir'}</button></div>
     <div class="lbl" style="margin-top:20px">Reglas</div>
     ${d.reglas.length ? d.reglas.map((r) => `<div class="row g8" style="align-items:center;padding:6px 4px"><div class="sub grow">«${esc(r.patron)}» → ${esc([teso.TIPOS[r.tipo], nombreDe(d.terceros, r.tercero_id, (t) => t.nombre), nombreDe(S.obras, r.obra_id, nombreObra)].filter(Boolean).join(' · '))}</div><button class="pill pill-borde" data-a="tesoReglaBorrar" data-id="${r.id}">Quitar</button></div>`).join('')
@@ -12365,7 +12366,7 @@ function tesoAjustesHTML(s) {
 }
 function tesoreriaHTML(s) {
   const d = s.datos, i = s.imp;
-  const pest = [['pendiente', 'Pendientes'], ['clasificado', 'Clasificados'], ['ignorado', 'Descartados'], ['ajustes', 'Ajustes']].map(([k, t]) => `<span class="${s.pest === k ? 'on' : ''}" data-a="tesoPest" data-e="${k}">${t}</span>`).join('');
+  const pest = [['pendiente', 'Pendientes'], ['provisional', 'Provisionales'], ['clasificado', 'Clasificados'], ['ignorado', 'Descartados'], ['ajustes', 'Ajustes']].map(([k, t]) => `<span class="${s.pest === k ? 'on' : ''}" data-a="tesoPest" data-e="${k}">${t}</span>`).join('');
   const terc = (id) => { const t = id && d.terceros.find((x) => x.id === id); return t ? t.nombre : ''; };
   const obra = (id) => { const o = id && S.obras.find((x) => x.id === id); return o ? nombreObra(o) : ''; };
   let cuerpo;
