@@ -272,7 +272,7 @@ export function resumen(movs, { cuentas = [], terceros = [], obras = [], desde =
 /* --- registro de gastos (etapa135) ----------------------------------------- */
 export const DOC_TIPOS = { factura: 'Factura', ticket: 'Ticket', efectivo: 'Efectivo', nomina: 'Nómina', sin_documento: 'Sin documento' };
 export const PAGADORES = { bensol: 'BENSOL', socio: 'Socio', leandro: 'Leandro', pioneros: 'PIONEROS', efectivo: 'Efectivo', otro: 'Otro' };
-export const CATEGORIAS = { material: 'Material', subcontrata: 'Subcontrata', mano_obra: 'Mano de obra', transporte: 'Transporte', maquinaria: 'Maquinaria', general: 'General', otro: 'Otro' };
+export const CATEGORIAS = { material: 'Material', subcontrata: 'Subcontrata', mano_obra: 'Mano de obra', transporte: 'Transporte', maquinaria: 'Maquinaria', general: 'General', otro: 'Otro', servicios_profesionales: 'Servicios profesionales', seguros: 'Seguros', suministros: 'Suministros' };
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 export const lineasCuadran = (base, lineas) => Math.abs(r2(lineas.reduce((a, l) => a + (Number(l.importe) || 0), 0)) - r2(base)) < 0.011;
 
