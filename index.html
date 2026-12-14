@@ -166,6 +166,8 @@ a:hover{color:var(--tinta)}
 .nav div.on svg{stroke-width:2.2}
 .nav div.on span{font-weight:700;box-shadow:inset 0 -2px 0 var(--acento)}
 .nav span{font:500 11px/1.2 var(--sans);padding-bottom:1px}
+.deshacer{position:fixed;left:12px;right:12px;bottom:calc(84px + var(--safe-b));max-width:520px;margin:0 auto;z-index:60;display:flex;align-items:center;gap:12px;background:var(--tinta);color:#fff;padding:6px 6px 6px 16px;border-radius:2px;font:500 15px/1.3 var(--sans);box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.deshacer button{min-height:48px;padding:0 18px;color:var(--acento);font:700 15px/1 var(--cond);letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
 .nav-ico{display:inline-flex;width:22px;height:22px;flex:none}.nav-ico svg{width:22px;height:22px}
 .pasos{display:flex;gap:5px;margin-top:14px}
 .pasos i{flex:1;height:3px;border-radius:99px;background:rgba(255,255,255,.18)}
@@ -622,6 +624,7 @@ function save() {
 
 /* ---------- sesión / vista ---------- */
 let V = { view: 'login', pinUser: null, pin: '', pinBusy: false, err: false, obraId: null, tabHoras: 'empleado', sheet: null, draft: null, verParte: null, user: null, impFecha: null, impEmp: null, impDraft: null, impBorrar: [], impBusy: false, empEmp: null, empDraft: null, empBusy: false, planEmp: null, planMes: null };
+let ficharPend = null;   // fichaje en espera de 5 s con «Deshacer» (A.ficharYa)
 try { const u = sessionStorage.getItem('ch_user'); if (u) V.user = JSON.parse(u); } catch (e) {}
 if (V.user) V.view = 'hoy';
 
@@ -3210,9 +3213,11 @@ A.pedirFichaje = (userId) => {
   if (esAdmin()) { avisar('Administración no ficha. Puedes ver y corregir los fichajes del equipo.'); return; }
   const uu = userById(userId);
   if (uu && uu.activo === false) { avisar('Empleado inactivo: no puede fichar.'); return; }
+  if (ficharPend && ficharPend.userId === userId) return A.ficharDeshacer();   // el botón dice «Deshacer»
   const f = fichajeAbierto(userId);
   V.sheet = { tipo: 'fichaje', userId, salida: !!f, propio: userId === V.user.id };
-  render();
+  // 1 toque (BEN-SIS-INF-001, fase 1): sin hoja de confirmar; se ficha con «Deshacer» 5 s.
+  return A.ficharYa();
 };
 A.cerrarSheet = () => { V.sheet = null; render(); };
 A.menuUsuario = () => { V.sheet = { tipo: 'menuUsuario' }; render(); };
@@ -3468,11 +3473,46 @@ A.confirmarFichaje = async (yaInformado) => {
     V.geoFirma = '';
     render(); return;
   }
-  const nombre = userById(userId).nombre;
   const hora = new Date().toISOString();
   V.sheet = { tipo: 'gpsEspera', salida }; render();
-  const donde = dondeDePos(await posicionAhora(10000));
+  const pos = await posicionAhora(10000);
   V.sheet = null; render();
+  return ficharConPosicion(userId, salida, hora, pos);
+};
+// Fichar en 1 toque: el fichaje espera 5 s con «Deshacer» (barra abajo) y,
+// mientras, se toma la posición. Pasados los 5 s (o al salir de la app) se
+// guarda igual que antes; «Deshacer» lo anula sin que llegue al servidor.
+// La primera vez sigue saliendo la comunicación de geolocalización.
+// (ficharPend se declara junto a V: render() lo lee.)
+A.ficharYa = async () => {
+  const { userId, salida, propio } = V.sheet;
+  if (ficharPend) await ficharPendGuardar();   // otro toque con uno en espera: se guarda el primero
+  if (propio && V.geoAvisoAhoraNo !== V.user.id && await geoAvisoPendiente()) return A.confirmarFichaje();
+  V.sheet = null;
+  const p = { userId, salida, hora: new Date().toISOString(), pos: posicionAhora(10000) };
+  p.t = setTimeout(() => ficharPendGuardar(), 5000);
+  ficharPend = p; render();
+};
+async function ficharPendGuardar() {
+  const p = ficharPend; if (!p) return;
+  ficharPend = null; clearTimeout(p.t); render();
+  await ficharConPosicion(p.userId, p.salida, p.hora, await p.pos);
+}
+A.ficharDeshacer = () => {
+  const p = ficharPend; if (!p) return;
+  ficharPend = null; clearTimeout(p.t);
+  toast(p.salida ? 'Salida anulada.' : 'Entrada anulada.'); render();
+};
+// Si la app se cierra o pasa a segundo plano durante los 5 s, se guarda ya.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') ficharPendGuardar(); });
+const ficharDeshacerHTML = () => {
+  if (!ficharPend) return '';
+  const n = ficharPend.userId === V.user.id ? '' : ' de ' + esc(userById(ficharPend.userId).nombre);
+  return `<div class="deshacer" role="status"><span class="grow">${ficharPend.salida ? 'Salida' : 'Entrada'}${n} a las ${hhmm(ficharPend.hora)}</span><button data-a="ficharDeshacer">Deshacer</button></div>`;
+};
+async function ficharConPosicion(userId, salida, hora, pos) {
+  const nombre = userById(userId).nombre;
+  const donde = dondeDePos(pos);
   if (!navigator.onLine) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora, donde);
   const empId = await empIdParaFichar(nombre);
   if (!empId) { avisar('Ese empleado no está vinculado en Supabase.'); return; }
@@ -3484,7 +3524,7 @@ A.confirmarFichaje = async (yaInformado) => {
       await refrescarDatos();
       toast(nombre + ' — salida ' + hhmm(cerrado.salida));
       // Jefes: tras cerrar el fichaje, acceso directo a imputar. (Admin no ficha.)
-      if (puedeCrear()) V.sheet = { tipo: 'trasSalida', userId };
+      if (puedeCrear() && !V.sheet) V.sheet = { tipo: 'trasSalida', userId };
     } else {
       const nuevo = await Bensol.db.ficharEntrada(empId, null, donde);
       await refrescarDatos();
@@ -3496,7 +3536,7 @@ A.confirmarFichaje = async (yaInformado) => {
     avisar('No se pudo fichar: ' + (e && e.message ? e.message : 'error'));
     await refrescarDatos(); render();
   }
-};
+}
 
 /* alta de obra (public.obras). La obra NO tiene lista de empleados. */
 A.nuevaObra = () => { V.draft = { cliente: '', dir: '', poblacion: '', email: '', categorias: [], categoriaOtra: '' }; V.crmBuscar = { texto: '', busy: false, hecho: false, error: null, filas: [] }; V.view = 'alta'; render(); };
@@ -4535,7 +4575,7 @@ function planHoyHTML() {
         ${f.direccion ? `<a class="pill grow" style="text-align:center;padding:9px" href="${esc(urlComoLlegar([f.direccion, f.poblacion].filter(Boolean).join(', ')))}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}
         ${obraById(f.obra_id) ? `<button class="pill grow" data-a="verObra" data-id="${f.obra_id}" style="padding:9px">Ver obra</button>` : ''}
       </div>
-      ${fecha === hoy && obraById(f.obra_id) ? (parteHoyDe(f.obra_id)
+      ${fecha === hoy && obraById(f.obra_id) && !puedeCrear() ? (parteHoyDe(f.obra_id)
         ? `<div class="tiny" style="margin-top:10px;color:var(--verde-o)">✓ Parte de hoy hecho: ${esc(parteHoyDe(f.obra_id).ref)}</div>`
         : `<button class="pill pill-verde" data-a="parteDePlan" data-id="${f.obra_id}" data-plan="${f.id}" style="margin-top:10px;padding:12px;width:100%;text-align:center">Hacer el parte de hoy</button>`) : ''}
     </div>`).join('');
@@ -4547,6 +4587,23 @@ function planHoyHTML() {
   return bloque(hoy, 'Hoy vas a')
     + (yaSeVeManana() || planifica() ? bloque(manana, 'Mañana vas a')
       : (tieneManana ? `<div class="tiny" style="margin:-2px 0 10px;text-align:center">Lo de mañana lo verás a partir de las ${HORA_VER_MANANA}:00.</div>` : ''));
+}
+// La obra que tengo planificada hoy (la primera): por defecto en el parte, la factura y el «+».
+const obraDeHoy = () => { const f = (V.planMio || []).find((x) => x.fecha === hoyISO() && obraById(x.obra_id)); return f ? f.obra_id : null; };
+// «Parte de hoy»: con obra planificada se abre ya con ella; sin plan, se elige.
+A.parteDeHoy = () => { const oid = obraDeHoy(); return oid ? A.nuevoParte(oid) : A.nuevoParteElegir(); };
+// Encargado: «Parte de hoy» y «Subir factura» arriba del todo en Hoy (BEN-SIS-INF-001, fase 1).
+function hoyAccionesHTML() {
+  if (!puedeCrear()) return '';
+  const oid = obraDeHoy(), o = oid ? obraById(oid) : null, hecho = oid ? parteHoyDe(oid) : null;
+  return `<div class="card row" data-a="parteDeHoy" style="cursor:pointer">
+      <div class="grow" style="min-width:0"><div class="lbl">Parte de hoy</div>
+      <div class="h2 ell" style="margin-top:6px">${o ? esc(nombreObra(o)) : 'Elige la obra'}</div>
+      <div class="tiny" style="margin-top:4px">${hecho ? '✓ Ya hecho: ' + esc(hecho.ref) + '. Toca para hacer otro.' : o ? 'Planificada hoy' : 'Hoy no tienes obra planificada'}</div></div>
+      <span class="pill pill-verde">Hacer parte</span>
+    </div>
+    ${facturaBotonHTML()}
+    <div style="height:12px"></div>`;
 }
 // El parte que ya hice hoy en esa obra, si lo hay.
 const parteHoyDe = (obraId) => S.partes.find((p) => p.obraId === obraId && p.fecha === hoyISO() && p.autorId === V.user.id && p.estado !== 'anulado') || null;
@@ -6733,6 +6790,7 @@ function render() {
   // Red de seguridad: si un sheet revienta al pintarse (p. ej. depende de
   // datos que cambiaron justo antes, como el usuario tras salir), que se
   // cierre solo en vez de dejar toda la pantalla congelada sin avisar.
+  if (V.user && ficharPend) html += ficharDeshacerHTML();
   if (V.sheet) { try { html += sheet(); } catch (e) { V.sheet = null; } }
   app.innerHTML = html;
   escenasAnimar();
@@ -6798,7 +6856,7 @@ const enFaena = () => /^p[123]$/.test(V.view)
   // lo perdió): calculando, guardando, con un resultado sin guardar o con un
   // conjunto a medias. El cartel espera a que se guarde o se cierre.
   || !!(V.presu && (V.presu.cargando || V.presu.guardando || (V.presu.datos && !V.presu.guardado) || Object.keys(V.presu.fusion || {}).length))
-  || !!V.presuSegBusy;
+  || !!V.presuSegBusy || !!ficharPend;
 let actualizacionPendiente = false;
 let cartelActualizarFn = null;
 window.addEventListener('pagehide', () => { if (/^p[123]$/.test(V.view) && V.draft) guardarBorradorParte(); });
@@ -6942,6 +7000,7 @@ function vHoy() {
   const dentroN = equipo().filter((x) => fichajeAbierto(x.id)).length;
   // Hasta que lleguen los fichajes no se sabe si está dentro: ni «Estás fuera» ni botón de fichar.
   const sabido = carga.fichajes === 'ok';
+  const pend = ficharPend && ficharPend.userId === u.id;   // fichado hace menos de 5 s: se puede deshacer
   return `<div class="semaforo" style="background:${dentro ? 'var(--verde)' : 'var(--tinta)'}">
     ${marcaBensol(true)}
     <div class="row" style="justify-content:space-between">
@@ -6955,10 +7014,11 @@ function vHoy() {
     <div style="font:400 14px/1.35 var(--sans);margin-top:7px;color:rgba(255,255,255,.55)">${dentro ? 'Entrada a las ' + hhmm(f.entrada) : sabido ? 'Sin fichar' : carga.fichajes === 'error' ? 'Sin conexión con el servidor' : 'Comprobando tu fichaje…'}</div>
     ${pendienteDeEnviar(u.id) ? '<div class="badge" style="margin-top:10px;background:var(--ambar);color:#1A1A1A">Pendiente de enviar</div>' : ''}
     ${!dentro && carga.fichajes === 'error' ? '<button class="btn" data-a="reintentarCarga" style="margin-top:20px;background:#fff;color:var(--tinta)">Reintentar</button>' : ''}
-    <button class="btn" data-a="pedirFichaje" data-id="${u.id}" ${dentro || sabido || carga.fichajes === 'error' ? '' : 'disabled'} style="margin-top:${!dentro && carga.fichajes === 'error' ? '10px' : '20px'};background:${dentro ? '#fff' : sabido || carga.fichajes === 'error' ? 'var(--verde)' : 'rgba(255,255,255,.16)'};color:${dentro ? 'var(--rojo)' : sabido || carga.fichajes === 'error' ? '#fff' : 'rgba(255,255,255,.6)'};box-shadow:0 6px 16px rgba(20,23,15,.2)">${dentro ? 'Fichar salida' : 'Fichar entrada'}</button>
+    ${pend ? `<button class="btn" data-a="ficharDeshacer" style="margin-top:20px;background:#fff;color:var(--tinta);box-shadow:0 6px 16px rgba(20,23,15,.2)">Deshacer ${ficharPend.salida ? 'salida' : 'entrada'} · ${hhmm(ficharPend.hora)}</button>` : `<button class="btn" data-a="pedirFichaje" data-id="${u.id}" ${dentro || sabido || carga.fichajes === 'error' ? '' : 'disabled'} style="margin-top:${!dentro && carga.fichajes === 'error' ? '10px' : '20px'};background:${dentro ? '#fff' : sabido || carga.fichajes === 'error' ? 'var(--verde)' : 'rgba(255,255,255,.16)'};color:${dentro ? 'var(--rojo)' : sabido || carga.fichajes === 'error' ? '#fff' : 'rgba(255,255,255,.6)'};box-shadow:0 6px 16px rgba(20,23,15,.2)">${dentro ? 'Fichar salida' : 'Fichar entrada'}</button>`}
   </div>
   <div class="hoja"><div class="hoja-contenido">
     ${misDocsAvisoHTML()}
+    ${hoyAccionesHTML()}
     ${V.firmaPendiente ? `<div class="card" data-a="firmarMesPendiente" style="margin-bottom:12px;cursor:pointer;box-shadow:0 0 0 1.5px var(--ambar),var(--sh)">
       <div class="row g8"><span class="dot" style="width:8px;height:8px;background:var(--ambar)"></span><span class="lbl" style="color:var(--ambar-o)">Te faltan por firmar</span></div>
       <div class="h2" style="margin-top:9px">Las horas de ${esc(mesLargo(V.firmaPendiente))}</div>
@@ -6987,15 +7047,8 @@ function vHoy() {
         <span class="dot" style="background:${fx ? 'var(--verde)' : 'rgba(20,23,15,.22)'}"></span>
         <div class="grow"><div style="font:500 15px/1.1 var(--sans)">${esc(x.nombre)}</div>
         <div class="tiny" style="margin-top:4px">${fx ? 'Entrada ' + hhmm(fx.entrada) + ' · ' + durMin(minEntre(fx.entrada, new Date().toISOString())) : (minutosDia(x.id, hoyISO()) ? 'Hoy ' + durMin(minutosDia(x.id, hoyISO())) + ' · fuera' : 'Sin fichar')}</div></div>
-        <button class="pill ${fx ? '' : 'pill-verde'}" data-a="pedirFichaje" data-id="${x.id}">${fx ? 'Salida' : 'Entrada'}</button>
-      </div>`; }).join('')}</div>
-
-    ${S.obras.length ? `<div class="card row" data-a="nuevoParteElegir" style="margin-top:14px;background:var(--tinta);cursor:pointer">
-      <div class="grow"><div style="font:600 16px/1 var(--sans);color:#fff">Nuevo parte de trabajo</div>
-      <div class="tiny" style="color:rgba(255,255,255,.5);margin-top:6px">Selecciona una obra</div></div>
-      <div class="av" style="width:28px;height:28px;background:var(--ambar);color:var(--tinta);font-size:16px">+</div>
-    </div>` : ''}
-    ${facturaBotonHTML()}`
+        <button class="pill ${fx ? '' : 'pill-verde'}" data-a="pedirFichaje" data-id="${x.id}">${ficharPend && ficharPend.userId === x.id ? 'Deshacer' : fx ? 'Salida' : 'Entrada'}</button>
+      </div>`; }).join('')}</div>`
     : ((V.planMio || []).some((f) => f.fecha === hoyISO()) ? '' : `<div style="margin-top:16px;padding:15px;border-radius:16px;border:1px dashed var(--l2);font:400 13px/1.5 var(--sans);color:var(--t2)">Los partes de trabajo los crea el jefe de obra, o tú mismo el día que estés planificado en una obra. Lo que siempre toca es fichar bien tus horas.</div>`)}
   </div></div>`;
 }
@@ -7014,7 +7067,8 @@ function vHoyAdmin(u) {
   </div>
   <div class="hoja"><div class="hoja-contenido">
     ${controlHorarioTarjetaHTML()}
-    <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin-bottom:10px">Equipo ahora</div>
+    ${facturaBotonHTML()}
+    <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin:16px 0 10px">Equipo ahora</div>
     <div class="col g8">${carga.fichajes !== 'ok' ? estadoCargaHTML('fichajes') : equipo().map((x) => {
       const fx = fichajeAbierto(x.id);
       return `<div class="card row" data-a="abrirEmpleado" data-id="${x.id}" style="padding:12px 14px;cursor:pointer">
@@ -7036,7 +7090,6 @@ function vHoyAdmin(u) {
         ${t('horas', 'Horas / imputaciones', 'Ver →')}
       </div>`;
     })()}
-    ${facturaBotonHTML()}
   </div></div>`;
 }
 
@@ -11964,7 +12017,7 @@ const facturaCamposDe = (f) => ({
 });
 A.facturaNueva = () => {
   if (!esComercial()) return;
-  V.sheet = { tipo: 'factura', paso: 'elegir', archivos: [], campos: { obra_id: '' }, busy: false };
+  V.sheet = { tipo: 'factura', paso: 'elegir', archivos: [], campos: { obra_id: obraDeHoy() || '' }, busy: false };
   render();
 };
 A.facturaAnadir = (modo) => {
@@ -16767,19 +16820,6 @@ function sheet() {
       </div>
     </div></div>`;
   }
-  if (s.tipo === 'fichaje') {
-    const n = userById(s.userId).nombre;
-    return `<div class="sheet"><div>
-      <div class="av" style="width:52px;height:52px;font-size:22px;background:${s.salida ? '#f7eae6;color:var(--rojo)' : '#e3efe5;color:var(--verde-o)'}">?</div>
-      <div style="font:600 25px/1.15 var(--cond);margin-top:16px">${s.propio ? (s.salida ? '¿Fichar tu salida?' : '¿Fichar tu entrada?') : (s.salida ? '¿Fichar la salida de ' + esc(n) + '?' : '¿Fichar la entrada de ' + esc(n) + '?')}</div>
-      <div class="sub" style="margin-top:8px">${s.salida ? 'Se registrará la salida a las ' + hhmm(new Date().toISOString()) + '. Queda registrada; solo un jefe o administración pueden corregirla.' : 'Se registrará la entrada a las ' + hhmm(new Date().toISOString()) + '.'}</div>
-      <div class="tiny" style="margin-top:6px">Se toma la ubicación del móvil solo en este momento.</div>
-      <div class="row g8" style="margin-top:20px">
-        <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:99px">Cancelar</button>
-        <button class="btn ${s.salida ? 'btn-rojo' : 'btn-verde'}" data-a="confirmarFichaje" style="font-size:14px">${s.salida ? 'Sí, fichar salida' : 'Sí, fichar entrada'}</button>
-      </div>
-    </div></div>`;
-  }
   if (s.tipo === 'envioParte') {
     const p = S.partes.find((x) => x.id === s.id) || {};
     return `<div class="sheet"><div>
@@ -17766,9 +17806,10 @@ document.addEventListener('click', (e) => {
   if (a === 'exportarHorasObraCSV') return A.exportarHorasObraCSV();
   if (a === 'pedirFichaje') { e.stopPropagation(); return A.pedirFichaje(d.id); }
   if (a === 'cerrarSheet') return A.cerrarSheet();
-  if (a === 'confirmarFichaje') return A.confirmarFichaje();
+  if (a === 'ficharDeshacer') return A.ficharDeshacer();
   if (a === 'imputarTrasSalida') return A.imputarTrasSalida(d.id);
   if (a === 'nuevoParteElegir') return A.nuevoParteElegir();
+  if (a === 'parteDeHoy') return A.parteDeHoy();
   if (a === 'nuevoParte') { e.stopPropagation(); return A.nuevoParte(d.id); }
   if (a === 'togglePersona') return A.togglePersona(d.id);
   if (a === 'abrirHorasGrupo') return A.abrirHorasGrupo();
