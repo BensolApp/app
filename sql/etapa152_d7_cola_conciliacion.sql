@@ -62,6 +62,9 @@ select f.id factura_id, f.marca, f.proveedor, f.numero, f.fecha, f.base, f.iva, 
  where f.marca = 'BENSOL' and f.estado <> 'pendiente_revision' and coalesce(f.total, 0) <> 0
    and not exists (select 1 from public.teso_gastos g where g.factura_id = f.id);
 
+revoke all on public.v_conciliacion_propuestas, public.v_facturas_sin_gasto from anon;
+grant select on public.v_conciliacion_propuestas, public.v_facturas_sin_gasto to authenticated;
+
 create or replace function public.teso_conciliar_lote(p_pares jsonb) returns jsonb
 language plpgsql security invoker set search_path = '' as $$
 declare

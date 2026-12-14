@@ -43,6 +43,9 @@ select f.id fichaje_id, f.empleado_id, coalesce(e.nombre_completo, e.nombre) tra
   join public.empleados e on e.id = f.empleado_id
   left join public.obras o on o.id = f.obra_id;
 
+revoke all on public.v_registro_jornada from anon;
+grant select on public.v_registro_jornada to authenticated;
+
 create or replace function public.anular_fichaje(p_id uuid, p_motivo text) returns public.fichajes
 language plpgsql security definer set search_path = '' as $$
 declare v_f public.fichajes; v_c text := nullif(btrim(coalesce(p_motivo, '')), '');
