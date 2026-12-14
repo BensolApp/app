@@ -4,15 +4,31 @@
 -- Qué hace (aditiva; no toca filas existentes):
 --   teso_gasto_lineas: + motivo_general. Check nuevo NOT VALID teso_gasto_lineas_general_chk: si es
 --     «Estructura / general», sin obra y con motivo (>= 3 letras). Junto con obra_o_general (etapa150) =
---     cada línea nueva o editada tiene obra, o es general con motivo. Las 59 líneas «general» antiguas sin
---     motivo no rompen; se piden al editarlas. Validar cuando la cola «Sin obra» esté limpia.
+--     cada línea nueva o editada tiene obra, o es general con motivo. Las líneas «general» antiguas sin
+--     motivo no rompen; se pide el motivo al editarlas. Validar cuando la cola «Sin obra» esté limpia.
 --   teso_linea_cuenta_pgc(): misma función y trigger de etapa150; solo añade 629 si la categoría no tiene mapeo.
 --   facturas_recibidas (solo BENSOL): imputacion, motivo_general y categoria. Al pasar de
 --     «pendiente de revisión» a revisada (o al cambiar la obra o la imputación) son obligatorias.
 --     Las de Marès no se tocan (otra empresa, otra app).
 -- Permisos: no cambia RLS (teso_gasto_lineas solo es_admin(); facturas_recibidas como estaba). anon sin acceso.
--- Verificación: 0 líneas nuevas sin obra ni general; 0 líneas nuevas sin cuenta_pgc;
---   cuando la cola esté a 0: alter table public.teso_gasto_lineas add column if not exists motivo_general text;
+-- Verificación: 0 líneas nuevas sin obra ni general; 0 líneas nuevas sin cuenta_pgc; un solo trigger
+--   de cuenta_pgc en teso_gasto_lineas. Cuando la cola esté a 0:
+--   alter table public.teso_gasto_lineas validate constraint teso_gasto_lineas_obra_o_general;
+--   alter table public.teso_gasto_lineas validate constraint teso_gasto_lineas_general_chk;
+-- DOWN (deja etapa150_d5 como estaba):
+--   drop trigger if exists trg_facturas_recibidas_imputacion on public.facturas_recibidas;
+--   drop function if exists public.facturas_recibidas_imputacion();
+--   alter table public.facturas_recibidas drop column if exists imputacion, drop column if exists motivo_general, drop column if exists categoria;
+--   alter table public.teso_gasto_lineas drop constraint if exists teso_gasto_lineas_general_chk, drop column if exists motivo_general;
+--   create or replace function public.teso_linea_cuenta_pgc() returns trigger language plpgsql set search_path = '' as $$
+--   begin
+--     if new.cuenta_pgc is null or new.cuenta_pgc = '' then
+--       select m.cuenta_pgc into new.cuenta_pgc from public.teso_pgc_mapeo m where m.categoria = new.categoria;
+--     end if;
+--     return new;
+--   end $$;
+
+alter table public.teso_gasto_lineas add column if not exists motivo_general text;
 alter table public.teso_gasto_lineas
   add constraint teso_gasto_lineas_general_chk check (
     imputacion <> 'general' or (obra_id is null and length(btrim(coalesce(motivo_general, ''))) >= 3)) not valid;
@@ -26,46 +42,6 @@ begin
   return new;
 end $$;
 revoke execute on function public.teso_linea_cuenta_pgc() from public, anon;
-
-alter table public.facturas_recibidas drop column if exists imputacion, drop column if exists motivo_general, drop column if exists categoria;
---   alter table public.teso_gasto_lineas drop constraint if exists teso_gasto_lineas_general_chk, drop column if exists motivo_general;
---   create or replace function public.teso_linea_cuenta_pgc() returns trigger language plpgsql set search_path = '' as $$
---   begin
---     if new.cuenta_pgc is null or new.cuenta_pgc = '' then
---       select m.cuenta_pgc into new.cuenta_pgc from public.teso_pgc_mapeo m where m.categoria = new.categoria;
---     end if;
---     return new;
---   end $$;
-
-alter table public.teso_gasto_lineas validate constraint teso_gasto_lineas_imputada_chk;
--- DOWN:
---   drop trigger if exists trg_facturas_recibidas_imputacion on public.facturas_recibidas;
---   drop function if exists public.facturas_recibidas_imputacion();
---   alter table public.facturas_recibidas drop column if exists imputacion, drop column if exists motivo_general, drop column if exists categoria;
---   drop trigger if exists trg_teso_linea_cuenta_pgc on public.teso_gasto_lineas;
---   drop function if exists public.teso_linea_cuenta_pgc();
---   alter table public.teso_gasto_lineas drop constraint if exists teso_gasto_lineas_imputada_chk,
---     drop column if exists imputacion, drop column if exists motivo_general;
-
-alter table public.teso_gasto_lineas
-  add column if not exists imputacion text not null default 'obra' check (imputacion in ('obra', 'general')),
-  add column if not exists motivo_general text;
-alter table public.teso_gasto_lineas
-  add constraint teso_gasto_lineas_imputada_chk check (
-    case when imputacion = 'general' then obra_id is null and length(btrim(coalesce(motivo_general, ''))) >= 3
-         else obra_id is not null end) not valid;
-
-create or replace function public.teso_linea_cuenta_pgc() returns trigger
-language plpgsql security invoker set search_path = '' as $$
-begin
-  if new.cuenta_pgc is null or btrim(new.cuenta_pgc) = '' then
-    new.cuenta_pgc := coalesce((select m.cuenta_pgc from public.teso_pgc_mapeo m where m.categoria = new.categoria), '629');
-  end if;
-  return new;
-end $$;
-revoke all on function public.teso_linea_cuenta_pgc() from public, anon;
-create trigger trg_teso_linea_cuenta_pgc before insert or update of categoria, cuenta_pgc
-  on public.teso_gasto_lineas for each row execute function public.teso_linea_cuenta_pgc();
 
 alter table public.facturas_recibidas
   add column if not exists imputacion text check (imputacion in ('obra', 'general')),
