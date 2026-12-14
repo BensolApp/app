@@ -31,6 +31,7 @@ Las migraciones SQL y el código de las Edge Functions **no están en este repos
 - `bc3-import.js`: lector de BC3 (FIEBDC-3) para importar bases de precios desde la app. `partidas-calc.js`: precio de una partida con exclusión de materiales («sin suministro»).
 - `firmar.html`: página pública donde el cliente ve y firma el presupuesto (por token en la URL).
 - `vendor/`: html2canvas, jsPDF y pdf-lib autoalojados (sin CDN).
+- `admin/`: **panel de Administración** (app.bensolic.es/admin, escritorio, solo rol `admin`). Vite + Preact: código en `admin/src/`, build publicado en `admin/index.html` + `admin/assets/` (se sube al repo; Pages no compila). Usa el mismo `supabase-client.js` (misma sesión) y los módulos `tesoreria.js` y `facturas-recibidas.js`, que se empaquetan: si cambian, `cd admin && npm ci && npm run build` y subir el resultado (la Action `panel-admin.yml` lo comprueba en cada PR). **Todo lo nuevo del ERP va al panel, no a `index.html`.**
 
 ## Roles
 
