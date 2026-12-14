@@ -1,0 +1,201 @@
+// Tesorería (solo Administración): lee el extracto .xlsx en el navegador,
+// propone la clasificación de cada movimiento y guarda en las tablas teso_*
+// (etapa133). El archivo no sale del dispositivo: solo se guardan las filas.
+
+export const TIPOS = {
+  material: 'Material', subcontrata: 'Subcontrata', nomina: 'Nómina', adelanto: 'Adelanto',
+  tributos: 'Tributos', alquiler: 'Alquiler', prestamo_socio: 'Préstamo del socio a la empresa',
+  prestamo_a_socio: 'Préstamo de la empresa al socio', devolucion_socio: 'Devolución al socio',
+  cobro_cliente: 'Cobro de cliente', traspaso: 'Traspaso entre cuentas', banco: 'Comisiones e intereses', personal: 'Gasto personal (no es de la empresa)', otro: 'Otro',
+};
+export const TIPOS_TERCERO = {
+  proveedor: 'Proveedor', subcontrata: 'Subcontrata', trabajador: 'Trabajador', socio: 'Socio',
+  organismo: 'Organismo', cliente: 'Cliente', otro: 'Otro',
+};
+const TIPO_POR_TERCERO = { proveedor: 'material', subcontrata: 'subcontrata', trabajador: 'nomina', organismo: 'tributos', cliente: 'cobro_cliente' };
+
+export const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/* --- lector mínimo de .xlsx (zip + XML) ------------------------------------ */
+async function inflar(bytes) {
+  const s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
+async function archivosZip(buf) {
+  const b = new Uint8Array(buf), v = new DataView(buf);
+  if (b.length < 22 || v.getUint32(0, true) !== 0x04034b50) throw new Error('El archivo no es un .xlsx. Descarga el extracto en formato Excel (.xlsx).');
+  let fin = b.length - 22;
+  while (fin >= 0 && v.getUint32(fin, true) !== 0x06054b50) fin--;
+  if (fin < 0) throw new Error('El archivo .xlsx está dañado.');
+  const n = v.getUint16(fin + 10, true);
+  let p = v.getUint32(fin + 16, true);
+  const txt = new TextDecoder();
+  const lista = new Map();
+  for (let i = 0; i < n; i++) {
+    const metodo = v.getUint16(p + 10, true), tam = v.getUint32(p + 20, true);
+    const ln = v.getUint16(p + 28, true), le = v.getUint16(p + 30, true), lc = v.getUint16(p + 32, true);
+    const local = v.getUint32(p + 42, true);
+    lista.set(txt.decode(b.subarray(p + 46, p + 46 + ln)), { metodo, tam, local });
+    p += 46 + ln + le + lc;
+  }
+  return async (nombre) => {
+    const e = lista.get(nombre); if (!e) return null;
+    const ini = e.local + 30 + v.getUint16(e.local + 26, true) + v.getUint16(e.local + 28, true);
+    const datos = b.subarray(ini, ini + e.tam);
+    return txt.decode(e.metodo === 0 ? datos : await inflar(datos));
+  };
+}
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const desescapar = (s) => s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, c) => (c[0] === '#'
+  ? String.fromCodePoint(c[1].toLowerCase() === 'x' ? parseInt(c.slice(2), 16) : parseInt(c.slice(1), 10))
+  : (ENT[c] ?? m)));
+const textoDe = (xml) => { let s = ''; for (const m of xml.replace(/<rPh[\s\S]*?<\/rPh>/g, '').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)) s += m[1]; return desescapar(s); };
+const columna = (ref) => { let n = 0; for (const ch of ref) { if (ch < 'A' || ch > 'Z') break; n = n * 26 + ch.charCodeAt(0) - 64; } return n - 1; };
+
+// Devuelve la primera hoja como filas de celdas (texto o número).
+export async function leerXlsx(archivo) {
+  const leer = await archivosZip(await archivo.arrayBuffer());
+  const hoja = await leer('xl/worksheets/sheet1.xml');
+  if (!hoja) throw new Error('No encuentro la hoja de datos en el .xlsx.');
+  const compartidas = [];
+  for (const m of ((await leer('xl/sharedStrings.xml')) || '').matchAll(/<si\/>|<si>([\s\S]*?)<\/si>/g)) compartidas.push(textoDe(m[1] || ''));
+  const filas = [];
+  for (const f of hoja.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
+    const fila = [];
+    for (const c of f[1].matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const ref = (c[1].match(/\br="([A-Z]+)\d+"/) || [])[1];
+      const t = (c[1].match(/\bt="(\w+)"/) || [])[1];
+      const cuerpo = c[2] || '';
+      const v = (cuerpo.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+      let val = null;
+      if (t === 'inlineStr') val = textoDe(cuerpo);
+      else if (v == null) val = null;
+      else if (t === 's') val = compartidas[Number(v)] ?? '';
+      else if (t === 'str' || t === 'e') val = desescapar(v);
+      else val = Number(v);
+      fila[ref ? columna(ref) : fila.length] = val;
+    }
+    filas.push(fila);
+  }
+  return filas;
+}
+
+/* --- extracto bancario ------------------------------------------------------ */
+const iso = (d) => d.toISOString().slice(0, 10);
+function fecha(v) {
+  if (typeof v === 'number') return iso(new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000));
+  const s = String(v ?? '').trim();
+  let m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/);
+  if (m) return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? m[0] : null;
+}
+export function numero(v) {
+  if (typeof v === 'number') return v;
+  let s = String(v ?? '').replace(/[^\d,.-]/g, '');
+  if (!s) return NaN;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  return Number(s);
+}
+const COLUMNAS = [
+  ['f_operacion', /^(f\.?|fecha)( de)? ?operacion|^fecha$/], ['f_valor', /valor/], ['ordenante', /ordenante/],
+  ['concepto', /^concepto$/], ['importe', /^importe/], ['saldo', /^saldo/],
+];
+// filas de leerXlsx → { ibanFin, movs: [{ f_operacion, f_valor, concepto, ordenante, importe, saldo, huella }] }
+export function parsearExtracto(filas) {
+  let cab = -1; const col = {};
+  for (let i = 0; i < Math.min(filas.length, 40) && cab < 0; i++) {
+    const n = (filas[i] || []).map(norm);
+    if (!n.some((x) => /^importe/.test(x)) || !n.some((x) => COLUMNAS[0][1].test(x))) continue;
+    cab = i;
+    n.forEach((x, j) => { const c = COLUMNAS.find(([k, re]) => col[k] == null && re.test(x)); if (c) col[c[0]] = j; });
+  }
+  if (cab < 0 || col.concepto == null) throw new Error('No reconozco el formato del extracto (faltan las columnas F. operación, Concepto e Importe).');
+  const cabecera = filas.slice(0, cab).flat().join(' ');
+  const iban = (cabecera.match(/ES\d{2}(?:\s?\d{4}){5}/) || [''])[0].replace(/\s/g, '');
+  const vistos = {};
+  const movs = [];
+  for (const f of filas.slice(cab + 1)) {
+    if (!f) continue;
+    const f_operacion = fecha(f[col.f_operacion]), importe = numero(f[col.importe]);
+    if (!f_operacion || !Number.isFinite(importe)) continue;
+    const saldo = col.saldo == null ? NaN : numero(f[col.saldo]);
+    const m = {
+      f_operacion, f_valor: col.f_valor == null ? null : fecha(f[col.f_valor]),
+      concepto: String(f[col.concepto] ?? '').trim(), ordenante: col.ordenante == null ? '' : String(f[col.ordenante] ?? '').trim(),
+      importe: Math.round(importe * 100) / 100, saldo: Number.isFinite(saldo) ? Math.round(saldo * 100) / 100 : null,
+    };
+    const clave = [m.f_operacion, m.importe.toFixed(2), m.saldo ?? '', norm(m.concepto), norm(m.ordenante)].join('|');
+    vistos[clave] = (vistos[clave] || 0) + 1;
+    m.huella = vistos[clave] > 1 ? clave + '#' + vistos[clave] : clave;
+    movs.push(m);
+  }
+  return { ibanFin: iban.slice(-4), movs };
+}
+
+/* --- clasificación automática ----------------------------------------------- */
+// reglas → alias de terceros → factura recibida del mismo importe → nombre de obra.
+// obras: [{ id, claves: [textos] }]. Devuelve solo los campos que propone;
+// `porRegla` indica que una regla guardada lo ha decidido (no hace falta revisar).
+export function proponer(m, { reglas = [], terceros = [], obras = [], facturas = [] }) {
+  const txt = norm(m.concepto + ' ' + m.ordenante);
+  const p = {};
+  const r = reglas.find((x) => txt.includes(norm(x.patron)));
+  if (r) { p.porRegla = true; for (const k of ['tipo', 'tercero_id', 'obra_id']) if (r[k]) p[k] = r[k]; }
+  if (!p.tercero_id) {
+    const t = terceros.find((x) => [x.nombre, ...(x.alias || [])].some((a) => norm(a).length >= 3 && txt.includes(norm(a))));
+    if (t) { p.tercero_id = t.id; if (!p.tipo && TIPO_POR_TERCERO[t.tipo]) p.tipo = TIPO_POR_TERCERO[t.tipo]; }
+  }
+  if (m.importe < 0) {
+    const fs = facturasDelImporte(facturas, m.importe);
+    if (fs.length === 1) { p.factura_id = fs[0].id; if (!p.obra_id && fs[0].obra_id) p.obra_id = fs[0].obra_id; if (fs[0].base != null) p.base = Number(fs[0].base); }
+  }
+  if (!p.obra_id) {
+    const os = obras.filter((o) => (o.claves || []).some((c) => norm(c).length >= 4 && txt.includes(norm(c))));
+    if (os.length === 1) p.obra_id = os[0].id;
+  }
+  return p;
+}
+export const facturasDelImporte = (facturas, importe) => facturas.filter((f) => f.total != null && Math.abs(Number(f.total) + importe) < 0.011);
+
+/* --- datos -------------------------------------------------------------------- */
+const ok = ({ data, error }) => { if (error) throw error; return data; };
+
+export async function cargar(supabase, marca = 'BENSOL') {
+  const [cuentas, terceros, reglas] = await Promise.all([
+    supabase.from('teso_cuentas').select('*').eq('marca', marca).eq('activo', true).order('creado_en'),
+    supabase.from('teso_terceros').select('*').eq('marca', marca).eq('activo', true).order('nombre'),
+    supabase.from('teso_reglas').select('*').eq('marca', marca).order('creado_en'),
+  ]);
+  return { cuentas: ok(cuentas), terceros: ok(terceros), reglas: ok(reglas) };
+}
+// tabla: 'cuentas' | 'terceros' | 'reglas' | 'movimientos'
+export async function guardar(supabase, tabla, fila) {
+  const { id, ...campos } = fila;
+  const t = supabase.from('teso_' + tabla);
+  return ok(await (id ? t.update(campos).eq('id', id) : t.insert(campos)).select().single());
+}
+export async function borrar(supabase, tabla, id) {
+  ok(await supabase.from('teso_' + tabla).delete().eq('id', id));
+}
+export async function movimientos(supabase, { cuentaId, estado, limite = 300 }) {
+  return ok(await supabase.from('teso_movimientos').select('*').eq('cuenta_id', cuentaId).eq('estado', estado)
+    .order('f_operacion', { ascending: false }).order('creado_en', { ascending: false }).limit(limite));
+}
+export async function huellasGuardadas(supabase, cuentaId, desde, hasta) {
+  const filas = ok(await supabase.from('teso_movimientos').select('huella').eq('cuenta_id', cuentaId)
+    .gte('f_operacion', desde).lte('f_operacion', hasta).limit(10000));
+  return new Set(filas.map((f) => f.huella));
+}
+// movs: filas listas para teso_movimientos (sin cuenta ni importación). Devuelve cuántas se guardan.
+export async function importar(supabase, { cuentaId, archivo, filas, movs }) {
+  if (!movs.length) return 0;
+  const fechas = movs.map((m) => m.f_operacion).sort();
+  const imp = ok(await supabase.from('teso_importaciones')
+    .insert({ cuenta_id: cuentaId, archivo, desde: fechas[0], hasta: fechas[fechas.length - 1], filas, nuevas: movs.length }).select().single());
+  for (let i = 0; i < movs.length; i += 500) {
+    ok(await supabase.from('teso_movimientos')
+      .upsert(movs.slice(i, i + 500).map((m) => ({ ...m, cuenta_id: cuentaId, importacion_id: imp.id })), { onConflict: 'cuenta_id,huella', ignoreDuplicates: true }));
+  }
+  return movs.length;
+}

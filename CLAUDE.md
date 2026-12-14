@@ -70,6 +70,7 @@ Negro `#1A1A1A`; amarillo `#FABF10` solo en acentos y TOTAL; gris de etiquetas `
 - Etapas 110, 117, 118, 119 y 120 aplicadas. Queda: desplegar `presupuesto-cliente` con la propuesta de `supabase/functions/presupuesto-cliente/index.ts` (comparar antes con `get_edge_function`); `enviar-parte` aún pone «cliente no presente» cuando no hay firma (usar `datos.conformidad`); fichaje sin red: hora del servidor o del móvil (decidir).
 - Drive: las carpetas por obra que crean `parte-drive`/`factura-recibida` quedan sueltas en la raíz de partes (p. ej. «Finca limonada»); decidir estructura.
 
+- Tesorería (solo Administración; rama `claude/tesoreria`): `sql/etapa133_tesoreria.sql` **sin aplicar** (tablas `teso_*`, probada con ROLLBACK), `tesoreria.js` (lector .xlsx en el navegador + clasificación) y pantalla en el menú de perfil. Falta: OK del dueño para aplicar la 133 y fusionar; probar con un extracto real; PR 2 con adelantos (apunte manual al hacer la transferencia), cuenta corriente del socio y coste de tesorería en `v_obra_margen`.
 - Importar la base de precios del colegio (COAATMCA 2026) desde la app y probar un presupuesto completo de principio a fin.
 - Probar en uso real: firma de presupuesto, envío de presupuesto y de parte, visita nueva con la toma de datos por capítulos, obra nueva con categorías BENSOL.
 - Precargar el buscador de partidas con los capítulos de la visita (`capitulosDeFicha`).
