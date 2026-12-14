@@ -21,6 +21,7 @@ export function App() {
   const [error, setError] = useState('');
   const [ruta, setRuta] = useState(leerRuta());
   const [paleta, setPaleta] = useState(false);
+  const [enLinea, setEnLinea] = useState(navigator.onLine);
 
   const recargar = async () => { try { setBase(await cargarBase()); } catch (e) { setError(e.message); } };
   useEffect(() => {
@@ -28,8 +29,9 @@ export function App() {
     const { data } = supabase.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') setAcc({ estado: 'sin_sesion' }); });
     const h = () => setRuta(leerRuta());
     const k = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaleta(true); } };
-    addEventListener('hashchange', h); addEventListener('keydown', k);
-    return () => { data.subscription.unsubscribe(); removeEventListener('hashchange', h); removeEventListener('keydown', k); };
+    const red = () => setEnLinea(navigator.onLine);
+    addEventListener('hashchange', h); addEventListener('keydown', k); addEventListener('online', red); addEventListener('offline', red);
+    return () => { data.subscription.unsubscribe(); removeEventListener('hashchange', h); removeEventListener('keydown', k); removeEventListener('online', red); removeEventListener('offline', red); };
   }, []);
 
   if (error && !base) return <Aviso titulo="No se pudo cargar">{error}</Aviso>;
@@ -39,10 +41,10 @@ export function App() {
 
   return (
     <div class="marco">
-      <nav class="lateral">
+      <nav class="lateral" aria-label="Módulos">
         <a class="logo" href="#/tesoreria/movimientos"><img src="/logo-trans.png?v=5" alt="BENSOL" /></a>
         <div class="lateral-etq">Administración</div>
-        {MENU.map((m) => <a href={m.h} class={'menu' + (ruta.mod === m.mod ? ' on' : '')}>{m.t}</a>)}
+        {MENU.map((m) => <a href={m.h} class={'menu' + (ruta.mod === m.mod ? ' on' : '')} aria-current={ruta.mod === m.mod ? 'page' : undefined}>{m.t}</a>)}
         <a class="menu menu-app" href="/">Volver a la app</a>
       </nav>
       <main class="principal">
@@ -50,6 +52,7 @@ export function App() {
           <button class="buscador" onClick={() => setPaleta(true)}>Buscar facturas, gastos o módulos <Kbd>Ctrl K</Kbd></button>
           <span class="usuario">{acc.emp.nombre}</span>
         </div>
+        {!enLinea && <div class="aviso sin-red" role="status">Sin conexión: puedes consultar lo cargado; los cambios no se guardarán hasta que vuelva la red.</div>}
         {error && <div class="aviso aviso-error">{error}</div>}
         {!base ? <div class="vacio">Cargando datos…</div>
           : ruta.mod === 'facturas' ? <Facturas key={ruta.foco} base={base} recargar={recargar} foco={ruta.foco} />
@@ -90,7 +93,7 @@ function Paleta({ base, cerrar }) {
   };
   return (
     <div class="paleta-fondo" onClick={cerrar}>
-      <div class="paleta" onClick={(e) => e.stopPropagation()}>
+      <div class="paleta" role="dialog" aria-modal="true" aria-label="Buscar" onClick={(e) => e.stopPropagation()}>
         <input ref={ref} value={q} placeholder="Proveedor, número, importe o módulo…" onInput={(e) => { setQ(e.target.value); setI(0); }} onKeyDown={tecla} />
         <ul>
           {res.map((r, j) => <li class={j === i ? 'sel' : ''} onMouseEnter={() => setI(j)} onClick={() => ir(r)}><span>{r.t}</span>{r.d && <span class="sub">{r.d}</span>}</li>)}
