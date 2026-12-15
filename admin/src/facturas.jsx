@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { fr, teso } from './datos.js';
 import { eur, fecha, trimestre, nombreObra, porId } from './util.js';
-import { Tabla, Dato, EnlaceDrive } from './comun.jsx';
+import { Dato, EnlaceDrive, Dividido, Visor, urlVisor, useTeclas } from './comun.jsx';
+import { TablaPro } from './tablapro.jsx';
 
 // El pago no se marca a mano: sale de la conciliación con el banco (v_factura_pago, etapa141).
 const PAGO = { pendiente: 'Sin pagar', parcial: 'Pago parcial', pagada: 'Pagada' };
+const num = (n) => (n == null || n === '' ? null : Number(n));
 
 export function Facturas({ base, recargar, foco }) {
   const trims = useMemo(() => [...new Set(base.facturas.map((f) => trimestre(f.fecha)).filter(Boolean))].sort().reverse(), [base]);
@@ -13,6 +15,7 @@ export function Facturas({ base, recargar, foco }) {
   const [conGasto, setConGasto] = useState('');
   const [texto, setTexto] = useState('');
   const [sel, setSel] = useState(foco || null);
+  const [visor, setVisor] = useState(false);
   const gastoDe = useMemo(() => new Map(base.gastos.filter((g) => g.factura_id).map((g) => [g.factura_id, g])), [base]);
 
   const filas = useMemo(() => {
@@ -24,8 +27,12 @@ export function Facturas({ base, recargar, foco }) {
       .sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
   }, [base, trim, estado, conGasto, texto]);
   useEffect(() => { if (!filas.some((f) => f.id === sel)) setSel((filas[0] || {}).id || null); }, [filas]);
+  const obraDe = (x) => (x.imputacion === teso.GENERAL ? 'Estructura / general' : nombreObra(porId(base.obras, x.obra_id)));
   const suma = (k) => filas.reduce((a, f) => a + (Number(f[k]) || 0), 0);
   const f = porId(filas, sel);
+  const pdf = visor && f && urlVisor(f.drive_url);
+  useTeclas({ escape: () => setVisor(false) }, []);
+  const ponFiltros = (x) => { setTrim(x.trim ?? ''); setEstado(x.estado ?? ''); setConGasto(x.conGasto ?? ''); setTexto(x.texto ?? ''); };
 
   return (
     <>
@@ -43,25 +50,31 @@ export function Facturas({ base, recargar, foco }) {
         </select>
         <input class="buscar" placeholder="Filtrar por proveedor, número, CIF o importe" value={texto} onInput={(e) => setTexto(e.target.value)} />
       </div>
-      <div class="dividido">
-        <Tabla filas={filas} sel={sel} onSel={setSel} vacio="No hay facturas con este filtro."
+      <Dividido visor={pdf && <Visor url={pdf} titulo={`${f.proveedor || 'Factura'} ${f.numero || ''}`} cerrar={() => setVisor(false)} />}>
+        <TablaPro id="facturas" filas={filas} sel={sel} onSel={setSel} vacio="No hay facturas con este filtro."
+          filtros={{ trim, estado, conGasto, texto }} ponFiltros={ponFiltros}
           pie={<>{filas.length} facturas · base {eur(suma('base'))} · IVA {eur(suma('iva'))} · <b>total {eur(suma('total'))}</b></>}
           cols={[
-            { t: 'Fecha', f: (x) => fecha(x.fecha), cls: 'c-fecha' },
-            { t: 'Proveedor', f: (x) => <div class="trunc">{x.proveedor || <span class="falta">Sin leer</span>}</div> },
-            { t: 'Número', f: (x) => x.numero, cls: 'trunc c-numero' },
-            { t: 'Total', f: (x) => eur(x.total), cls: 'num c-imp' },
-            { t: 'Estado', f: (x) => <span class={'chip' + (x.estado === 'pendiente_revision' ? ' chip-aviso' : '')}>{fr.ESTADOS[x.estado] || x.estado}</span>, cls: 'c-media' },
-            { t: 'Pago', f: (x) => PAGO[(base.pagos.get(x.id) || {}).estado_pago] || <span class="sub">—</span>, cls: 'c-media' },
-            { t: 'Gasto', f: (x) => (gastoDe.has(x.id) ? '✓' : Number(x.total) ? <span class="falta">Sin gasto</span> : <span class="sub">0 €</span>), cls: 'c-gasto' },
+            { id: 'fecha', t: 'Fecha', f: (x) => fecha(x.fecha), v: (x) => x.fecha, cls: 'c-fecha' },
+            { id: 'proveedor', t: 'Proveedor', f: (x) => <div class="trunc">{x.proveedor || <span class="falta">Sin leer</span>}</div>, v: (x) => x.proveedor, agrupar: true },
+            { id: 'cif', t: 'CIF', f: (x) => x.cif, v: (x) => x.cif, cls: 'trunc c-numero', oculta: true },
+            { id: 'numero', t: 'Número', f: (x) => x.numero, v: (x) => x.numero, cls: 'trunc c-numero' },
+            { id: 'obra', t: 'Obra', f: (x) => obraDe(x) || <span class="sub">—</span>, v: obraDe, cls: 'trunc c-ancha', agrupar: true, oculta: true },
+            { id: 'trimestre', t: 'Trimestre', f: (x) => trimestre(x.fecha).replace('-', ' '), v: (x) => trimestre(x.fecha), cls: 'c-numero', agrupar: true, oculta: true },
+            { id: 'base', t: 'Base', f: (x) => eur(x.base), v: (x) => num(x.base), cls: 'num c-imp', suma: true, oculta: true },
+            { id: 'iva', t: 'IVA', f: (x) => eur(x.iva), v: (x) => num(x.iva), cls: 'num c-imp', suma: true, oculta: true },
+            { id: 'total', t: 'Total', f: (x) => eur(x.total), v: (x) => num(x.total), cls: 'num c-imp', suma: true },
+            { id: 'estado', t: 'Estado', f: (x) => <span class={'chip' + (x.estado === 'pendiente_revision' ? ' chip-aviso' : '')}>{fr.ESTADOS[x.estado] || x.estado}</span>, v: (x) => fr.ESTADOS[x.estado] || x.estado, cls: 'c-media', agrupar: true },
+            { id: 'pago', t: 'Pago', f: (x) => PAGO[(base.pagos.get(x.id) || {}).estado_pago] || <span class="sub">—</span>, v: (x) => PAGO[(base.pagos.get(x.id) || {}).estado_pago] || '', cls: 'c-media', agrupar: true },
+            { id: 'gasto', t: 'Gasto', f: (x) => (gastoDe.has(x.id) ? '✓' : Number(x.total) ? <span class="falta">Sin gasto</span> : <span class="sub">0 €</span>), v: (x) => (gastoDe.has(x.id) ? 'Con gasto' : 'Sin gasto'), cls: 'c-gasto' },
           ]} />
-        <aside class="detalle">{f ? <FichaFactura key={f.id} f={f} gasto={gastoDe.get(f.id)} base={base} /> : <div class="vacio">Elige una factura.</div>}</aside>
-      </div>
+        <aside class="detalle">{f ? <FichaFactura key={f.id} f={f} gasto={gastoDe.get(f.id)} base={base} verPdf={() => setVisor(true)} /> : <div class="vacio">Elige una factura.</div>}</aside>
+      </Dividido>
     </>
   );
 }
 
-function FichaFactura({ f, gasto, base }) {
+function FichaFactura({ f, gasto, base, verPdf }) {
   const pago = base.pagos.get(f.id);
   return (
     <div class="ficha">
@@ -81,6 +94,7 @@ function FichaFactura({ f, gasto, base }) {
       {f.concepto && <p class="nota">{f.concepto}</p>}
       {f.drive_error && <div class="aviso aviso-error">Drive: {f.drive_error}</div>}
       <div class="acciones">
+        {urlVisor(f.drive_url) && <button class="btn btn-pri solo-escritorio" onClick={verPdf}>Ver PDF al lado</button>}
         <EnlaceDrive url={f.drive_url}>PDF en Drive</EnlaceDrive>
         <EnlaceDrive url={f.drive_obra_url}>Copia en la obra</EnlaceDrive>
         {!f.drive_url && <span class="sub">Sin copia en Drive.</span>}

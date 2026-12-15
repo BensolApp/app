@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { supabase, teso, MARCA } from './datos.js';
 import { Conciliacion, SinObra } from './conciliacion.jsx';
 import { eur, fecha, nombreObra, porId } from './util.js';
-import { Tabla, Dato, Campo, Kbd, EnlaceDrive, useTeclas } from './comun.jsx';
+import { Dato, Campo, Kbd, EnlaceDrive, useTeclas, Dividido, Visor, urlVisor } from './comun.jsx';
+import { TablaPro } from './tablapro.jsx';
 
 const ESTADOS = [['pendiente', 'Pendientes'], ['provisional', 'Provisionales'], ['clasificado', 'Clasificados'], ['ignorado', 'Descartados']];
 const nombre = (lista, id) => (porId(lista, id) || {}).nombre || '';
+const num = (n) => (n == null || n === '' ? null : Number(n));
 
 export function Tesoreria({ base, recargar, vista, foco }) {
   return (
@@ -71,20 +73,25 @@ function Movimientos({ base, recargar }) {
       </div>
       {error && <div class="aviso aviso-error">{error}</div>}
       {!base.cuentas.length && <div class="vacio">No hay cuentas de BENSOL. Se dan de alta en la app (Tesorería → Ajustes).</div>}
-      <div class="dividido">
-        <Tabla filas={filas} sel={sel} onSel={setSel} vacio="No hay movimientos en este estado."
+      <Dividido>
+        <TablaPro id="tesoreria-movimientos" filas={filas} sel={sel} onSel={setSel} vacio="No hay movimientos en este estado."
+          filtros={{ estado }} ponFiltros={(x) => x.estado && setEstado(x.estado)}
+          pie={filas && filas.length > 0 && <>{filas.length} movimientos · <b>saldo {eur(filas.reduce((a, x) => a + (Number(x.importe) || 0), 0))}</b></>}
           cols={[
-            { t: 'Fecha', f: (x) => fecha(x.f_operacion), cls: 'c-fecha' },
-            { t: 'Concepto', f: (x) => <><div class="trunc">{x.concepto}</div>{x.ordenante && <div class="sub trunc">{x.ordenante}</div>}</> },
-            { t: 'Importe', f: (x) => <span class={x.importe < 0 ? '' : 'pos'}>{eur(x.importe)}</span>, cls: 'num c-imp' },
-            { t: 'Tipo', f: (x) => teso.TIPOS[x.tipo] || <span class="falta">?</span>, cls: 'c-media' },
-            { t: 'Obra', f: (x) => nombreObra(porId(base.obras, x.obra_id)) || <span class="sub">—</span>, cls: 'trunc c-media' },
+            { id: 'fecha', t: 'Fecha', f: (x) => fecha(x.f_operacion), v: (x) => x.f_operacion, cls: 'c-fecha' },
+            { id: 'concepto', t: 'Concepto', f: (x) => <><div class="trunc">{x.concepto}</div>{x.ordenante && <div class="sub trunc">{x.ordenante}</div>}</>, v: (x) => x.concepto },
+            { id: 'ordenante', t: 'Ordenante', f: (x) => <div class="trunc">{x.ordenante}</div>, v: (x) => x.ordenante, cls: 'c-ancha', agrupar: true, oculta: true },
+            { id: 'importe', t: 'Importe', f: (x) => <span class={x.importe < 0 ? '' : 'pos'}>{eur(x.importe)}</span>, v: (x) => Number(x.importe), cls: 'num c-imp', suma: true },
+            { id: 'tipo', t: 'Tipo', f: (x) => teso.TIPOS[x.tipo] || <span class="falta">?</span>, v: (x) => teso.TIPOS[x.tipo] || '', cls: 'c-media', agrupar: true },
+            { id: 'tercero', t: 'Tercero', f: (x) => <div class="trunc">{nombre(base.terceros, x.tercero_id)}</div>, v: (x) => nombre(base.terceros, x.tercero_id), cls: 'c-ancha', agrupar: true, oculta: true },
+            { id: 'obra', t: 'Obra', f: (x) => nombreObra(porId(base.obras, x.obra_id)) || <span class="sub">—</span>, v: (x) => nombreObra(porId(base.obras, x.obra_id)), cls: 'trunc c-media', agrupar: true },
+            { id: 'nota', t: 'Nota', f: (x) => <div class="trunc">{x.nota}</div>, v: (x) => x.nota, cls: 'c-ancha', oculta: true },
           ]} />
         <aside class="detalle">
           {m ? <EditorMovimiento key={m.id} m={m} base={base} ctx={ctx} cuenta={cuenta} onGuardado={guardado} />
             : <div class="vacio">Elige un movimiento.</div>}
         </aside>
-      </div>
+      </Dividido>
     </>
   );
 }
@@ -139,6 +146,12 @@ function EditorMovimiento({ m, base, ctx, cuenta, onGuardado }) {
     enter: () => tipoRef.current && tipoRef.current.focus(),
   }, [c, busy, m.id]);
   // En un campo: Ctrl+Intro guarda y Esc sale del campo (para volver a moverse con las flechas).
+  // Ctrl+S guarda también fuera de los campos (X2).
+  useEffect(() => {
+    const h = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); guardar('clasificado'); } };
+    addEventListener('keydown', h);
+    return () => removeEventListener('keydown', h);
+  }, [c, busy, m.id]);
   const enForm = (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); guardar('clasificado'); }
     else if (e.key === 'Escape') e.target.blur();
@@ -146,7 +159,7 @@ function EditorMovimiento({ m, base, ctx, cuenta, onGuardado }) {
 
   const opciones = (obj, vacio) => [<option value="">{vacio}</option>, ...Object.entries(obj).map(([k, t]) => <option value={k}>{t}</option>)];
   return (
-    <div class="ficha" onKeyDown={enForm}>
+    <div class="ficha" onKeyDown={enForm} data-tecla-g>
       <div class="etq">{fecha(m.f_operacion)}{m.f_valor && m.f_valor !== m.f_operacion ? ` · valor ${fecha(m.f_valor)}` : ''}</div>
       <div class="importe-grande">{eur(m.importe)}</div>
       <div class="concepto">{m.concepto}</div>
@@ -176,9 +189,9 @@ function EditorMovimiento({ m, base, ctx, cuenta, onGuardado }) {
       <input value={c.patron} onInput={pon('patron')} disabled={!c.regla} autocomplete="off" aria-label="Texto de la regla" />
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       <div class="acciones">
-        <button class="btn btn-pri" disabled={busy} onClick={() => guardar('clasificado')}>{busy ? 'Guardando…' : 'Guardar'} <Kbd>G</Kbd></button>
-        {m.estado !== 'clasificado' && <button class="btn btn-sec" disabled={busy} onClick={() => guardar('provisional')}>Provisional <Kbd>P</Kbd></button>}
-        <button class="btn btn-sec" disabled={busy} onClick={() => guardar('ignorado')}>{cuenta && cuenta.tipo === 'socio' ? 'Personal' : 'No es de empresa'} <Kbd>D</Kbd></button>
+        <button class="btn btn-pri" disabled={busy} onClick={() => guardar('clasificado')} title="Guardar (G, S o Ctrl+S)">{busy ? 'Guardando…' : 'Guardar'} <Kbd>G</Kbd></button>
+        {m.estado !== 'clasificado' && <button class="btn btn-sec" disabled={busy} onClick={() => guardar('provisional')} title="Provisional (P)">Provisional <Kbd>P</Kbd></button>}
+        <button class="btn btn-sec" disabled={busy} onClick={() => guardar('ignorado')} title="Descartar (D)">{cuenta && cuenta.tipo === 'socio' ? 'Personal' : 'No es de empresa'} <Kbd>D</Kbd></button>
       </div>
     </div>
   );
@@ -188,18 +201,28 @@ function EditorMovimiento({ m, base, ctx, cuenta, onGuardado }) {
 const PERIODOS = [['mes', 'Este mes'], ['mes_ant', 'Mes anterior'], ['trim', 'Trimestre'], ['anio', 'Año'], ['todo', 'Todo']];
 const ESTADOS_GASTO = { completo: 'Completo', pendiente_factura: 'Falta factura' };
 
+// foco: id del gasto, u «obra=<id>» para abrir los gastos de una obra (paleta, «#»).
 function Gastos({ base, foco }) {
-  const [per, setPer] = useState(foco ? 'todo' : 'anio');
+  const deObra = /^obra=/.test(foco || '') ? foco.slice(5) : '';
+  if (deObra) foco = '';
+  const [per, setPer] = useState(foco || deObra ? 'todo' : 'anio');
   const [estado, setEstado] = useState('');
   const [texto, setTexto] = useState('');
+  const [obra, setObra] = useState(deObra);
   const [sel, setSel] = useState(foco || null);
+  const [visor, setVisor] = useState(false);
   const r = useMemo(() => {
     const { desde, hasta } = teso.periodo(per);
-    const enPer = base.gastos.filter((g) => (!desde || g.fecha >= desde) && (!hasta || g.fecha <= hasta));
+    const enPer = base.gastos.filter((g) => (!desde || g.fecha >= desde) && (!hasta || g.fecha <= hasta)
+      && (!obra || (g.lineas || []).some((l) => l.obra_id === obra)));
     return teso.filtrarGastos(enPer, { estado, texto }, base.terceros);
-  }, [base, per, estado, texto]);
+  }, [base, per, estado, texto, obra]);
   useEffect(() => { if (!r.filas.some((g) => g.id === sel)) setSel((r.filas[0] || {}).id || null); }, [r]);
   const g = porId(r.filas, sel);
+  const pdf = visor && g && urlVisor(g.drive_url);
+  useTeclas({ escape: () => setVisor(false) }, []);
+  const ponFiltros = (x) => { setPer(x.per || 'anio'); setEstado(x.estado ?? ''); setTexto(x.texto ?? ''); setObra(x.obra ?? ''); };
+  const quien = (x) => nombre(base.terceros, x.tercero_id) || x.concepto || x.nota || teso.DOC_TIPOS[x.doc_tipo];
   const obraDe = (x) => { const ls = x.lineas || []; const ids = [...new Set(ls.map((l) => l.obra_id))]; return ids.length > 1 ? 'Varias' : nombreObra(porId(base.obras, ids[0])); };
 
   return (
@@ -209,26 +232,35 @@ function Gastos({ base, foco }) {
         <select value={estado} onChange={(e) => setEstado(e.target.value)} aria-label="Estado">
           <option value="">Todos</option><option value="pendiente_factura">Falta factura</option><option value="sin_banco">Sin movimiento de banco</option>
         </select>
+        <select value={obra} onChange={(e) => setObra(e.target.value)} aria-label="Obra">
+          <option value="">Todas las obras</option>
+          {base.obras.map((o) => <option value={o.id}>{nombreObra(o)}</option>)}
+        </select>
         <input class="buscar" placeholder="Filtrar por proveedor, concepto, nota o número" value={texto} onInput={(e) => setTexto(e.target.value)} />
       </div>
-      <div class="dividido">
-        <Tabla filas={r.filas} sel={sel} onSel={setSel} vacio="No hay gastos con este filtro."
+      <Dividido visor={pdf && <Visor url={pdf} titulo={`Gasto ${fecha(g.fecha)} · ${eur(g.total)}`} cerrar={() => setVisor(false)} />}>
+        <TablaPro id="tesoreria-gastos" filas={r.filas} sel={sel} onSel={setSel} vacio="No hay gastos con este filtro."
+          filtros={{ per, estado, texto, obra }} ponFiltros={ponFiltros}
           pie={<>{r.n} gastos · base {eur(r.base)} · IVA {eur(r.iva)} · <b>total {eur(r.total)}</b></>}
           cols={[
-            { t: 'Fecha', f: (x) => fecha(x.fecha), cls: 'c-fecha' },
-            { t: 'Proveedor / concepto', f: (x) => <div class="trunc">{nombre(base.terceros, x.tercero_id) || x.concepto || x.nota || teso.DOC_TIPOS[x.doc_tipo]}</div> },
-            { t: 'Obra', f: (x) => obraDe(x) || <span class="sub">—</span>, cls: 'trunc c-ancha' },
-            { t: 'Total', f: (x) => eur(x.total), cls: 'num c-imp' },
-            { t: 'Estado', f: (x) => (x.estado === 'pendiente_factura' ? <span class="chip chip-aviso">Falta factura</span> : ESTADOS_GASTO[x.estado] || x.estado), cls: 'c-media' },
-            { t: 'Banco', f: (x) => ((x.conc || []).length ? '✓' : <span class="sub">—</span>), cls: 'c-corta' },
+            { id: 'fecha', t: 'Fecha', f: (x) => fecha(x.fecha), v: (x) => x.fecha, cls: 'c-fecha' },
+            { id: 'proveedor', t: 'Proveedor / concepto', f: (x) => <div class="trunc">{quien(x)}</div>, v: quien, agrupar: true },
+            { id: 'numero', t: 'Número', f: (x) => x.numero, v: (x) => x.numero, cls: 'trunc c-numero', oculta: true },
+            { id: 'obra', t: 'Obra', f: (x) => obraDe(x) || <span class="sub">—</span>, v: obraDe, cls: 'trunc c-ancha', agrupar: true },
+            { id: 'base', t: 'Base', f: (x) => eur(x.base), v: (x) => num(x.base), cls: 'num c-imp', suma: true, oculta: true },
+            { id: 'iva', t: 'IVA', f: (x) => eur(x.iva), v: (x) => num(x.iva), cls: 'num c-imp', suma: true, oculta: true },
+            { id: 'total', t: 'Total', f: (x) => eur(x.total), v: (x) => num(x.total), cls: 'num c-imp', suma: true },
+            { id: 'pagador', t: 'Pagó', f: (x) => teso.PAGADORES[x.pagador] || x.pagador, v: (x) => teso.PAGADORES[x.pagador] || x.pagador, cls: 'c-media', agrupar: true, oculta: true },
+            { id: 'estado', t: 'Estado', f: (x) => (x.estado === 'pendiente_factura' ? <span class="chip chip-aviso">Falta factura</span> : ESTADOS_GASTO[x.estado] || x.estado), v: (x) => ESTADOS_GASTO[x.estado] || x.estado, cls: 'c-media', agrupar: true },
+            { id: 'banco', t: 'Banco', f: (x) => ((x.conc || []).length ? '✓' : <span class="sub">—</span>), v: (x) => ((x.conc || []).length ? 'Sí' : 'No'), cls: 'c-corta' },
           ]} />
-        <aside class="detalle">{g ? <FichaGasto g={g} base={base} /> : <div class="vacio">Elige un gasto.</div>}</aside>
-      </div>
+        <aside class="detalle">{g ? <FichaGasto g={g} base={base} verPdf={() => setVisor(true)} /> : <div class="vacio">Elige un gasto.</div>}</aside>
+      </Dividido>
     </>
   );
 }
 
-export function FichaGasto({ g, base }) {
+export function FichaGasto({ g, base, verPdf }) {
   const f = porId(base.facturas, g.factura_id);
   return (
     <div class="ficha">
@@ -245,6 +277,7 @@ export function FichaGasto({ g, base }) {
       </div>
       {g.nota && <p class="nota">{g.nota}</p>}
       <div class="acciones">
+        {verPdf && urlVisor(g.drive_url) && <button class="btn btn-pri solo-escritorio" onClick={verPdf}>Ver PDF al lado</button>}
         <EnlaceDrive url={g.drive_url}>PDF del gasto</EnlaceDrive>
         {f && <a class="btn btn-sec" href={`#/facturas/-/${f.id}`}>Ver factura {f.numero || ''}</a>}
       </div>

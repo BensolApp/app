@@ -19,3 +19,7 @@ jobs:
         run: |
           git add -A admin
           git diff --cached --stat --exit-code -- admin || { echo "Falta ejecutar 'npm run build' en admin/ y subir el resultado."; exit 1; }
+      - name: Presupuesto de tamaño (entrada ≤ 150 kB gzip)
+        working-directory: admin
+        run: |
+          for f in assets/*.js; do n=$(gzip -9c "$f" | wc -c); echo "$f $n bytes gzip"; [ "$n" -le 153600 ] || { echo "Se pasa de 150 kB gzip (ERP escritorio, condición 2)."; exit 1; }; done

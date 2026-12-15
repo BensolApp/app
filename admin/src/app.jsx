@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { supabase, teso, acceso, cargarBase } from './datos.js';
-import { eur, fecha, porId } from './util.js';
+import { eur, fecha, porId, nombreObra, enCampo, conModificador, paletaAbierta } from './util.js';
 import { Kbd, Esqueleto } from './comun.jsx';
 import { Tesoreria } from './tesoreria.jsx';
 import { Facturas } from './facturas.jsx';
@@ -15,11 +15,33 @@ const leerRuta = () => {
   return { mod: mod || 'tesoreria', vista: vista === '-' ? '' : vista, foco };
 };
 const MENU = [
-  { h: '#/semana', t: 'Semana', mod: 'semana', k: 'Alt S' },
-  { h: '#/tesoreria/movimientos', t: 'Tesorería', mod: 'tesoreria' },
-  { h: '#/facturas', t: 'Facturas recibidas', mod: 'facturas' },
-  { h: '#/control', t: 'Control horario', mod: 'control' },
-  { h: '#/personal', t: 'Personal', mod: 'personal' },
+  { h: '#/semana', t: 'Semana', mod: 'semana', k: 'Alt S', g: 's' },
+  { h: '#/tesoreria/movimientos', t: 'Tesorería', mod: 'tesoreria', g: 't' },
+  { h: '#/facturas', t: 'Facturas recibidas', mod: 'facturas', g: 'f' },
+  { h: '#/control', t: 'Control horario', mod: 'control', g: 'c' },
+  { h: '#/personal', t: 'Personal', mod: 'personal', g: 'p' },
+];
+// «G» y una letra: ir a un módulo (X2). En Movimientos la G guarda (como siempre): ahí, Ctrl K.
+const IR = { ...Object.fromEntries(MENU.map((m) => [m.g, m.h])), g: '#/tesoreria/gastos', j: '#/control/registro' };
+// Pantallas para la paleta («/»)
+const PANTALLAS = [
+  { t: 'Semana · planificación de obras', h: '#/semana', k: 'G S' },
+  { t: 'Tesorería · Movimientos', h: '#/tesoreria/movimientos', k: 'G T' },
+  { t: 'Tesorería · Gastos', h: '#/tesoreria/gastos', k: 'G G' },
+  { t: 'Facturas recibidas', h: '#/facturas', k: 'G F' },
+  { t: 'Control horario · fichajes a revisar', h: '#/control', k: 'G C' },
+  { t: 'Control horario · registro de jornada (exportar y firmar)', h: '#/control/registro', k: 'G J' },
+  { t: 'Tesorería · Conciliación (gastos sin banco, facturas sin gasto)', h: '#/tesoreria/conciliacion' },
+  { t: 'Tesorería · Gastos sin obra', h: '#/tesoreria/sin-obra' },
+  { t: 'Personal · documentos, EPIs y aviso GPS', h: '#/personal', k: 'G P' },
+];
+// Atajos (pantalla «?»). Cada uno tiene también su botón o su enlace.
+const ATAJOS = [
+  ['Todo el panel', [['Ctrl K', 'Buscar: / pantallas · > acciones · # obras · @ personas'], ['G y letra', 'Ir a: S Semana · T Tesorería · G Gastos · F Facturas · C Control · J Registro de jornada · P Personal'], ['Alt S', 'Semana'], ['?', 'Esta ayuda'], ['Esc', 'Cerrar (ayuda, búsqueda, PDF al lado)']]],
+  ['Listas', [['↑ ↓ / J K', 'Moverse por la lista'], ['Clic en el título', 'Ordenar (otra vez: al revés; otra: sin orden)'], ['Asa entre lista y detalle', 'Arrastrar o ← → para el ancho; doble clic, ancho normal']]],
+  ['Tesorería · Movimientos', [['Intro', 'Ir al tipo'], ['G / S / Ctrl S', 'Guardar'], ['P', 'Provisional'], ['D', 'Descartar'], ['Ctrl Intro', 'Guardar desde un campo'], ['Esc', 'Salir del campo']]],
+  ['Control horario', [['Espacio', 'Marcar'], ['A', 'Aceptar'], ['R', 'Rechazar']]],
+  ['Semana', [['← →', 'Semana anterior / siguiente'], ['H', 'Esta semana'], ['C', 'Copiar la semana anterior']]],
 ];
 
 export function App() {
@@ -28,6 +50,7 @@ export function App() {
   const [error, setError] = useState('');
   const [ruta, setRuta] = useState(leerRuta());
   const [paleta, setPaleta] = useState(false);
+  const [ayuda, setAyuda] = useState(false);
   const [enLinea, setEnLinea] = useState(navigator.onLine);
 
   const recargar = async () => { try { setBase(await cargarBase()); } catch (e) { setError(e.message); } };
@@ -41,13 +64,21 @@ export function App() {
     }).catch((e) => setError(e.message));
     const { data } = supabase.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') setAcc({ estado: 'sin_sesion' }); });
     const h = () => setRuta(leerRuta());
+    let g = 0;   // cuándo se pulsó la G (espera la letra 1,5 s)
     const k = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaleta(true); }
       if (e.altKey && e.code === 'KeyS') { e.preventDefault(); location.hash = '#/semana'; }   // atajo de «Semana»
+      if (enCampo(e) || conModificador(e) || paletaAbierta()) return;
+      const t = e.key.toLowerCase();
+      if (Date.now() - g < 1500 && IR[t]) { g = 0; e.preventDefault(); e.stopImmediatePropagation(); location.hash = IR[t]; return; }
+      g = 0;
+      if (e.key === '?') { e.preventDefault(); setAyuda((a) => !a); }
+      else if (e.key === 'Escape') setAyuda(false);
+      else if (t === 'g' && !document.querySelector('[data-tecla-g]')) { g = Date.now(); e.preventDefault(); e.stopImmediatePropagation(); }
     };
     const red = () => setEnLinea(navigator.onLine);
-    addEventListener('hashchange', h); addEventListener('keydown', k); addEventListener('online', red); addEventListener('offline', red);
-    return () => { data.subscription.unsubscribe(); removeEventListener('hashchange', h); removeEventListener('keydown', k); removeEventListener('online', red); removeEventListener('offline', red); };
+    addEventListener('hashchange', h); addEventListener('keydown', k, true); addEventListener('online', red); addEventListener('offline', red);
+    return () => { data.subscription.unsubscribe(); removeEventListener('hashchange', h); removeEventListener('keydown', k, true); removeEventListener('online', red); removeEventListener('offline', red); };
   }, []);
 
   if (error && !base) return <Aviso titulo="No se pudo cargar">{error}</Aviso>;
@@ -60,13 +91,14 @@ export function App() {
       <nav class="lateral" aria-label="Módulos">
         <a class="logo" href="#/tesoreria/movimientos"><img src="/logo-trans.png?v=5" alt="BENSOL" /></a>
         <div class="lateral-etq">Administración</div>
-        {MENU.map((m) => <a href={m.h} class={'menu' + (ruta.mod === m.mod ? ' on' : '')} aria-current={ruta.mod === m.mod ? 'page' : undefined}>{m.t}{m.k && <Kbd>{m.k}</Kbd>}</a>)}
+        {MENU.map((m) => <a href={m.h} title={`${m.t} (G ${m.g.toUpperCase()})`} class={'menu' + (ruta.mod === m.mod ? ' on' : '')} aria-current={ruta.mod === m.mod ? 'page' : undefined}>{m.t}{m.k && <Kbd>{m.k}</Kbd>}</a>)}
         <a class="menu menu-app" href="/">Volver a la app</a>
       </nav>
       <main class="principal">
         {acc.estado === 'ok' && <AlertaFichajes ruta={ruta} />}
         <div class="barra">
-          <button class="buscador" onClick={() => setPaleta(true)}>Buscar facturas, gastos o módulos <Kbd>Ctrl K</Kbd></button>
+          <button class="buscador" onClick={() => setPaleta(true)} title="Buscar (Ctrl K)">Buscar facturas, gastos, obras, personas o acciones <Kbd>Ctrl K</Kbd></button>
+          <button class="btn btn-sec btn-peq solo-escritorio" onClick={() => setAyuda(true)} title="Atajos de teclado (?)">Atajos <Kbd>?</Kbd></button>
           <span class="usuario">{acc.emp.nombre}</span>
         </div>
         {!enLinea && <div class="aviso sin-red" role="status">Sin conexión: puedes consultar lo cargado; los cambios no se guardarán hasta que vuelva la red.</div>}
@@ -75,11 +107,12 @@ export function App() {
           : ruta.mod === 'semana' ? <Semana base={base} lunesRuta={ruta.vista} />
           : ruta.mod === 'control' && ruta.vista === 'registro' ? <><header class="cab"><h1>Control horario</h1><PestanasControl vista="registro" /></header><RegistroJornada base={base} /></>
           : ruta.mod === 'control' ? <ControlHorario base={base} />
-          : ruta.mod === 'personal' ? <Personal />
+          : ruta.mod === 'personal' ? <Personal key={ruta.foco} foco={ruta.foco} />
           : ruta.mod === 'facturas' ? <Facturas key={ruta.foco} base={base} recargar={recargar} foco={ruta.foco} />
             : <Tesoreria base={base} recargar={recargar} vista={ruta.vista} foco={ruta.foco} />}
       </main>
-      {paleta && base && <Paleta base={base} cerrar={() => setPaleta(false)} />}
+      {paleta && base && <Paleta base={base} recargar={recargar} ayuda={() => setAyuda(true)} cerrar={() => setPaleta(false)} />}
+      {ayuda && <Ayuda cerrar={() => setAyuda(false)} />}
     </div>
   );
 }
@@ -117,30 +150,33 @@ const Aviso = ({ titulo, children }) => (
   <div class="pantalla-aviso"><img src="/logo-trans.png?v=5" alt="BENSOL" /><h1>{titulo}</h1><p>{children}</p></div>
 );
 
-// Búsqueda global (Ctrl K): módulos, facturas recibidas y gastos ya cargados.
-function Paleta({ base, cerrar }) {
+// Búsqueda global (Ctrl K). Prefijos (X2): «/» pantallas, «>» acciones, «#» obras, «@» personas.
+// Sin prefijo, busca en todo (también facturas y gastos ya cargados).
+const PREFIJOS = { '/': 'pantalla', '>': 'accion', '#': 'obra', '@': 'persona' };
+function Paleta({ base, recargar, ayuda, cerrar }) {
   const [q, setQ] = useState('');
   const [i, setI] = useState(0);
   const ref = useRef();
   useEffect(() => { ref.current.focus(); }, []);
   const todo = useMemo(() => [
-    { t: 'Semana · planificación de obras', h: '#/semana' },
-    { t: 'Tesorería · Movimientos', h: '#/tesoreria/movimientos' },
-    { t: 'Tesorería · Gastos', h: '#/tesoreria/gastos' },
-    { t: 'Facturas recibidas', h: '#/facturas' },
-    { t: 'Control horario · fichajes a revisar', h: '#/control' },
-    { t: 'Control horario · registro de jornada (exportar y firmar)', h: '#/control/registro' },
-    { t: 'Tesorería · Conciliación (gastos sin banco, facturas sin gasto)', h: '#/tesoreria/conciliacion' },
-    { t: 'Tesorería · Gastos sin obra', h: '#/tesoreria/sin-obra' },
-    { t: 'Personal · documentos, EPIs y aviso GPS', h: '#/personal' },
+    ...PANTALLAS.map((p) => ({ ...p, tipo: 'pantalla' })),
+    { tipo: 'accion', t: 'Exportar la lista a CSV (lo que se ve)', fn: () => { const b = document.querySelector('.tabla-barra [title^="Exportar"]'); if (b && !b.disabled) b.click(); } },
+    { tipo: 'accion', t: 'Guardar la vista de la lista', fn: () => { const b = document.querySelector('.tabla-barra [title^="Guardar columnas"]'); if (b) b.click(); } },
+    { tipo: 'accion', t: 'Recargar los datos', fn: recargar },
+    { tipo: 'accion', t: 'Atajos de teclado', k: '?', fn: ayuda },
+    { tipo: 'accion', t: 'Volver a la app', h: '/' },
+    ...base.obras.map((o) => ({ tipo: 'obra', t: `Obra · ${nombreObra(o)}`, d: 'ver sus gastos', s: `${o.cliente || ''} ${o.poblacion || ''}`, h: `#/tesoreria/gastos/obra=${o.id}` })),
+    ...base.empleados.filter((e) => e.activo !== false && ['operario', 'jefe'].includes(e.rol)).map((e) => ({ tipo: 'persona', t: `Persona · ${e.nombre}`, d: 'documentos y EPIs', s: e.nombre_completo || '', h: `#/personal/-/${e.id}` })),
     ...base.facturas.map((f) => ({ t: `Factura · ${f.proveedor || 'sin leer'} ${f.numero || ''}`, d: `${fecha(f.fecha)} · ${eur(f.total)}`, s: `${f.cif || ''} ${f.total}`, h: `#/facturas/-/${f.id}` })),
     ...base.gastos.map((g) => ({ t: `Gasto · ${(porId(base.terceros, g.tercero_id) || {}).nombre || g.concepto || g.nota || ''}`, d: `${fecha(g.fecha)} · ${eur(g.total)}`, s: `${g.numero || ''} ${g.total}`, h: `#/tesoreria/gastos/${g.id}` })),
   ], [base]);
+  const tipo = PREFIJOS[q[0]];
   const res = useMemo(() => {
-    const t = teso.norm(q);
-    return (t ? todo.filter((r) => teso.norm(`${r.t} ${r.d || ''} ${r.s || ''}`).includes(t)) : todo.slice(0, 3)).slice(0, 30);
+    const t = teso.norm(tipo ? q.slice(1) : q);
+    const de = tipo ? todo.filter((r) => r.tipo === tipo) : todo;
+    return (t ? de.filter((r) => teso.norm(`${r.t} ${r.d || ''} ${r.s || ''}`).includes(t)) : tipo ? de : todo.filter((r) => r.tipo === 'pantalla')).slice(0, 30);
   }, [q, todo]);
-  const ir = (r) => { if (r) { location.hash = r.h; cerrar(); } };
+  const ir = (r) => { if (!r) return; cerrar(); if (r.fn) r.fn(); else if (r.h[0] === '#') location.hash = r.h; else location.href = r.h; };
   const tecla = (e) => {
     if (e.key === 'Escape') cerrar();
     else if (e.key === 'ArrowDown') { e.preventDefault(); setI(Math.min(res.length - 1, i + 1)); }
@@ -150,11 +186,29 @@ function Paleta({ base, cerrar }) {
   return (
     <div class="paleta-fondo" onClick={cerrar}>
       <div class="paleta" role="dialog" aria-modal="true" aria-label="Buscar" onClick={(e) => e.stopPropagation()}>
-        <input ref={ref} value={q} placeholder="Proveedor, número, importe o módulo…" onInput={(e) => { setQ(e.target.value); setI(0); }} onKeyDown={tecla} />
+        <input ref={ref} value={q} placeholder="Buscar… ( / pantallas · > acciones · # obras · @ personas )" onInput={(e) => { setQ(e.target.value); setI(0); }} onKeyDown={tecla} />
         <ul>
-          {res.map((r, j) => <li class={j === i ? 'sel' : ''} onMouseEnter={() => setI(j)} onClick={() => ir(r)}><span>{r.t}</span>{r.d && <span class="sub">{r.d}</span>}</li>)}
+          {res.map((r, j) => <li class={j === i ? 'sel' : ''} onMouseEnter={() => setI(j)} onClick={() => ir(r)}><span>{r.t}</span>{(r.d || r.k) && <span class="sub">{r.d}{r.k && <Kbd>{r.k}</Kbd>}</span>}</li>)}
           {!res.length && <li class="sub">Sin resultados.</li>}
         </ul>
+        <div class="paleta-pie sub"><Kbd>/</Kbd> pantallas · <Kbd>&gt;</Kbd> acciones · <Kbd>#</Kbd> obras · <Kbd>@</Kbd> personas · <Kbd>?</Kbd> atajos</div>
+      </div>
+    </div>
+  );
+}
+
+// «?»: lista de atajos (X2).
+function Ayuda({ cerrar }) {
+  const ref = useRef();
+  useEffect(() => { ref.current.focus(); }, []);
+  return (
+    <div class="paleta-fondo" onClick={cerrar}>
+      <div class="paleta ayuda-atajos" role="dialog" aria-modal="true" aria-label="Atajos de teclado" onKeyDown={(e) => e.key === 'Escape' && cerrar()} onClick={(e) => e.stopPropagation()}>
+        <div class="visor-cab"><h2>Atajos de teclado</h2><button ref={ref} class="btn btn-sec btn-peq" onClick={cerrar}>Cerrar <Kbd>Esc</Kbd></button></div>
+        {ATAJOS.map(([grupo, ls]) => (
+          <section><h3>{grupo}</h3><table class="mini">{ls.map(([t, d]) => <tr><td class="ayuda-k"><Kbd>{t}</Kbd></td><td>{d}</td></tr>)}</table></section>
+        ))}
+        <p class="sub">Los atajos de letra no actúan mientras escribes en un campo. Todo lo que hacen también tiene su botón.</p>
       </div>
     </div>
   );
