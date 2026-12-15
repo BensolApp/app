@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { enCampo, conModificador, paletaAbierta } from './util.js';
 
 // Atajos de teclado mientras el componente está montado. teclas: { 'g': fn, 'enter': fn, ... }
@@ -62,3 +62,59 @@ export const EnlaceDrive = ({ url, children }) => (url && /^https:\/\//.test(url
 
 // Carga: filas grises en lugar de «Cargando…» (se ve dónde va a salir el dato).
 export const Esqueleto = ({ n = 8 }) => <div class="esqueleto" role="status" aria-label="Cargando">{Array.from({ length: n }, () => <div />)}</div>;
+
+// Lista + detalle (+ documento) con el detalle redimensionable (X1). El ancho se
+// recuerda en este navegador. En pantallas estrechas va uno debajo de otro, sin asa.
+const ANCHO = 'bensol-panel-detalle';
+const leerAncho = () => { try { return Number(localStorage.getItem(ANCHO)) || 0; } catch { return 0; } };
+export function Dividido({ children, visor }) {
+  const ref = useRef();
+  const [ancho, setAncho] = useState(leerAncho);
+  const poner = (px) => {
+    const max = ref.current ? ref.current.clientWidth * 0.6 : 900;
+    const v = Math.round(Math.max(320, Math.min(max, px)));
+    setAncho(v);
+    try { localStorage.setItem(ANCHO, String(v)); } catch { /* sin almacenamiento */ }
+  };
+  const arrastrar = (e) => {
+    e.preventDefault();
+    const caja = ref.current.getBoundingClientRect();
+    const asa = e.currentTarget;
+    asa.setPointerCapture(e.pointerId);
+    // el detalle va a la derecha del asa; con visor, el visor ocupa lo que queda a la derecha
+    const derecha = visor ? ref.current.querySelector('.visor').getBoundingClientRect().left : caja.right;
+    const mov = (ev) => poner(derecha - ev.clientX);
+    const fin = () => { asa.removeEventListener('pointermove', mov); asa.removeEventListener('pointerup', fin); };
+    asa.addEventListener('pointermove', mov); asa.addEventListener('pointerup', fin);
+  };
+  const tecla = (e) => {
+    const w = ancho || ref.current.querySelector('.detalle').clientWidth;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); poner(w + 40); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); poner(w - 40); }
+  };
+  const [lista, detalle] = children;
+  return (
+    <div class={'dividido' + (visor ? ' con-visor' : '')} ref={ref} style={ancho ? { '--det': ancho + 'px' } : undefined}>
+      {lista}
+      <div class="asa" role="separator" aria-orientation="vertical" aria-label="Ancho del detalle (← →)" tabIndex={0} title="Arrastra para cambiar el ancho del detalle (o ← →)" onPointerDown={arrastrar} onKeyDown={tecla} onDblClick={() => { setAncho(0); try { localStorage.removeItem(ANCHO); } catch { /* */ } }} />
+      {detalle}
+      {visor}
+    </div>
+  );
+}
+
+// PDF al lado del registro (X1): el visor de Drive en un marco. Solo para enlaces de
+// Google Drive (facturas y gastos); los documentos laborales van por doc_url (MEM-003).
+export const urlVisor = (url) => {
+  const m = /^https:\/\/drive\.google\.com\/(?:file\/d\/|open\?id=)([\w-]+)/.exec(url || '');
+  return m ? `https://drive.google.com/file/d/${m[1]}/preview` : null;
+};
+export const Visor = ({ url, titulo, cerrar }) => (
+  <section class="visor" aria-label={titulo}>
+    <div class="visor-cab"><span class="trunc">{titulo}</span>
+      <a class="btn btn-sec btn-peq" href={url.replace(/\/preview$/, '/view')} target="_blank" rel="noopener">Abrir aparte</a>
+      <button class="btn btn-sec btn-peq" onClick={cerrar} title="Cerrar (Esc)">Cerrar <Kbd>Esc</Kbd></button>
+    </div>
+    <iframe src={url} title={titulo} referrerpolicy="no-referrer" />
+  </section>
+);

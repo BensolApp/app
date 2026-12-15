@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { supabase } from './datos.js';
 import { fecha } from './util.js';
-import { Campo, Esqueleto } from './comun.jsx';
+import { Campo, Esqueleto, Dividido } from './comun.jsx';
 
 const TIPOS = { contrato: 'Contrato', nomina: 'Nómina', finiquito: 'Finiquito', otro: 'Otro documento' };
 const hoy = () => new Date().toISOString().slice(0, 10);
@@ -46,7 +46,8 @@ export async function pdfRegistroEpi(trabajador, fechaEntrega, lineas) {
   return doc.output('blob');
 }
 
-export function Personal() {
+// foco: id del trabajador que se abre (paleta, «@»).
+export function Personal({ foco }) {
   const [d, setD] = useState(null);
   const [aviso, setAviso] = useState('');
   const [marcados, setMarcados] = useState(new Set());
@@ -66,7 +67,7 @@ export function Personal() {
         supabase.from('v_epi_reponer').select('*').order('reponer_en').then(ok),
       ]);
       setD({ gente: gente.filter((e) => !e.fecha_baja), docs, epis, cat, reponer });
-      setSel((s) => s || (gente[0] || {}).id || null);
+      setSel((s) => s || (gente.some((e) => e.id === foco) ? foco : (gente[0] || {}).id) || null);
     } catch (e) { setAviso('No se pudo cargar: ' + e.message); setD({ gente: [], docs: [], epis: [], cat: [], reponer: [] }); }
     try { setGps(await funcion('geo_recordar', {})); } catch (e) { setGps({ error: e.message }); }
   };
@@ -119,7 +120,7 @@ export function Personal() {
           <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={enviarGps}>Sí, enviar a {faltanGps}</button><button class="btn btn-sec" onClick={() => setConfirmarGps(false)}>Cancelar</button></div>
         </div>
       )}
-      <div class="dividido">
+      <Dividido>
         <div class="tabla-caja">
           <table class="tabla">
             <thead><tr><th class="c-check"><input type="checkbox" aria-label="Marcar todos" checked={marcados.size === filas.length && filas.length > 0} onChange={() => setMarcados((m) => (m.size === filas.length ? new Set() : new Set(filas.map((f) => f.id))))} /></th>
@@ -144,7 +145,7 @@ export function Personal() {
             : panel === 'epi' && sel ? <EntregarEpi emp={sel} nombre={nombre(sel)} cat={d.cat} cerrar={(m) => { setPanel(''); if (m) { setAviso(m); cargar(); } }} />
               : sel ? <FichaPersonal emp={sel} nombre={nombre(sel)} d={d} /> : <div class="vacio">Elige un trabajador.</div>}
         </div>
-      </div>
+      </Dividido>
     </div>
   );
 }

@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { supabase } from './datos.js';
 import { nombreObra, porId } from './util.js';
-import { Dato, Kbd, Esqueleto, useTeclas } from './comun.jsx';
+import { Dato, Kbd, Esqueleto, useTeclas, Dividido } from './comun.jsx';
 
 export const MOTIVOS = {
   fuera_radio: 'Fuera del radio', sin_gps: 'Sin GPS', sin_obra: 'Sin obra', sin_conexion: 'Sin conexión (diferido)',
@@ -84,7 +84,7 @@ export function ControlHorario({ base }) {
         <span class="ayuda"><Kbd>↑</Kbd><Kbd>↓</Kbd> mover · <Kbd>Espacio</Kbd> marcar · <Kbd>A</Kbd> aceptar · <Kbd>R</Kbd> rechazar</span>
       </div>
       {aviso && <div class="aviso" role="status">{aviso}</div>}
-      <div class="dividido">
+      <Dividido>
         {!filas ? <Esqueleto /> : !lista.length ? <div class="vacio">Nada que revisar. Los fichajes dudosos aparecerán aquí.</div> : (
           <div class="tabla-caja">
             <table class="tabla">
@@ -118,7 +118,7 @@ export function ControlHorario({ base }) {
             </div>
           )}</Ficha> : <div class="vacio">Elige un fichaje.</div>}
         </aside>
-      </div>
+      </Dividido>
     </>
   );
 }
