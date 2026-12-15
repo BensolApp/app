@@ -160,7 +160,7 @@ Deno.serve(async (req) => {
       const p = await meta(id!);
       if (!p.ok || p.d.trashed) throw new Error('la carpeta Planos guardada no existe');
       if (p.d.name !== 'Planos' || p.d.mimeType !== CARPETA) throw new Error('la carpeta guardada no se llama «Planos»');
-      if (!(p.d.parents || []).includes(o.drive_carpeta_id)) throw new Error('la carpeta Planos no está dentro de la carpeta de la obra');
+      // Anexo B: la carpeta Planos puede estar en cualquier sitio de la unidad BENSOL (p. ej. el expediente 07 OBRAS/OB-NNN)
       if ((p.d.driveId || null) !== unidad) throw new Error('la carpeta Planos no está en la unidad de BENSOL');
       planos.set(o.id, { id: id! });
     } catch (e) {
