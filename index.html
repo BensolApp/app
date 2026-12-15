@@ -545,7 +545,7 @@ span[data-a="instalar"]{display:inline-block;padding:14px 8px}
 <script type="module">
 'use strict';
 
-import { supabase, SUPABASE_URL } from './supabase-client.js';
+import { supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './supabase-client.js';
 import * as sysAuth from './supabase-auth.js';
 import * as sysDB from './supabase-db.js';
 import * as vSchemas from './visitas-schemas.js';
@@ -7431,6 +7431,7 @@ function vObra() {
   </div>
   <div class="pad">
     ${puedeObras() ? comentariosObraHTML(o) : ''}
+    ${esAdmin() || rol() === 'jefe' ? planosObraHTML(o) : ''}
     ${accesoObraHTML(o)}
     ${planifica() ? `<button class="pill" data-a="abrirSemana" style="width:100%;min-height:48px;margin-bottom:16px">Ver en la semana ›</button>` : ''}
     ${esAdmin() ? ubicacionObraHTML(o) : ''}
@@ -7526,6 +7527,81 @@ A.horasObraGuardar = async () => {
     const msg = (e && e.message) || 'error';
     avisar(/row-level security|policy|permission/i.test(msg) ? 'Sin permiso para apuntar horas con esta cuenta. Si eres de presupuestos, falta una actualización del servidor (avisa a Administración) (y solo puedes apuntarte las tuyas).' : 'No se pudo apuntar: ' + msg);
   }
+};
+
+/* --- planos de la obra (MEM-013 anexo A): la función `planos` lee la carpeta
+   «Planos» de Drive y comprueba en CADA petición que quien pide es Administración
+   o un jefe asignado a la obra abierta. Sin cuenta de Google. Nada se guarda en
+   caché: los archivos se piden al tocar «Abrir». --- */
+Object.assign(V, { planos: {} }); // obraId → { estado: 'cargando'|'ok'|'error', archivos, error, abriendo }
+// Los archivos descargados van fuera de V (pueden pesar megas): fileId → URL local
+const planosUrl = {};
+async function planosPedir(cuerpo, reintento) {
+  const { data } = await supabase.auth.getSession();
+  const token = data && data.session && data.session.access_token;
+  if (!token) throw new Error('Tu sesión ha caducado: sal y vuelve a entrar con tu PIN.');
+  const r = await fetch(SUPABASE_URL + '/functions/v1/planos', {
+    method: 'POST', cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + token, apikey: SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify(cuerpo),
+  });
+  if (r.status === 401 && !reintento) {
+    const { error } = await supabase.auth.refreshSession();
+    if (!error) return planosPedir(cuerpo, true);
+  }
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    throw new Error(r.status === 401 ? 'Tu sesión ha caducado: sal y vuelve a entrar con tu PIN.' : (j.error || 'No se pudo (' + r.status + ').'));
+  }
+  return r;
+}
+const planoTam = (n) => n == null ? '' : n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+function planosObraHTML(o) {
+  const p = V.planos[o.id];
+  const fila = (f, i) => {
+    const url = planosUrl[f.id];
+    const accion = f.grande
+      ? '<span class="tiny" style="flex:none">Más de 100 MB: pídelo a Administración</span>'
+      : url
+        ? `<a class="pill" href="${esc(url)}" target="_blank" rel="noopener" style="padding:8px 12px;flex:none;text-decoration:none">Ver</a><a class="pill" href="${esc(url)}" download="${esc(f.nombre)}" style="padding:8px 12px;flex:none;text-decoration:none">Descargar</a>`
+        : `<button class="pill" data-a="planoAbrir" data-o="${o.id}" data-f="${esc(f.id)}" style="padding:8px 12px;flex:none" ${p.abriendo === f.id ? 'disabled' : ''}>${p.abriendo === f.id ? 'Abriendo…' : 'Abrir'}</button>`;
+    return `<div class="row g8" style="align-items:center;padding:10px 0;${i ? 'border-top:1px solid var(--l1)' : ''}">
+      <div class="grow" style="min-width:0"><div class="ell" style="font:500 15px/1.25 var(--sans)">${esc(f.nombre)}</div>
+      <div class="tiny ell">${esc([f.carpeta, planoTam(f.tamano), f.modificado ? fechaCorta(f.modificado) : ''].filter(Boolean).join(' · '))}</div></div>
+      ${accion}
+    </div>`;
+  };
+  return `<div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin:4px 0 8px">Planos</div>
+  <div class="card" style="padding:${p && p.estado === 'ok' && p.archivos.length ? '2px' : '12px'} 15px;margin-bottom:16px">
+    ${!p ? `<button class="pill" data-a="planosVer" data-id="${o.id}" style="width:100%;min-height:44px">Ver planos de la obra</button>`
+      : p.estado === 'cargando' ? '<div class="tiny">Cargando…</div>'
+      : p.estado === 'error' ? `<div class="tiny" style="color:var(--rojo)">${esc(p.error)}</div><button class="pill" data-a="planosVer" data-id="${o.id}" style="margin-top:8px">Reintentar</button>`
+      : p.archivos.length ? p.archivos.map(fila).join('') : '<div class="sub">Todavía no hay planos en esta obra.</div>'}
+    ${p && p.estado === 'ok' && p.error ? `<div class="tiny" style="color:var(--rojo);padding:8px 0">${esc(p.error)}</div>` : ''}
+  </div>`;
+}
+A.planosVer = async (obraId) => {
+  Object.keys(planosUrl).forEach((k) => { URL.revokeObjectURL(planosUrl[k]); delete planosUrl[k]; });
+  V.planos[obraId] = { estado: 'cargando', archivos: [] }; render();
+  try {
+    const r = await planosPedir({ accion: 'listar', obra_id: obraId });
+    const j = await r.json();
+    V.planos[obraId] = { estado: 'ok', archivos: j.archivos || [] };
+  } catch (e) {
+    V.planos[obraId] = { estado: 'error', archivos: [], error: (e && e.message) || 'No se pudo cargar.' };
+  }
+  render();
+};
+A.planoAbrir = async (obraId, fileId) => {
+  const p = V.planos[obraId]; if (!p || p.abriendo) return;
+  p.abriendo = fileId; p.error = null; render();
+  try {
+    const r = await planosPedir({ accion: 'abrir', obra_id: obraId, file_id: fileId });
+    planosUrl[fileId] = URL.createObjectURL(await r.blob());
+  } catch (e) {
+    p.error = (e && e.message) || 'No se pudo abrir.';
+  }
+  p.abriendo = null; render();
 };
 
 /* --- albaranes y recibos de la obra (control interno: jefe, presupuestos y admin) --- */
@@ -17962,6 +18038,8 @@ document.addEventListener('click', (e) => {
   if (a === 'horasObraEmp') return A.horasObraEmp(d.emp);
   if (a === 'horasObraGuardar') return A.horasObraGuardar();
   if (a === 'obraComentariosGuardar') return A.obraComentariosGuardar(d.id);
+  if (a === 'planosVer') return A.planosVer(d.id);
+  if (a === 'planoAbrir') return A.planoAbrir(d.o, d.f);
   if (a === 'tlTraerCliente') { e.stopPropagation(); return A.tlTraerCliente(d.id); }
   if (a === 'cliDocNuevo') { e.stopPropagation(); return A.cliDocNuevo(d.id, d.t); }
   if (a === 'cliDocBorrar') { e.stopPropagation(); return A.cliDocBorrar(d.id); }
