@@ -1965,7 +1965,7 @@ function montarMapaAlta(d) {
 
 // ---- documentos laborales: Administración (ficha del empleado) ----
 const TIPOS_LAB = [['nomina', 'Nómina'], ['contrato', 'Contrato'], ['finiquito', 'Finiquito'], ['otro', 'Otro documento']];
-const TIPOS_LAB_VER = [...TIPOS_LAB, ['epi', 'Registro de entrega de EPI']];   // etapa147: solo para enseñar
+const TIPOS_LAB_VER = [...TIPOS_LAB, ['epi', 'Registro de entrega de EPI'], ['prorroga', 'Prórroga'], ['despido', 'Despido'], ['sancion', 'Sanción'], ['alta_ss', 'Alta en la Seguridad Social'], ['baja_ss', 'Baja en la Seguridad Social'], ['variacion_ss', 'Variación en la Seguridad Social'], ['certificado_empresa', 'Certificado de empresa'], ['rgpd', 'Protección de datos'], ['consentimiento_imagen', 'Consentimiento de imagen'], ['consentimiento_gps', 'Consentimiento de geolocalización'], ['autorizacion_equipo', 'Autorización de equipo'], ['formacion_prl', 'Formación PRL'], ['informacion_prl', 'Información PRL'], ['aviso_gps', 'Aviso de geolocalización']];   // etapa147: solo para enseñar
 const tipoLab = (t) => (TIPOS_LAB_VER.find((x) => x[0] === t) || [t, t])[1];
 const cuandoLab = (iso) => (iso ? fechaCorta(iso) + ' ' + hhmm(iso) : '');
 // MEM-014: firma en dos pasos. Sin columna estado (registros previos): firmado_en → acusado.
@@ -2089,30 +2089,100 @@ function misDocsAvisoHTML() {
     <div class="h2">${n === 1 ? 'Tienes un documento' : 'Tienes ' + n + ' documentos'} para firmar</div>
     <div class="tiny" style="margin-top:4px">Ábrelo y firma el acuse de recibo.</div></div>`;
 }
-A.gf_misDocs = () => { V.sheet = null; V.view = 'misDocumentos'; render(); cargarMisDocs(); };
-function vMisDocumentos() {
+A.gf_misDocs = () => { V.sheet = null; V.view = 'misDocumentos'; render(); cargarMisDocs(); cargarAnticipos(); };
+// MEM-014 §2: «Mi documentación». Secciones, buscador, chips y mes; firma como en la PR #49.
+const MD_SECCIONES = [['contratos', 'Contratos'], ['nominas', 'Nóminas'], ['otros', 'Otros'], ['epis', 'Mis EPIs'], ['anticipos', 'Anticipos del mes']];
+const MD_CONTRATOS = ['contrato', 'prorroga', 'finiquito', 'despido', 'sancion'];
+const mdSeccion = (t) => (MD_CONTRATOS.includes(t) ? 'contratos' : t === 'nomina' ? 'nominas' : t === 'epi' ? 'epis' : 'otros');
+const mdMes = (x) => String(x.periodo_mes || x.enviado_en || '').slice(0, 7);
+const mdTit = (t) => `<div style="font:700 15px/1.2 var(--cond);text-transform:uppercase;letter-spacing:.02em;color:#1A1A1A;border-bottom:1px solid #1A1A1A;padding-bottom:5px;margin:18px 0 4px">${esc(t)}</div>`;
+// Orden: periodo_mes desc, enviado_en desc; anulados al final.
+function mdOrdenar(l) {
+  const k = (x) => (estadoDoc(x) === 'anulado' ? '0' : '1') + (x.periodo_mes || '0000-00-00') + (x.enviado_en || '');
+  return l.slice().sort((a, b) => (k(a) < k(b) ? 1 : k(a) > k(b) ? -1 : 0));
+}
+function mdFiltrados() {
+  const q = (V.gf.gf_mdBuscar || '').trim().toLowerCase(), mes = V.gf.gf_mdMes || '';
+  return (V.misDocs || []).filter((x) => (!q || (x.titulo + ' ' + x.tipo + ' ' + tipoLab(x.tipo)).toLowerCase().includes(q))
+    && (!mes || mdMes(x).startsWith(mes)));
+}
+function mdMesesOpciones() {
+  const meses = [...new Set((V.misDocs || []).map(mdMes).filter(Boolean))].sort().reverse();
+  const anios = [...new Set(meses.map((m) => m.slice(0, 4)))];
+  const sel = V.gf.gf_mdMes || '';
+  const op = (v, t) => `<option value="${esc(v)}" ${sel === v ? 'selected' : ''}>${esc(t)}</option>`;
+  return op('', 'Todos los meses') + anios.map((y) => `<optgroup label="${esc(y)}">${op(y, 'Todo ' + y)}${meses.filter((m) => m.startsWith(y)).map((m) => op(m, mesLargo(m))).join('')}</optgroup>`).join('');
+}
+function mdDocHTML(x) {
+  const anulado = estadoDoc(x) === 'anulado';
+  return `<div class="card" style="padding:12px 14px${anulado ? ';opacity:.5' : ''}">
+      <div class="row g8" style="justify-content:space-between"><div style="font:600 15px var(--sans)">${esc(x.titulo)}</div>${estadoDocChip(x)}</div>
+      <div class="tiny" style="margin-top:4px">${esc(tipoLab(x.tipo))}${x.periodo_mes ? ' · ' + esc(mesLargo(x.periodo_mes.slice(0, 7))) : x.periodo ? ' · ' + esc(x.periodo) : ''}</div>
+      ${misDocBotonesHTML(x)}
+    </div>`;
+}
+function misDocsListaHTML() {
   const docs = V.misDocs;
+  if (docs == null) return '<div class="card"><div class="sub">Cargando…</div></div>';
+  const sec = V.gf.gf_mdSec || 'todo';
+  const l = mdOrdenar(mdFiltrados()), filtro = !!((V.gf.gf_mdBuscar || '').trim() || V.gf.gf_mdMes);
+  const pendientes = sec === 'pendientes';
+  return MD_SECCIONES.filter(([k]) => (sec === 'todo' || sec === k || (pendientes && k !== 'anticipos'))).map(([k, t]) => {
+    const d = l.filter((x) => mdSeccion(x.tipo) === k && (!pendientes || estadoDoc(x) === 'pendiente_trabajador'));
+    if (k === 'anticipos') return mdTit(t) + '<div id="mis-anticipos">' + misAnticiposHTML() + '</div>';
+    if (k === 'epis' && !pendientes) return mdTit(t) + d.map(mdDocHTML).join('') + misEpisHTML() + (!d.length && !(V.misEpis || []).some((x) => !x.devuelto_en) ? '<div class="card"><div class="sub">No tienes EPIs registrados.</div></div>' : '');
+    if (pendientes && !d.length) return '';
+    return mdTit(t) + (d.length ? d.map(mdDocHTML).join('') : `<div class="card"><div class="sub">${filtro ? 'Nada con ese filtro.' : 'No tienes documentos.'}</div></div>`);
+  }).join('') || '<div class="card"><div class="sub">No tienes documentos pendientes de firmar.</div></div>';
+}
+function vMisDocumentos() {
+  const docs = V.misDocs || [], sec = V.gf.gf_mdSec || 'todo';
+  const nPend = docs.filter((x) => estadoDoc(x) === 'pendiente_trabajador').length;
+  const chips = [['todo', 'Todo'], ...(nPend ? [['pendientes', 'Por firmar (' + nPend + ')']] : []), ...MD_SECCIONES.map(([k, t]) => [k, t.replace(' del mes', '')])];
   return `<div class="hdr">
     <div class="row" style="justify-content:space-between">
-      <div class="h1" style="font-size:24px">Mis documentos</div>
+      <div class="h1" style="font-size:24px">Mi documentación</div>
       <div data-a="ir" data-v="hoy" class="volver der">Cerrar</div>
     </div>
-    <div class="sub" style="margin-top:6px">Contratos, nóminas y otros documentos que te envía Administración. Solo los ves tú y Administración.</div>
+    <div class="sub" style="margin-top:6px">Contratos, nóminas, EPIs y otros documentos que te envía Administración. Solo los ves tú y Administración.</div>
   </div>
   <div class="scroll pad pb-nav"><div class="col g8">
-    ${docs == null ? '<div class="card"><div class="sub">Cargando…</div></div>' : docs.length ? docs.map((x) => `<div class="card" style="padding:12px 14px">
-      <div class="row g8" style="justify-content:space-between"><div style="font:600 15px var(--sans)">${esc(x.titulo)}</div>${estadoDocChip(x)}</div>
-      <div class="tiny" style="margin-top:4px">${esc(tipoLab(x.tipo))}${x.periodo ? ' · ' + esc(x.periodo) : ''}</div>
-      ${misDocBotonesHTML(x)}
-    </div>`).join('') : '<div class="card"><div class="sub">No tienes documentos.</div></div>'}
-    ${misEpisHTML()}
+    ${nPend ? `<div class="card" data-a="gf_mdSec" data-s="pendientes" style="cursor:pointer;box-shadow:0 0 0 1.5px #FABF10,var(--sh)">
+      <div class="h2">${nPend === 1 ? 'Tienes un documento' : 'Tienes ' + nPend + ' documentos'} para firmar</div>
+      <div class="tiny" style="margin-top:4px">Ábrelo y firma el acuse de recibo.</div></div>` : ''}
+    <input class="inp" type="search" data-f="gf_mdBuscar" placeholder="Buscar por título o tipo" value="${esc(V.gf.gf_mdBuscar || '')}">
+    <div class="row g8" style="align-items:center"><span class="tiny">Mes</span><select class="inp grow" data-f="gf_mdMes">${mdMesesOpciones()}</select></div>
+    <div class="wrap">${chips.map(([k, t]) => `<div class="chip ${sec === k ? 'on' : ''}" data-a="gf_mdSec" data-s="${k}">${esc(t)}</div>`).join('')}</div>
+    <div id="misdocs-lista" class="col g8">${misDocsListaHTML()}</div>
   </div></div>`;
+}
+A.gf_mdSec = (d) => { V.gf.gf_mdSec = d.s; render(); if (d.s === 'anticipos' || d.s === 'todo') cargarAnticipos(); };
+const mdRepintarLista = () => { const box = document.getElementById('misdocs-lista'); if (box) box.innerHTML = misDocsListaHTML(); };
+// Anticipos del mes (RPC mis_anticipos: solo los del propio trabajador). Mes del selector o el actual.
+const mdMesAnticipos = () => (/^\d{4}-\d{2}$/.test(V.gf.gf_mdMes || '') ? V.gf.gf_mdMes : hoyISO().slice(0, 7));
+async function cargarAnticipos() {
+  const mes = mdMesAnticipos();
+  try { const r = await supabase.rpc('mis_anticipos', { p_mes: mes + '-01' }); V.misAnticipos = r.error ? [] : (r.data || []); }
+  catch (e) { V.misAnticipos = []; }
+  V.misAnticiposMes = mes;
+  const box = document.getElementById('mis-anticipos'); if (box) box.innerHTML = misAnticiposHTML();
+}
+function misAnticiposHTML() {
+  const l = V.misAnticipos || [];
+  const mes = V.misAnticiposMes || mdMesAnticipos();
+  if (!l.length) return `<div class="card"><div class="sub">Sin anticipos registrados${mes ? ' en ' + esc(mesLargo(mes)) : ''}.</div></div>`;
+  const total = l.reduce((t, x) => t + Number(x.importe || 0), 0);
+  const eu = (n) => Number(n).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+  return `<div class="card" style="padding:12px 14px;box-shadow:0 0 0 1.5px #FABF10,var(--sh)"><div style="font:600 15px var(--sans)">${mes === hoyISO().slice(0, 7) ? 'Este mes' : 'En ' + esc(mesLargo(mes))} has recibido <span class="num">${esc(eu(total))}</span> a cuenta</div></div>
+    ${l.map((x) => `<div class="card" style="padding:10px 14px"><div class="row g8" style="justify-content:space-between">
+    <span class="tiny">${x.fecha ? esc(fechaCorta(String(x.fecha).slice(0, 10) + 'T12:00')) : ''}${x.origen ? ' · ' + esc(x.origen === 'transferencia' ? 'Transferencia' : 'Anticipo') : ''}</span><span class="num">${esc(eu(x.importe))}</span></div></div>`).join('')}`;
 }
 // Botones según el estado (MEM-014): firmar solo si está pendiente de mí y ya lo he abierto.
 function misDocBotonesHTML(x) {
   const e = estadoDoc(x);
   if (e === 'anulado') return `<div class="tiny" style="margin-top:6px">Anulado por Administración${x.anulado_motivo ? ': ' + esc(x.anulado_motivo) : ''}.</div>`;
   const ver = { pendiente_empresa: ['p1', 'Ver con mi firma'], firmado: ['final', 'Ver firmado'], acusado: ['acuse', 'Ver acuse'] }[e];
+  if (e === 'entregado') return `<div class="row g8" style="margin-top:10px"><button class="pill grow" data-a="gf_docVer" data-id="${esc(x.id)}" style="padding:10px">Ver</button></div>`;
   return `<div class="row g8" style="margin-top:10px">
         <button class="pill grow" data-a="gf_docVer" data-id="${esc(x.id)}" style="padding:10px">Abrir</button>
         ${ver ? `<button class="pill grow" data-a="gf_docVer" data-id="${esc(x.id)}" data-cual="${ver[0]}" style="padding:10px">${ver[1]}</button>`
@@ -2126,7 +2196,7 @@ function misEpisHTML() {
   const l = (V.misEpis || []).filter((x) => !x.devuelto_en);
   if (!l.length) return '';
   const hoy = hoyISO();
-  return `<div class="lbl" id="mis-epis" style="font-weight:600;font-size:12px;color:var(--t2);margin:18px 0 2px">Mis EPIs</div>
+  return `<div id="mis-epis" class="lbl" style="margin:4px 0 0">Entregados en obra</div>
     ${l.map((x) => { const pasado = x.reponer_en && x.reponer_en < hoy; return `<div class="card" style="padding:12px 14px${pasado ? ';box-shadow:0 0 0 1.5px var(--rojo),var(--sh)' : ''}">
       <div class="row g8" style="justify-content:space-between"><div style="font:600 15px var(--sans)">${esc((x.epi_catalogo && x.epi_catalogo.nombre) || 'EPI')}${x.talla ? ' · talla ' + esc(x.talla) : ''}</div><span class="tiny">× ${x.cantidad}</span></div>
       <div class="tiny" style="margin-top:4px">Entregado el ${fechaCorta(x.entregado_en + 'T12:00')}${x.reponer_en ? ` · <b style="color:${pasado ? 'var(--rojo)' : 'inherit'}">${pasado ? 'Toca reponer desde el' : 'Reponer el'} ${fechaCorta(x.reponer_en + 'T12:00')}</b>` : ''}</div>
@@ -2232,6 +2302,8 @@ function gfCampo(f, t) {
     return;
   }
   V.gf[f] = t.value;
+  if (f === 'gf_mdBuscar' || f === 'gf_mdMes') mdRepintarLista();
+  if (f === 'gf_mdMes') cargarAnticipos();   // sin repintar todo, para no perder el foco
 }
 
 // ---- después de cada pintado: lienzos de firma y mapas ----
@@ -16800,7 +16872,7 @@ function sheet() {
       <div style="font:600 22px/1.15 var(--cond);margin-top:14px">${esc(u.nombre)}</div>
       <div class="sub" style="margin-top:4px">${rolNombre(u.rol)}</div>
       <button class="btn btn-gris" data-a="abrirAvatar" style="margin-top:18px;border-radius:var(--r-0)">Cambiar mi foto</button>
-      ${esAdmin() ? '' : '<button class="btn btn-gris" data-a="gf_misDocs" style="margin-top:8px;border-radius:var(--r-0)">Mis documentos y EPIs</button>'}
+      ${esAdmin() ? '' : '<button class="btn btn-gris" data-a="gf_misDocs" style="margin-top:8px;border-radius:var(--r-0)">Mi documentación</button>'}
       ${esComercial() && !esAdmin() ? '<button class="btn btn-gris" data-a="facturaNueva" style="margin-top:8px;border-radius:var(--r-0)">Subir factura</button><button class="btn btn-gris" data-a="facturasLista" style="margin-top:8px;border-radius:var(--r-0)">Facturas recibidas</button>' : ''}
       <div class="row g8" style="margin-top:8px">
         <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
