@@ -6,7 +6,8 @@
 //   geo_estado / geo_firmar      comunicación de geolocalización (sin cambios).
 //   geo_url / geo_recordar       (admin de la marca) PDF firmado / recordatorio.
 //   doc_subir     (admin) { empleado_id, tipo, titulo, periodo?, pdf_base64, avisar_correo?,
-//                   requiere_contrafirma? (por defecto sí en contratos), nombre_archivo? }
+//                   requiere_firma? (no en nóminas y SS), requiere_contrafirma? (contrato, prórroga, finiquito),
+//                   nombre_archivo?, periodo_mes? 'AAAA-MM', origen? }
 //   doc_url       { id, cual: original|p1|final|acuse } → URL firmada 120 s con nombre de descarga;
 //                   cada entrega queda en doc_acuses (visto / descargado).
 //   doc_firmar    { id, firma } (el propio empleado, tras abrirlo; comprueba el hash del original)
@@ -71,7 +72,16 @@ const sha256 = async (d: Uint8Array | string) => hex(await crypto.subtle.digest(
 const deB64 = (s: string) => Uint8Array.from(atob(s.replace(/^data:[^,]*,/, '')), (c) => c.charCodeAt(0));
 const horaLarga = (d: Date | string) => new Date(d).toLocaleString('es-ES', { timeZone: ZONA, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const ipDe = (req: Request) => (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || req.headers.get('x-real-ip') || '';
-const TIPOS: Record<string, string> = { contrato: 'Contrato', nomina: 'Nómina', finiquito: 'Finiquito', epi: 'Registro de entrega de EPI', otro: 'Documento' };
+const TIPOS: Record<string, string> = {
+  contrato: 'Contrato', prorroga: 'Prórroga', nomina: 'Nómina', finiquito: 'Finiquito', despido: 'Carta de despido', sancion: 'Sanción',
+  alta_ss: 'Alta en la Seguridad Social', baja_ss: 'Baja en la Seguridad Social', variacion_ss: 'Variación en la Seguridad Social',
+  certificado_empresa: 'Certificado de empresa', rgpd: 'Protección de datos', consentimiento_imagen: 'Consentimiento de imagen',
+  consentimiento_gps: 'Consentimiento de geolocalización', epi: 'Registro de entrega de EPI', autorizacion_equipo: 'Autorización de uso de equipo',
+  formacion_prl: 'Formación PRL', informacion_prl: 'Información PRL', aviso_gps: 'Aviso de geolocalización', otro: 'Documento',
+};
+// Sin firma por defecto: se entregan y quedan cerrados (estado «entregado»).
+const SIN_FIRMA = new Set(['nomina', 'alta_ss', 'baja_ss', 'variacion_ss', 'certificado_empresa']);
+const CON_CONTRAFIRMA = new Set(['contrato', 'prorroga', 'finiquito']);
 
 // Texto con salto de línea automático en pdf-lib (Helvetica = WinAnsi: tildes y ñ sí).
 function escribir(doc: PDFDocument, estado: { page: any; y: number }, texto: string, fuente: any, tam: number, margen = 50) {
@@ -337,7 +347,10 @@ Deno.serve(async (req) => {
       if (pdf.length < 100 || new TextDecoder().decode(pdf.subarray(0, 5)) !== '%PDF-') return json({ error: 'El archivo tiene que ser un PDF.' }, 400);
       if (pdf.length > 15 * 1024 * 1024) return json({ error: 'El PDF pasa de 15 MB.' }, 400);
       try { await PDFDocument.load(pdf, { updateMetadata: false }); } catch { return json({ error: 'El PDF está protegido o dañado: no se podrá firmar.' }, 400); }
-      const requiere = typeof b.requiere_contrafirma === 'boolean' ? b.requiere_contrafirma : tipo === 'contrato';
+      const firmaTrab = typeof b.requiere_firma === 'boolean' ? b.requiere_firma : !SIN_FIRMA.has(tipo);
+      const requiere = firmaTrab && (typeof b.requiere_contrafirma === 'boolean' ? b.requiere_contrafirma : CON_CONTRAFIRMA.has(tipo));
+      const mes = /^\d{4}-\d{2}$/.test(String(b.periodo_mes || '')) ? `${b.periodo_mes}-01` : null;
+      const origen = ['manual', 'gestoria', 'alta', 'sistema'].includes(String(b.origen)) ? String(b.origen) : 'manual';
       const nombreArchivo = limpiar(String(b.nombre_archivo || '').replace(/\.pdf$/i, '')).slice(0, 120) || null;
       const id = crypto.randomUUID();
       const ruta = `${empId}/docs/${id}.pdf`;
@@ -346,7 +359,7 @@ Deno.serve(async (req) => {
       const hash = await sha256(pdf);
       const { error } = await db.from('documentos_laborales').insert({
         id, empleado_id: empId, tipo, titulo, periodo, ruta, bytes: pdf.length, sha256: hash, subido_por: yo.id,
-        requiere_contrafirma: requiere, nombre_archivo: nombreArchivo,
+        requiere_contrafirma: requiere, nombre_archivo: nombreArchivo, requiere_firma: firmaTrab, periodo_mes: mes, origen,
       });
       if (error) { await db.storage.from(BUCKET).remove([ruta]); throw new Error(error.message); }
       await acuse({ id, empleado_id: empId }, 'enviado', { sha256: hash });
@@ -354,15 +367,15 @@ Deno.serve(async (req) => {
       const para = String(emp.email_avisos || emp.email || '').trim();
       if (b.avisar_correo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(para)) {
         try {
-          await enviarCorreo(para, '[BENSOL] Tienes un documento pendiente de firmar', correoBase(
+          await enviarCorreo(para, firmaTrab ? '[BENSOL] Tienes un documento pendiente de firmar' : '[BENSOL] Tienes un documento nuevo', correoBase(
             `<p>Administración te ha enviado un documento (${TIPOS[tipo].toLowerCase()}) en la app de control de obra.</p>
-             <p>Ábrelo en <b>Mis documentos</b> y fírmalo${requiere ? '. Después lo firmará la empresa y tendrás la copia firmada por las dos partes' : ' (acuse de recibo)'}.</p>
+             <p>Ábrelo en <b>Mis documentos</b>${!firmaTrab ? '' : requiere ? ' y fírmalo. Después lo firmará la empresa y tendrás la copia firmada por las dos partes' : ' y firma el acuse de recibo'}.</p>
              <p style="font-size:12px;color:#5c5c5c">Por seguridad, el documento no va adjunto a este correo.</p>`, 'Abrir la app', `${APP}#mis-documentos`));
           await db.from('documentos_laborales').update({ aviso_correo_en: new Date().toISOString() }).eq('id', id);
           correo = 'si';
         } catch (e) { console.error('firmas-laborales: correo', (e as Error).message); correo = 'error'; }
       }
-      return json({ ok: true, id, correo, requiere_contrafirma: requiere });
+      return json({ ok: true, id, correo, requiere_firma: firmaTrab, requiere_contrafirma: requiere });
     }
 
     if (accion === 'doc_pendientes') {
