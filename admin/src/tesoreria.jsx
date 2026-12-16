@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { supabase, teso, MARCA } from './datos.js';
 import { Conciliacion, SinObra } from './conciliacion.jsx';
-import { eur, fecha, nombreObra, porId } from './util.js';
+import { eur, fecha, nombreObra, porId, hoyIso } from './util.js';
 import { Dato, Campo, Kbd, EnlaceDrive, useTeclas, Dividido, Visor, urlVisor } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
 
@@ -15,15 +15,17 @@ export function Tesoreria({ base, recargar, vista, foco }) {
       <header class="cab">
         <h1>Tesorería</h1>
         <nav class="pestanas">
-          <a href="#/tesoreria/movimientos" class={!['gastos', 'conciliacion', 'sin-obra'].includes(vista) ? 'on' : ''}>Movimientos</a>
+          <a href="#/tesoreria/movimientos" class={!['gastos', 'conciliacion', 'sin-obra', 'proveedores'].includes(vista) ? 'on' : ''}>Movimientos</a>
           <a href="#/tesoreria/gastos" class={vista === 'gastos' ? 'on' : ''}>Gastos</a>
           <a href="#/tesoreria/conciliacion" class={vista === 'conciliacion' ? 'on' : ''}>Conciliación</a>
           <a href="#/tesoreria/sin-obra" class={vista === 'sin-obra' ? 'on' : ''}>Sin obra</a>
+          <a href="#/tesoreria/proveedores" class={vista === 'proveedores' ? 'on' : ''}>Proveedores</a>
         </nav>
       </header>
       {vista === 'gastos' ? <Gastos key={foco || ''} base={base} foco={foco} />
         : vista === 'conciliacion' ? <Conciliacion base={base} recargar={recargar} />
         : vista === 'sin-obra' ? <SinObra base={base} recargar={recargar} />
+        : vista === 'proveedores' ? <Proveedores base={base} recargar={recargar} foco={foco} />
         : <Movimientos base={base} recargar={recargar} />}
     </>
   );
@@ -289,6 +291,78 @@ export function FichaGasto({ g, base, verPdf }) {
       {(g.conc || []).length ? (
         <table class="mini">{g.conc.map((c) => <tr><td>{fecha(c.mov && c.mov.f_operacion)}</td><td class="trunc">{c.mov && c.mov.concepto}</td><td class="num">{eur(c.importe)}</td></tr>)}</table>
       ) : <div class="sub">Sin movimiento de banco enlazado.</div>}
+    </div>
+  );
+}
+
+/* --- proveedores: datos bancarios (etapa173; solo Administración por RLS) ---- */
+const ibanTxt = (i) => (i ? i.replace(/(.{4})/g, '$1 ').trim() : '');
+function Proveedores({ base, recargar, foco }) {
+  const [texto, setTexto] = useState('');
+  const [sel, setSel] = useState(foco || null);
+  const filas = useMemo(() => {
+    const t = teso.norm(texto);
+    return base.terceros.filter((x) => !t || teso.norm([x.nombre, x.nif, ...(x.alias || [])].join(' ')).includes(t));
+  }, [base, texto]);
+  useEffect(() => { if (!filas.some((x) => x.id === sel)) setSel((filas[0] || {}).id || null); }, [filas]);
+  const t = porId(filas, sel);
+  const cuenta = (x) => (!x.iban ? '' : x.iban_verificado_en ? 'Verificada' : 'Sin verificar');
+  return (
+    <>
+      <div class="filtros">
+        <input class="buscar" placeholder="Filtrar por nombre, NIF o alias" value={texto} onInput={(e) => setTexto(e.target.value)} />
+      </div>
+      <Dividido>
+        <TablaPro id="tesoreria-proveedores" filas={filas} sel={sel} onSel={setSel} vacio="No hay terceros con este filtro."
+          filtros={{ texto }} ponFiltros={(x) => setTexto(x.texto ?? '')}
+          pie={<>{filas.length} terceros</>}
+          cols={[
+            { id: 'nombre', t: 'Nombre', f: (x) => <div class="trunc">{x.nombre}</div>, v: (x) => x.nombre },
+            { id: 'nif', t: 'NIF', f: (x) => x.nif || <span class="sub">—</span>, v: (x) => x.nif, cls: 'c-media' },
+            { id: 'tipo', t: 'Tipo', f: (x) => teso.TIPOS_TERCERO[x.tipo] || x.tipo, v: (x) => teso.TIPOS_TERCERO[x.tipo] || x.tipo, cls: 'c-media', agrupar: true },
+            { id: 'iban', t: 'Cuenta', f: (x) => (!x.iban ? <span class="sub">—</span> : x.iban_verificado_en ? 'Verificada' : <span class="chip chip-aviso">Sin verificar</span>), v: cuenta, cls: 'c-media', agrupar: true },
+          ]} />
+        <aside class="detalle">{t ? <FichaTercero key={t.id} t={t} recargar={recargar} /> : <div class="vacio">Elige un tercero.</div>}</aside>
+      </Dividido>
+    </>
+  );
+}
+
+const ERR_IBAN = { teso_terceros_iban_check: 'IBAN no válido: ES y 22 cifras, con dígito de control correcto.', teso_terceros_bic_check: 'BIC no válido: 8 u 11 letras o cifras.' };
+function FichaTercero({ t, recargar }) {
+  const [c, setC] = useState({ iban: t.iban || '', bic: t.bic || '', iban_fuente: t.iban_fuente || '' });
+  const [busy, setBusy] = useState(false);
+  const [aviso, setAviso] = useState('');
+  const pon = (k) => (e) => setC({ ...c, [k]: e.target.value });
+  const grabar = async (campos) => {
+    setBusy(true); setAviso('');
+    try { await teso.guardar(supabase, 'terceros', { id: t.id, ...campos }); await recargar(); }
+    catch (e) { const k = Object.keys(ERR_IBAN).find((x) => String(e.message).includes(x)); setAviso(k ? ERR_IBAN[k] : e.message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div class="ficha">
+      <div class="etq">{teso.TIPOS_TERCERO[t.tipo] || t.tipo}{t.nif ? ` · ${t.nif}` : ''}</div>
+      <div class="concepto">{t.nombre}</div>
+      {(t.alias || []).length > 0 && <div class="sub">{t.alias.join(' · ')}</div>}
+      <h2>Datos bancarios</h2>
+      {t.iban && !t.iban_verificado_en && <div class="aviso aviso-error">Cuenta sin verificar: confirmar por teléfono con el proveedor antes de pagar.</div>}
+      <div class="datos">
+        <Dato k="IBAN">{t.iban ? ibanTxt(t.iban) : null}</Dato>
+        <Dato k="BIC">{t.bic || null}</Dato>
+        <Dato k="Fuente">{t.iban_fuente || null}</Dato>
+        <Dato k="Verificada">{t.iban_verificado_en ? fecha(t.iban_verificado_en) : (t.iban ? <span class="falta">Sin verificar</span> : null)}</Dato>
+      </div>
+      <h2>Editar</h2>
+      <Campo k="IBAN"><input value={c.iban} onInput={pon('iban')} autocomplete="off" spellcheck={false} placeholder="ES00 0000 0000 0000 0000 0000" /></Campo>
+      <Campo k="BIC"><input value={c.bic} onInput={pon('bic')} autocomplete="off" spellcheck={false} /></Campo>
+      <Campo k="Fuente (de dónde sale el IBAN)"><input value={c.iban_fuente} onInput={pon('iban_fuente')} autocomplete="off" /></Campo>
+      <p class="sub">Si cambia el IBAN, la verificación se anula sola.</p>
+      {aviso && <div class="aviso aviso-error">{aviso}</div>}
+      <div class="acciones">
+        <button class="btn btn-pri" disabled={busy} onClick={() => grabar({ iban: c.iban, bic: c.bic, iban_fuente: c.iban_fuente.trim() || null })}>{busy ? 'Guardando…' : 'Guardar'}</button>
+        {t.iban && !t.iban_verificado_en && <button class="btn btn-sec" disabled={busy} onClick={() => grabar({ iban_verificado_en: hoyIso() })}>Marcar verificado hoy</button>}
+      </div>
     </div>
   );
 }
