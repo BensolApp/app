@@ -97,7 +97,7 @@ export function Obra({ base, id, pestana }) {
       <nav class="pestanas pestanas-obra">{PESTANAS.map(([k, t]) => <a href={`#/obra/${id}/${k}`} class={tab === k ? 'on' : ''}>{t}</a>)}</nav>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       {!m ? <Esqueleto />
-        : tab === 'resumen' ? <Resumen id={id} m={m} />
+        : tab === 'resumen' ? <Resumen id={id} m={m} base={base} />
         : tab === 'presupuesto' ? <Presupuesto id={id} m={m} recargar={recargar} />
         : tab === 'coste' ? <Coste id={id} />
         : tab === 'mano-obra' ? <ManoObra id={id} m={m} />
@@ -108,7 +108,11 @@ export function Obra({ base, id, pestana }) {
 }
 
 // ---------- Resumen ----------
-function Resumen({ id, m }) {
+// Curva de «gastado»: termina SIEMPRE en v_obra_margen.gastado (el dato de la tarjeta). Se reparte
+// por mes lo que tiene fecha (mano de obra real, líneas de gasto de tesorería y facturas recibidas
+// sin gasto) y lo que no tiene fecha en el cliente (materiales de partes, horas extra…) se suma al
+// último mes, con su aviso.
+function Resumen({ id, m, base }) {
   const v = m.venta || {};
   const venta = n(v.venta_vigente) ?? n(m.venta_presupuestada) ?? 0;
   const [serie, setSerie] = useState(null);
@@ -116,16 +120,33 @@ function Resumen({ id, m }) {
     Promise.all([
       leer(supabase.from('certificaciones').select('fecha,importe_actual,estado').eq('obra_id', id).eq('estado', 'emitida')),
       leer(supabase.from('teso_gasto_lineas').select('importe, gasto:teso_gastos!inner(fecha,marca)').eq('obra_id', id).eq('gasto.marca', MARCA)),
-    ]).then(([c, g]) => {
+      leer(supabase.from('v_obra_mo_prevista_real').select('mes,coste_real').eq('obra_id', id)),
+    ]).then(([c, g, mo]) => {
       const mes = (f) => String(f || '').slice(0, 7);
-      const meses = [...new Set([...c.map((x) => mes(x.fecha)), ...g.map((x) => mes(x.gasto && x.gasto.fecha))].filter(Boolean))].sort();
+      const conGasto = new Set(base.gastos.filter((x) => x.factura_id).map((x) => x.factura_id));
+      const fac = base.facturas.filter((f) => f.obra_id === id && ['revisada', 'pagada'].includes(f.estado) && !conGasto.has(f.id));
+      // gasto con fecha: [mes, importe]
+      const gf = [
+        ...g.map((x) => [mes(x.gasto && x.gasto.fecha), n(x.importe) || 0]),
+        ...mo.map((x) => [mes(x.mes), n(x.coste_real) || 0]),
+        ...fac.map((f) => [mes(f.fecha), n(f.base) || 0]),
+      ].filter(([k, v]) => k && v);
+      const total = n(m.gastado) || 0;
+      const resto = Math.round((total - gf.reduce((a, [, v]) => a + v, 0)) * 100) / 100;
+      const meses = [...new Set([...c.map((x) => mes(x.fecha)), ...gf.map(([k]) => k), ...(Math.abs(resto) >= 0.01 || !gf.length ? [mes(hoyIso())] : [])].filter(Boolean))].sort();
       let ac = 0, ag = 0;
+      // Si lo fechado pasa del total (las fuentes por mes no cuadran al céntimo), se escala para que
+      // la curva no baje; si no llega, lo que falta se suma al último mes.
+      const suma = gf.reduce((a, [, v]) => a + v, 0);
+      const k0 = resto < 0 && suma > 0 ? total / suma : 1;
+      const gas = meses.map((k) => (ag += k0 * gf.filter(([km]) => km === k).reduce((a, [, v]) => a + v, 0)));
+      if (gas.length) gas[gas.length - 1] = total;   // el último punto = el dato de la tarjeta
       setSerie({
         x: meses.map((k) => mesTxt(k + '-01')),
         cert: meses.map((k) => (ac += c.filter((x) => mes(x.fecha) === k).reduce((a, x) => a + (n(x.importe_actual) || 0), 0))),
-        gas: meses.map((k) => (ag += g.filter((x) => mes(x.gasto && x.gasto.fecha) === k).reduce((a, x) => a + (n(x.importe) || 0), 0))),
+        gas, resto,
       });
-    }).catch(() => setSerie({ x: [], cert: [], gas: [] }));
+    }).catch(() => setSerie({ x: [], cert: [], gas: [], resto: 0 }));
   }, [id]);
   const cert = n(m.certificado) || 0;
   const avance = venta > 0 ? Math.min(100, (100 * cert) / venta) : 0;
@@ -150,6 +171,8 @@ function Resumen({ id, m }) {
         { t: 'Certificado', cls: 'g-cert', v: serie.cert },
         { t: 'Gastado', cls: 'g-gasto', v: serie.gas },
       ]} />}
+      {serie && serie.resto >= 0.01 && <p class="sub">El gastado incluye {eur(serie.resto)} sin fecha de mes (materiales de partes, horas extra u otros apuntes): se suman al último mes de la curva.</p>}
+      {serie && serie.resto <= -0.01 && <p class="sub">Lo repartido por meses suma {eur(-serie.resto)} más que el gastado de la obra: la curva se ajusta en proporción para terminar en {eur(m.gastado)}.</p>}
     </div>
   );
 }
