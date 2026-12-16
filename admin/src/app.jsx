@@ -49,6 +49,7 @@ const PANTALLAS = [
   { t: 'Control horario · registro de jornada (exportar y firmar)', h: '#/control/registro', k: 'G J' },
   { t: 'Tesorería · Conciliación (gastos sin banco, facturas sin gasto)', h: '#/tesoreria/conciliacion' },
   { t: 'Tesorería · Gastos sin obra', h: '#/tesoreria/sin-obra' },
+  { t: 'Tesorería · Proveedores (IBAN y BIC)', h: '#/tesoreria/proveedores' },
   { t: 'Personal · documentos, EPIs y aviso GPS', h: '#/personal', k: 'G P' },
 ];
 // Atajos (pantalla «?»). Cada uno tiene también su botón o su enlace.
