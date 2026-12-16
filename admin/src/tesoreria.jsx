@@ -328,9 +328,11 @@ function Proveedores({ base, recargar, foco }) {
   );
 }
 
-const ERR_IBAN = { teso_terceros_iban_check: 'IBAN no válido: ES y 22 cifras, con dígito de control correcto.', teso_terceros_bic_check: 'BIC no válido: 8 u 11 letras o cifras.' };
+const ERR_IBAN = { teso_terceros_iban_check: 'IBAN no válido: ES y 22 cifras, con dígito de control correcto.', teso_terceros_bic_check: 'BIC no válido: 8 u 11 letras o cifras.',
+  teso_terceros_email_check: 'Correo no válido.', teso_terceros_telefono_check: 'Teléfono no válido: solo cifras, espacios y +.' };
+const vacioNull = (v) => (v || '').trim() || null;
 function FichaTercero({ t, recargar }) {
-  const [c, setC] = useState({ iban: t.iban || '', bic: t.bic || '', iban_fuente: t.iban_fuente || '' });
+  const [c, setC] = useState({ iban: t.iban || '', bic: t.bic || '', iban_fuente: t.iban_fuente || '', direccion: t.direccion || '', contacto: t.contacto || '', email: t.email || '', telefono: t.telefono || '' });
   const [busy, setBusy] = useState(false);
   const [aviso, setAviso] = useState('');
   const pon = (k) => (e) => setC({ ...c, [k]: e.target.value });
@@ -345,6 +347,13 @@ function FichaTercero({ t, recargar }) {
       <div class="etq">{teso.TIPOS_TERCERO[t.tipo] || t.tipo}{t.nif ? ` · ${t.nif}` : ''}</div>
       <div class="concepto">{t.nombre}</div>
       {(t.alias || []).length > 0 && <div class="sub">{t.alias.join(' · ')}</div>}
+      <h2>Contacto</h2>
+      <div class="datos">
+        <Dato k="Dirección">{t.direccion || null}</Dato>
+        <Dato k="Persona de contacto">{t.contacto || null}</Dato>
+        <Dato k="Teléfono">{t.telefono ? <a href={`tel:${t.telefono.replace(/\s/g, '')}`}>{t.telefono}</a> : null}</Dato>
+        <Dato k="Correo">{t.email ? <a href={`mailto:${t.email}`}>{t.email}</a> : null}</Dato>
+      </div>
       <h2>Datos bancarios</h2>
       {t.iban && !t.iban_verificado_en && <div class="aviso aviso-error">Cuenta sin verificar: confirmar por teléfono con el proveedor antes de pagar.</div>}
       <div class="datos">
@@ -357,10 +366,14 @@ function FichaTercero({ t, recargar }) {
       <Campo k="IBAN"><input value={c.iban} onInput={pon('iban')} autocomplete="off" spellcheck={false} placeholder="ES00 0000 0000 0000 0000 0000" /></Campo>
       <Campo k="BIC"><input value={c.bic} onInput={pon('bic')} autocomplete="off" spellcheck={false} /></Campo>
       <Campo k="Fuente (de dónde sale el IBAN)"><input value={c.iban_fuente} onInput={pon('iban_fuente')} autocomplete="off" /></Campo>
+      <Campo k="Dirección"><input value={c.direccion} onInput={pon('direccion')} autocomplete="off" /></Campo>
+      <Campo k="Persona de contacto"><input value={c.contacto} onInput={pon('contacto')} autocomplete="off" /></Campo>
+      <Campo k="Teléfono"><input type="tel" value={c.telefono} onInput={pon('telefono')} autocomplete="off" /></Campo>
+      <Campo k="Correo"><input type="email" value={c.email} onInput={pon('email')} autocomplete="off" spellcheck={false} /></Campo>
       <p class="sub">Si cambia el IBAN, la verificación se anula sola.</p>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       <div class="acciones">
-        <button class="btn btn-pri" disabled={busy} onClick={() => grabar({ iban: c.iban, bic: c.bic, iban_fuente: c.iban_fuente.trim() || null })}>{busy ? 'Guardando…' : 'Guardar'}</button>
+        <button class="btn btn-pri" disabled={busy} onClick={() => grabar({ iban: c.iban, bic: c.bic, iban_fuente: vacioNull(c.iban_fuente), direccion: vacioNull(c.direccion), contacto: vacioNull(c.contacto), email: vacioNull(c.email), telefono: vacioNull(c.telefono) })}>{busy ? 'Guardando…' : 'Guardar'}</button>
         {t.iban && !t.iban_verificado_en && <button class="btn btn-sec" disabled={busy} onClick={() => grabar({ iban_verificado_en: hoyIso() })}>Marcar verificado hoy</button>}
       </div>
     </div>
