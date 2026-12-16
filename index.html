@@ -2283,7 +2283,7 @@ A.verObra = (id) => {
   asegurarDesde(o && o.creado_en ? String(o.creado_en).slice(0, 10) : null)
     .then(() => refrescarDatos()).then(render);
   if (puedeCrear() || veCostes()) A.cargarDocsObra(id);
-  if (esAdmin()) A.cargarEconomia(id);
+  if (veCostes()) A.cargarEconomia(id);   // economía: solo Administración; presupuestos aceptados: también presupuestos
 };
 A.obraRango = (r) => { V.obraRango = r; render(); };
 // (Sin "obra de hoy": el fichaje NUNCA lleva obra — se guarda con obraId null —
@@ -4826,7 +4826,7 @@ function misObrasHTML() {
 Object.assign(V, { eco: {}, ecoError: {}, costesEmp: null, costesEmpError: null, costesBuscar: '', presuBuscar: '' });
 const faltaEtapa59 = (e) => /v_obra_economia|empleado_costes|obra_costes|respuesta_cliente|schema cache|PGRST205/i.test(typeof e === 'string' ? e : msgError(e));
 A.cargarEconomia = async (id) => {
-  if (!esAdmin() || !navigator.onLine) return;
+  if (!veCostes() || !navigator.onLine) return;
   try { V.eco[id] = await Bensol.db.economiaObra(id); V.ecoError[id] = null; }
   catch (e) { V.ecoError[id] = msgError(e); }
   if (V.view === 'obra' && V.obraId === id) render();
@@ -4860,7 +4860,6 @@ function economiaHTML(o) {
   const fila = (k, a, b) => `<div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px;padding:7px 0;border-bottom:1px solid var(--l1)">
       <span class="sub" style="font-size:13px;padding-top:2px;white-space:nowrap">${k}</span>
       <span style="text-align:right"><span class="num" style="font-size:17px;white-space:nowrap">${a}</span>${b != null ? `<div class="tiny" style="margin-top:2px">${b}</div>` : ''}</span></div>`;
-  const pres = d.presupuestos || [];
   return cab + `<div class="card" style="padding:12px 15px">
       <div class="row g8" style="align-items:center"><span class="dot" style="width:10px;height:10px;background:${sem.color}"></span><span style="font:600 15px var(--sans)">${esc(sem.txt)}</span></div>
       <div style="margin-top:10px">
@@ -4874,7 +4873,16 @@ function economiaHTML(o) {
       ${Number(e.dias_sin_coste) > 0 ? `<div class="tiny" style="margin-top:8px;color:var(--ambar-o)">${e.dias_sin_coste} jornada${e.dias_sin_coste > 1 ? 's' : ''} sin coste de personal: falta la tarifa de alguien en «Costes de personal».</div>` : ''}
       ${(d.categorias || []).length > 1 ? `<div style="margin-top:12px"><div class="lbl" style="margin-bottom:4px">Por categoría</div>${d.categorias.map((c) => fila(esc(nombreCatPresu(c.categoria)), euros2(c.venta_presupuestada), 'coste real ' + euros2((Number(c.coste_mano_obra_real) || 0) + (Number(c.coste_material_real) || 0)) + ' · ' + horas1(c.horas_reales) + (c.horas_previstas != null ? ' de ' + horas1(c.horas_previstas) : ''))).join('')}</div>` : ''}
     </div>
-    <div class="card" style="padding:12px 15px;margin-top:10px">
+`;
+}
+// Presupuestos aceptados enlazados a la obra: Administración y presupuestos (fuera de Economía,
+// que es solo de Administración). Los datos vienen de A.cargarEconomia (la tabla presupuestos).
+function presuAceptadosHTML(o) {
+  const d = V.eco[o.id], err = V.ecoError[o.id];
+  if (err && !d) return '';
+  if (!d) return '<div class="card" style="padding:12px 15px;margin-top:10px"><div class="sub">Cargando…</div></div>';
+  const pres = d.presupuestos || [];
+  return `<div class="card" style="padding:12px 15px;margin-top:10px">
       <div class="row" style="justify-content:space-between;align-items:center">
         <div class="lbl">Presupuestos aceptados</div>
         <button class="pill" data-a="enlazarPresu" data-id="${o.id}" style="padding:7px 12px;font-size:12px">Enlazar</button>
@@ -7444,6 +7452,7 @@ function vObra() {
     ${proyectoHTML(o)}
     ${puedeCrear() || veCostes() ? pptoObraHTML(o) : ''}
     ${esAdmin() ? economiaHTML(o) : ''}
+    ${veCostes() ? presuAceptadosHTML(o) : ''}
     ${puedeObras() ? listaCompraObraHTML(o) : ''}
     ${puedeCrear() || veCostes() ? docsObraHTML(o) : ''}
     <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin:22px 0 10px">Partes de esta obra</div>
