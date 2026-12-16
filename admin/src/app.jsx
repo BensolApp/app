@@ -8,15 +8,23 @@ import { ControlHorario, MOTIVOS, PestanasControl } from './control.jsx';
 import { RegistroJornada } from './registro.jsx';
 import { Semana, hayPlanSemana } from './semana.jsx';
 import { Personal } from './personal.jsx';
+import { Inicio, Campana } from './inicio.jsx';
+import { Obras, Obra, TodasCertificaciones } from './obra.jsx';
+import { Contabilidad } from './contabilidad.jsx';
+import { Planificacion } from './planificacion.jsx';
 
 // Rutas: #/modulo/vista/id  (p. ej. #/tesoreria/gastos/<id>, #/facturas/-/<id>)
 const leerRuta = () => {
   const [mod, vista = '', foco = ''] = location.hash.replace(/^#\/?/, '').split('/');
-  return { mod: mod || 'tesoreria', vista: vista === '-' ? '' : vista, foco };
+  return { mod: mod || 'inicio', vista: vista === '-' ? '' : vista, foco };
 };
 const MENU = [
+  { h: '#/inicio', t: 'Inicio', mod: 'inicio', g: 'i' },
+  { h: '#/obra', t: 'Obras', mod: 'obra', g: 'o' },
   { h: '#/semana', t: 'Semana', mod: 'semana', k: 'Alt S', g: 's' },
+  { h: '#/planificacion/gantt', t: 'Planificación', mod: 'planificacion', g: 'l' },
   { h: '#/tesoreria/movimientos', t: 'Tesorería', mod: 'tesoreria', g: 't' },
+  { h: '#/contabilidad/prevision', t: 'Contabilidad', mod: 'contabilidad', g: 'n' },
   { h: '#/facturas', t: 'Facturas recibidas', mod: 'facturas', g: 'f' },
   { h: '#/control', t: 'Control horario', mod: 'control', g: 'c' },
   { h: '#/personal', t: 'Personal', mod: 'personal', g: 'p' },
@@ -25,6 +33,14 @@ const MENU = [
 const IR = { ...Object.fromEntries(MENU.map((m) => [m.g, m.h])), g: '#/tesoreria/gastos', j: '#/control/registro' };
 // Pantallas para la paleta («/»)
 const PANTALLAS = [
+  { t: 'Inicio · caja, vencidos, obras y bandeja', h: '#/inicio', k: 'G I' },
+  { t: 'Obras · venta, coste y margen', h: '#/obra', k: 'G O' },
+  { t: 'Certificaciones de todas las obras', h: '#/certificaciones' },
+  { t: 'Planificación · Gantt con línea base', h: '#/planificacion/gantt', k: 'G L' },
+  { t: 'Planificación · carga por persona', h: '#/planificacion/carga' },
+  { t: 'Planificación · mano de obra prevista y real', h: '#/planificacion/mano-obra' },
+  { t: 'Contabilidad · previsión de tesorería 30/60/90', h: '#/contabilidad/prevision', k: 'G N' },
+  { t: 'Contabilidad · borradores 303, 111 y 115 (para la gestoría)', h: '#/contabilidad/impuestos' },
   { t: 'Semana · planificación de obras', h: '#/semana', k: 'G S' },
   { t: 'Tesorería · Movimientos', h: '#/tesoreria/movimientos', k: 'G T' },
   { t: 'Tesorería · Gastos', h: '#/tesoreria/gastos', k: 'G G' },
@@ -37,7 +53,7 @@ const PANTALLAS = [
 ];
 // Atajos (pantalla «?»). Cada uno tiene también su botón o su enlace.
 const ATAJOS = [
-  ['Todo el panel', [['Ctrl K', 'Buscar: / pantallas · > acciones · # obras · @ personas'], ['G y letra', 'Ir a: S Semana · T Tesorería · G Gastos · F Facturas · C Control · J Registro de jornada · P Personal'], ['Alt S', 'Semana'], ['?', 'Esta ayuda'], ['Esc', 'Cerrar (ayuda, búsqueda, PDF al lado)']]],
+  ['Todo el panel', [['Ctrl K', 'Buscar: / pantallas · > acciones · # obras · @ personas'], ['G y letra', 'Ir a: I Inicio · O Obras · L Planificación · N Contabilidad · S Semana · T Tesorería · G Gastos · F Facturas · C Control · J Registro de jornada · P Personal'], ['Alt S', 'Semana'], ['?', 'Esta ayuda'], ['Esc', 'Cerrar (ayuda, búsqueda, PDF al lado)']]],
   ['Listas', [['↑ ↓ / J K', 'Moverse por la lista'], ['Clic en el título', 'Ordenar (otra vez: al revés; otra: sin orden)'], ['Asa entre lista y detalle', 'Arrastrar o ← → para el ancho; doble clic, ancho normal']]],
   ['Tesorería · Movimientos', [['Intro', 'Ir al tipo'], ['G / S / Ctrl S', 'Guardar'], ['P', 'Provisional'], ['D', 'Descartar'], ['Ctrl Intro', 'Guardar desde un campo'], ['Esc', 'Salir del campo']]],
   ['Control horario', [['Espacio', 'Marcar'], ['A', 'Aceptar'], ['R', 'Rechazar']]],
@@ -89,7 +105,7 @@ export function App() {
   return (
     <div class="marco">
       <nav class="lateral" aria-label="Módulos">
-        <a class="logo" href="#/tesoreria/movimientos"><img src="/logo-trans.png?v=5" alt="BENSOL" /></a>
+        <a class="logo" href="#/inicio"><img src="/logo-trans.png?v=5" alt="BENSOL" /></a>
         <div class="lateral-etq">Administración</div>
         {MENU.map((m) => <a href={m.h} title={`${m.t} (G ${m.g.toUpperCase()})`} class={'menu' + (ruta.mod === m.mod ? ' on' : '')} aria-current={ruta.mod === m.mod ? 'page' : undefined}>{m.t}{m.k && <Kbd>{m.k}</Kbd>}</a>)}
         <a class="menu menu-app" href="/">Volver a la app</a>
@@ -99,11 +115,18 @@ export function App() {
         <div class="barra">
           <button class="buscador" onClick={() => setPaleta(true)} title="Buscar (Ctrl K)">Buscar facturas, gastos, obras, personas o acciones <Kbd>Ctrl K</Kbd></button>
           <button class="btn btn-sec btn-peq solo-escritorio" onClick={() => setAyuda(true)} title="Atajos de teclado (?)">Atajos <Kbd>?</Kbd></button>
+          {acc.estado === 'ok' && <Campana ruta={ruta} />}
           <span class="usuario">{acc.emp.nombre}</span>
         </div>
         {!enLinea && <div class="aviso sin-red" role="status">Sin conexión: puedes consultar lo cargado; los cambios no se guardarán hasta que vuelva la red.</div>}
         {error && <div class="aviso aviso-error">{error}</div>}
         {!base ? <Esqueleto n={12} />
+          : ruta.mod === 'inicio' ? <Inicio />
+          : ruta.mod === 'obra' && ruta.vista ? <Obra key={ruta.vista} base={base} id={ruta.vista} pestana={ruta.foco} />
+          : ruta.mod === 'obra' ? <Obras base={base} />
+          : ruta.mod === 'certificaciones' ? <TodasCertificaciones base={base} />
+          : ruta.mod === 'planificacion' ? <Planificacion base={base} vista={ruta.vista} />
+          : ruta.mod === 'contabilidad' ? <Contabilidad vista={ruta.vista} />
           : ruta.mod === 'semana' ? <Semana base={base} lunesRuta={ruta.vista} />
           : ruta.mod === 'control' && ruta.vista === 'registro' ? <><header class="cab"><h1>Control horario</h1><PestanasControl vista="registro" /></header><RegistroJornada base={base} /></>
           : ruta.mod === 'control' ? <ControlHorario base={base} />
@@ -165,7 +188,8 @@ function Paleta({ base, recargar, ayuda, cerrar }) {
     { tipo: 'accion', t: 'Recargar los datos', fn: recargar },
     { tipo: 'accion', t: 'Atajos de teclado', k: '?', fn: ayuda },
     { tipo: 'accion', t: 'Volver a la app', h: '/' },
-    ...base.obras.map((o) => ({ tipo: 'obra', t: `Obra · ${nombreObra(o)}`, d: 'ver sus gastos', s: `${o.cliente || ''} ${o.poblacion || ''}`, h: `#/tesoreria/gastos/obra=${o.id}` })),
+    ...base.obras.map((o) => ({ tipo: 'obra', t: `Obra · ${nombreObra(o)}`, d: 'ficha: venta, coste, margen', s: `${o.cliente || ''} ${o.poblacion || ''}`, h: `#/obra/${o.id}` })),
+    ...base.obras.map((o) => ({ tipo: 'obra', t: `Gastos · ${nombreObra(o)}`, d: 'en Tesorería', s: `${o.cliente || ''} ${o.poblacion || ''}`, h: `#/tesoreria/gastos/obra=${o.id}` })),
     ...base.empleados.filter((e) => e.activo !== false && ['operario', 'jefe'].includes(e.rol)).map((e) => ({ tipo: 'persona', t: `Persona · ${e.nombre}`, d: 'documentos y EPIs', s: e.nombre_completo || '', h: `#/personal/-/${e.id}` })),
     ...base.facturas.map((f) => ({ t: `Factura · ${f.proveedor || 'sin leer'} ${f.numero || ''}`, d: `${fecha(f.fecha)} · ${eur(f.total)}`, s: `${f.cif || ''} ${f.total}`, h: `#/facturas/-/${f.id}` })),
     ...base.gastos.map((g) => ({ t: `Gasto · ${(porId(base.terceros, g.tercero_id) || {}).nombre || g.concepto || g.nota || ''}`, d: `${fecha(g.fecha)} · ${eur(g.total)}`, s: `${g.numero || ''} ${g.total}`, h: `#/tesoreria/gastos/${g.id}` })),

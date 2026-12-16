@@ -8,3 +8,7 @@ export const porId = (lista, id) => (id && (lista || []).find((x) => x.id === id
 export const enCampo = (e) => /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable;
 export const conModificador = (e) => e.ctrlKey || e.metaKey || e.altKey;
 export const paletaAbierta = () => !!document.querySelector('.paleta');
+export const pct = (n) => (n == null || n === '' ? '—' : Number(n).toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' %');
+export const num = (n, d = 2) => (n == null || n === '' ? '—' : Number(n).toLocaleString('es-ES', { maximumFractionDigits: d, useGrouping: 'always' }));
+export const hoyIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+export const mesTxt = (f) => (f ? new Date(String(f).slice(0, 10) + 'T12:00').toLocaleDateString('es-ES', { month: 'short', year: 'numeric' }) : '');

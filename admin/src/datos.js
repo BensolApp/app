@@ -10,7 +10,9 @@ export { supabase, teso, fr };
 // El panel es solo de BENSOL: Marès tiene su propia app y sus propios datos.
 export const MARCA = 'BENSOL';
 
-const ok = ({ data, error }) => { if (error) throw error; return data; };
+export const ok = ({ data, error }) => { if (error) throw error; return data; };
+// Lectura con error claro: await leer(supabase.from(...)...)
+export const leer = async (q) => ok(await q);
 
 // Igual que la app: el rol sale de `empleados` (user_id = usuario de la sesión).
 // Esto solo decide qué se enseña; lo que de verdad se puede leer o escribir lo manda RLS.
