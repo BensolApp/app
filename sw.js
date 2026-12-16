@@ -1,4 +1,4 @@
-const CACHE = 'bensol-v63';
+const CACHE = 'bensol-v64';
 const ASSETS = ['./', './index.html', './css/tokens.css', './css/componentes.css', './css/bensol.css', './manifest.webmanifest', './supabase-client.js', './supabase-auth.js', './supabase-db.js', './visitas-schemas.js', './visitas-form.js', './visitas-db.js', './presu-idiomas.js', './bc3-import.js', './partidas-calc.js', './facturas-recibidas.js', './tesoreria.js', './sin-red.js', './icon-192.png?v=5', './icon-512.png?v=5', './icon-maskable.png?v=5', './logo-trans.png?v=5', './logo-blanco.png?v=5', './logo-s-blanco.png?v=5', './fondo-login.jpg', './icon-180.png?v=5', './vendor/html2canvas.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js', './vendor/supabase-js-2.119.0.esm.js'];
 
 // Al instalarse una versión nueva NO se activa sola: se queda esperando y la
@@ -50,6 +50,9 @@ self.addEventListener('fetch', (e) => {
   // deben ir siempre a la red para que la app online muestre datos reales.
   const url = new URL(req.url);
   if (url.origin !== location.origin || url.hostname.endsWith('.supabase.co')) return;
+  // Los planos (función `planos`, MEM-013) no se guardan nunca en el móvil: ya lo cubre la línea
+  // anterior (van a supabase.co); se deja explícito por si algún día se sirven por otro dominio.
+  if (url.pathname.startsWith('/functions/v1/planos')) return;
   // El panel /admin/ va por su cuenta (build con hash): ni cachear ni interceptar.
   if (url.pathname.startsWith('/admin/') || url.pathname === '/admin') return;
 
