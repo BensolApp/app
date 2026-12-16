@@ -2283,7 +2283,7 @@ A.verObra = (id) => {
   asegurarDesde(o && o.creado_en ? String(o.creado_en).slice(0, 10) : null)
     .then(() => refrescarDatos()).then(render);
   if (puedeCrear() || veCostes()) A.cargarDocsObra(id);
-  if (veCostes()) A.cargarEconomia(id);
+  if (esAdmin()) A.cargarEconomia(id);
 };
 A.obraRango = (r) => { V.obraRango = r; render(); };
 // (Sin "obra de hoy": el fichaje NUNCA lleva obra — se guarda con obraId null —
@@ -4826,7 +4826,7 @@ function misObrasHTML() {
 Object.assign(V, { eco: {}, ecoError: {}, costesEmp: null, costesEmpError: null, costesBuscar: '', presuBuscar: '' });
 const faltaEtapa59 = (e) => /v_obra_economia|empleado_costes|obra_costes|respuesta_cliente|schema cache|PGRST205/i.test(typeof e === 'string' ? e : msgError(e));
 A.cargarEconomia = async (id) => {
-  if (!veCostes() || !navigator.onLine) return;
+  if (!esAdmin() || !navigator.onLine) return;
   try { V.eco[id] = await Bensol.db.economiaObra(id); V.ecoError[id] = null; }
   catch (e) { V.ecoError[id] = msgError(e); }
   if (V.view === 'obra' && V.obraId === id) render();
@@ -4848,7 +4848,7 @@ function economiaHTML(o) {
   const d = V.eco[o.id], err = V.ecoError[o.id];
   const cab = `<div class="row" style="justify-content:space-between;align-items:baseline;margin:22px 0 10px">
       <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2)">Economía</div>
-      <span class="tiny">Solo Administración y presupuestos</span></div>`;
+      <span class="tiny">Solo Administración</span></div>`;
   if (err) return cab + `<div class="card"><div class="sub">${faltaEtapa59(err) ? 'Falta una actualización del servidor (avisa a Administración).' : 'No se pudo cargar: ' + esc(err)}</div></div>`;
   if (!d) return cab + '<div class="card"><div class="sub">Cargando…</div></div>';
   const e = d.eco || {};
@@ -5009,7 +5009,7 @@ function vCostesPersonal() {
 Object.assign(V, { margen: null, margenError: null, margenAbierta: null, margenPartidas: {}, margenBuscar: '' });
 const faltaEtapa120 = (e) => /v_obra_margen|margen_obra_partidas|schema cache|PGRST20[25]/i.test(typeof e === 'string' ? e : msgError(e));
 A.abrirMargen = async () => {
-  if (!veCostes()) return;
+  if (!esAdmin()) return;   // márgenes y costes: solo Administración (las vistas no dan filas a los demás)
   V.view = 'margenObras'; V.margenPartidas = {}; render();
   try { V.margen = await Bensol.db.margenObras(); V.margenError = null; }
   catch (e) { V.margenError = msgError(e); }
@@ -6970,7 +6970,7 @@ function render() {
   else if (v === 'presupuestos' && verMotor()) html = vPresupuestos();
   else if (v === 'legalizaciones' && HEREDADO && esComercial()) html = vLegalizaciones();
   else if (v === 'costesPersonal' && veCostes()) html = vCostesPersonal();
-  else if (v === 'margenObras' && veCostes()) html = vMargenObras();
+  else if (v === 'margenObras' && esAdmin()) html = vMargenObras();
   else if (v === 'fasesPlantillas' && esAdmin()) html = vFasesPlantillas();
   else if (v === 'accesoObras' && esAdmin()) html = vAccesoObras();
   else if (v === 'externos' && puedeCrear()) html = vExternos();
@@ -7443,7 +7443,7 @@ function vObra() {
     </div>` : ''}
     ${proyectoHTML(o)}
     ${puedeCrear() || veCostes() ? pptoObraHTML(o) : ''}
-    ${veCostes() ? economiaHTML(o) : ''}
+    ${esAdmin() ? economiaHTML(o) : ''}
     ${puedeObras() ? listaCompraObraHTML(o) : ''}
     ${puedeCrear() || veCostes() ? docsObraHTML(o) : ''}
     <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2);margin:22px 0 10px">Partes de esta obra</div>
@@ -8806,7 +8806,7 @@ function vAjustes() {
       <div class="sub" style="font-size:12px;margin-top:4px">Extractos del banco: clasificar cada movimiento por tipo, proveedor y obra.</div></div>
       <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
     </div>` : ''}
-    ${veCostes() ? `<div class="card row" data-a="abrirMargen" style="margin-top:14px;cursor:pointer">
+    ${esAdmin() ? `<div class="card row" data-a="abrirMargen" style="margin-top:14px;cursor:pointer">
       <div class="grow"><div style="font:600 15px var(--sans)">Margen por obra</div>
       <div class="sub" style="font-size:12px;margin-top:4px">Presupuestado frente a gastado (personal, gastos y facturas) y la desviación de cada obra.</div></div>
       <div style="font:400 20px/1 var(--sans);color:var(--t3)">›</div>
