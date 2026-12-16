@@ -2,10 +2,10 @@
 // a uno o a varios, entregar EPIs con su «Registro de entrega de EPI» firmado en la app, y el
 // recordatorio del aviso GPS. Todo lo que firma o sube pasa por la función firmas-laborales
 // (doc_subir / geo_recordar), que comprueba la sesión y el rol de Administración.
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { supabase } from './datos.js';
 import { fecha } from './util.js';
-import { Campo, Esqueleto, Dividido } from './comun.jsx';
+import { Campo, Esqueleto, Dividido, EnlaceDrive } from './comun.jsx';
 
 const TIPOS = { contrato: 'Contrato', nomina: 'Nómina', finiquito: 'Finiquito', otro: 'Otro documento' };
 const hoy = () => new Date().toISOString().slice(0, 10);
@@ -17,6 +17,10 @@ const funcion = async (accion, body) => {
   if (data && data.error) throw new Error(data.error);
   return data;
 };
+// MEM-014: firma en dos pasos. Sin columna estado (registros previos): firmado_en → acusado.
+const estadoDoc = (x) => x.estado || (x.firmado_en ? 'acusado' : 'pendiente_trabajador');
+const ESTADOS = { pendiente_trabajador: 'Pendiente del trabajador', pendiente_empresa: 'Pendiente de mi firma', firmado: 'Firmado', acusado: 'Recibido', anulado: 'Anulado' };
+const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 const aBase64 = (blobOArchivo) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blobOArchivo); });
 
 let jspdf = null;
@@ -61,7 +65,7 @@ export function Personal({ foco }) {
     try {
       const [gente, docs, epis, cat, reponer] = await Promise.all([
         supabase.from('empleados').select('id,nombre,rol,activo,fecha_baja').in('rol', ['operario', 'jefe']).neq('activo', false).order('nombre').then(ok),
-        supabase.from('documentos_laborales').select('id,empleado_id,tipo,titulo,firmado_en,visto_en').then(ok),
+        supabase.from('documentos_laborales').select('*').then(ok),
         supabase.from('epi_entregas').select('id,empleado_id,epi_id,talla,cantidad,entregado_en,reponer_en,devuelto_en,documento_id').then(ok),
         supabase.from('epi_catalogo').select('*').eq('activo', true).order('orden').then(ok),
         supabase.from('v_epi_reponer').select('*').order('reponer_en').then(ok),
@@ -77,7 +81,7 @@ export function Personal({ foco }) {
     const docs = d.docs.filter((x) => x.empleado_id === e.id);
     const epis = d.epis.filter((x) => x.empleado_id === e.id && !x.devuelto_en);
     return {
-      ...e, pend: docs.filter((x) => !x.firmado_en).length, firm: docs.filter((x) => x.firmado_en).length,
+      ...e, pend: docs.filter((x) => estadoDoc(x) === 'pendiente_trabajador').length, firm: docs.filter((x) => ['firmado', 'acusado'].includes(estadoDoc(x))).length,
       epis: epis.length, caducados: epis.filter((x) => x.reponer_en && x.reponer_en < hoy()).length,
       gps: gps && gps.faltan ? !gps.faltan.some((f) => f.id === e.id) : null,
     };
@@ -100,6 +104,7 @@ export function Personal({ foco }) {
     <div class="personal">
       <div class="cab"><h1>Personal</h1><span class="sub">Documentos laborales, EPIs y aviso GPS · solo Administración</span></div>
       {aviso && <div class="aviso sin-red" role="status">{aviso}</div>}
+      <PendientesFirma alCambiar={cargar} />
       {d.reponer.length > 0 && (
         <div class="aviso aviso-error" role="alert">
           <b>EPIs que tocan reponer: {d.reponer.length}</b> · {d.reponer.slice(0, 6).map((r) => `${r.empleado}: ${r.epi} (${r.estado === 'caducado' ? 'caducado' : 'antes del ' + fecha(r.reponer_en)})`).join(' · ')}{d.reponer.length > 6 ? '…' : ''}
@@ -150,6 +155,87 @@ export function Personal({ foco }) {
   );
 }
 
+// Lienzo de firma (mismo patrón que montarLienzo de la app): ratón, dedo o lápiz.
+function LienzoFirma({ alFirmar, limpio }) {
+  const ref = useRef();
+  useEffect(() => {
+    const c = ref.current; const ctx = c.getContext('2d');
+    c.width = Math.round(c.getBoundingClientRect().width * 2); c.height = 380;
+    ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#1A1A1A';
+    let dib = false, movido = false;
+    const pos = (e) => { const b = c.getBoundingClientRect(); return [(e.clientX - b.left) * (c.width / b.width), (e.clientY - b.top) * (c.height / b.height)]; };
+    const ini = (e) => { e.preventDefault(); dib = true; c.setPointerCapture(e.pointerId); const [x, y] = pos(e); ctx.beginPath(); ctx.moveTo(x, y); };
+    const mov = (e) => { if (!dib) return; e.preventDefault(); const [x, y] = pos(e); ctx.lineTo(x, y); ctx.stroke(); movido = true; };
+    const fin = () => { if (!dib) return; dib = false; if (movido) alFirmar(c.toDataURL('image/png')); };
+    c.addEventListener('pointerdown', ini); c.addEventListener('pointermove', mov);
+    c.addEventListener('pointerup', fin); c.addEventListener('pointercancel', fin); c.addEventListener('pointerleave', fin);
+    return () => { ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerleave'].forEach((t, i) => c.removeEventListener(t, [ini, mov, fin, fin, fin][i])); };
+  }, [limpio]);
+  return <div class="firma-caja"><canvas ref={ref} key={limpio} aria-label="Firma" /><div class="firma-linea" /></div>;
+}
+
+// «Pendientes de mi firma» (MEM-014): lo que ya firmó el trabajador y espera la contrafirma.
+function PendientesFirma({ alCambiar }) {
+  const [docs, setDocs] = useState(null);
+  const [error, setError] = useState('');
+  const [abierto, setAbierto] = useState(null);       // id del documento que se está firmando
+  const [firma, setFirma] = useState('');
+  const [limpio, setLimpio] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [hecho, setHecho] = useState(null);           // { titulo, drive_url }
+  const cargarP = async () => {
+    try { setDocs((await funcion('doc_pendientes', {})).docs || []); setError(''); } catch (e) { setDocs([]); setError('No se pudieron cargar: ' + e.message); }
+  };
+  useEffect(() => { cargarP(); }, []);
+  const abrir = async (x) => {
+    const w = window.open('', '_blank');               // antes del await: si no, el navegador lo bloquea
+    try {
+      const r = await funcion('doc_url', { id: x.id, cual: 'p1' });
+      if (w) w.location.href = r.url; else window.open(r.url, '_blank', 'noopener');
+      setAbierto(x.id); setFirma(''); setLimpio((n) => n + 1); setHecho(null); setError('');
+    } catch (e) { if (w) w.close(); setError('No se pudo abrir: ' + e.message); }
+  };
+  const contrafirmar = async (x) => {
+    if (!firma) return;
+    setBusy(true); setError('');
+    try {
+      const r = await funcion('doc_contrafirmar', { id: x.id, firma });
+      setHecho({ titulo: x.titulo, empleado: x.empleado_nombre, drive_url: r.drive_url || null });
+      setAbierto(null); setFirma('');
+      await cargarP(); if (alCambiar) alCambiar();
+    } catch (e) { setError('No se pudo contrafirmar: ' + e.message); }
+    setBusy(false);
+  };
+  return (
+    <section class="pend-firma" aria-label="Pendientes de mi firma">
+      <h2>Pendientes de mi firma{docs && docs.length ? ` (${docs.length})` : ''}</h2>
+      {hecho && <div class="aviso aviso-ok" role="status">Contrafirmado: {hecho.titulo} · {hecho.empleado}. {hecho.drive_url ? <EnlaceDrive url={hecho.drive_url}>Ver en Drive</EnlaceDrive> : 'La copia a Drive se hará en el próximo reintento automático.'}</div>}
+      {error && <div class="aviso aviso-error" role="alert">{error}</div>}
+      {docs == null ? <Esqueleto n={2} /> : !docs.length ? <div class="sub pend-vacio">No tienes documentos pendientes de firmar</div> : (
+        <table class="mini pend-tabla"><tbody>{docs.map((x) => (
+          <tr key={x.id}><td>
+            <div class="pend-fila">
+              <div class="pend-txt"><b>{x.empleado_nombre}</b> · {x.titulo}<div class="sub">{TIPOS[x.tipo] || x.tipo}{x.periodo ? ' · ' + x.periodo : ''} · firmado por el trabajador el {fechaHora(x.firmado_en)}</div></div>
+              <button class="btn btn-sec btn-peq" onClick={() => abrir(x)}>Abrir</button>
+            </div>
+            {abierto === x.id && (
+              <div class="pend-firmar">
+                <span class="etq">Tu firma (contrafirma de la empresa)</span>
+                <LienzoFirma limpio={limpio} alFirmar={setFirma} />
+                <div class="acciones">
+                  <button class="btn btn-pri" disabled={!firma || busy} onClick={() => contrafirmar(x)}>{busy ? 'Firmando…' : 'Confirmar contrafirma'}</button>
+                  <button class="btn btn-sec" disabled={busy} onClick={() => { setFirma(''); setLimpio((n) => n + 1); }}>Repetir</button>
+                  <button class="btn btn-sec" disabled={busy} onClick={() => setAbierto(null)}>Cancelar</button>
+                </div>
+                <p class="sub">Se genera el PDF final con las dos firmas y se guarda en Drive.</p>
+              </div>
+            )}
+          </td></tr>))}</tbody></table>
+      )}
+    </section>
+  );
+}
+
 function FichaPersonal({ emp, nombre, d }) {
   const docs = d.docs.filter((x) => x.empleado_id === emp);
   const epis = d.epis.filter((x) => x.empleado_id === emp);
@@ -158,7 +244,7 @@ function FichaPersonal({ emp, nombre, d }) {
     <div class="ficha">
       <h2>{nombre}</h2>
       <span class="etq">Documentos</span>
-      <table class="mini"><tbody>{docs.length ? docs.map((x) => <tr><td>{x.titulo}</td><td class="num">{x.firmado_en ? 'Firmado' : x.visto_en ? 'Visto' : 'Enviado'}</td></tr>) : <tr><td class="sub">Sin documentos.</td></tr>}</tbody></table>
+      <table class="mini"><tbody>{docs.length ? docs.map((x) => <tr><td>{x.titulo}</td><td class="num">{ESTADOS[estadoDoc(x)] || estadoDoc(x)}</td></tr>) : <tr><td class="sub">Sin documentos.</td></tr>}</tbody></table>
       <span class="etq" style="margin-top:16px">EPIs entregados</span>
       <table class="mini"><tbody>{epis.length ? epis.map((x) => <tr><td>{cat(x.epi_id).nombre}{x.talla ? ' · ' + x.talla : ''} × {x.cantidad}<div class="sub">{fecha(x.entregado_en)}{x.devuelto_en ? ' · devuelto' : ''}{x.documento_id ? '' : ' · sin registro'}</div></td>
         <td class={'num' + (x.reponer_en && x.reponer_en < hoy() && !x.devuelto_en ? ' falta' : '')}>{x.reponer_en ? 'Reponer ' + fecha(x.reponer_en) : '—'}</td></tr>) : <tr><td class="sub">Sin EPIs entregados.</td></tr>}</tbody></table>
@@ -172,6 +258,9 @@ function SubirPdf({ para, nombre, cerrar }) {
   const [periodo, setPeriodo] = useState('');
   const [archivo, setArchivo] = useState(null);
   const [correo, setCorreo] = useState(true);
+  const [contra, setContra] = useState(null);         // null = según el tipo (contrato: sí)
+  const [nombreArchivo, setNombreArchivo] = useState('');
+  const conContra = contra != null ? contra : tipo === 'contrato';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [hechos, setHechos] = useState([]);           // ya enviados: un reintento no los repite
@@ -181,7 +270,7 @@ function SubirPdf({ para, nombre, cerrar }) {
     setBusy(true); setError('');
     const b64 = await aBase64(archivo); const mal = []; const ok2 = [...hechos];
     for (const id of para.filter((x) => !hechos.includes(x))) {
-      try { await funcion('doc_subir', { empleado_id: id, tipo, titulo: titulo.trim(), periodo: periodo.trim() || null, pdf_base64: b64, avisar_correo: correo }); ok2.push(id); }
+      try { await funcion('doc_subir', { empleado_id: id, tipo, titulo: titulo.trim(), periodo: periodo.trim() || null, pdf_base64: b64, avisar_correo: correo, requiere_contrafirma: conContra, nombre_archivo: (para.length === 1 && nombreArchivo.trim()) || null }); ok2.push(id); }
       catch (e) { mal.push(nombre(id) + ': ' + e.message); }
     }
     setHechos(ok2); setBusy(false);
@@ -191,10 +280,12 @@ function SubirPdf({ para, nombre, cerrar }) {
   return (
     <div class="ficha">
       <h2>Subir PDF a {para.length === 1 ? nombre(para[0]) : para.length + ' trabajadores'}</h2>
-      <Campo k="Tipo"><select value={tipo} onChange={(e) => setTipo(e.target.value)}>{Object.entries(TIPOS).map(([k, v]) => <option value={k}>{v}</option>)}</select></Campo>
+      <Campo k="Tipo"><select value={tipo} onChange={(e) => { setTipo(e.target.value); setContra(null); }}>{Object.entries(TIPOS).map(([k, v]) => <option value={k}>{v}</option>)}</select></Campo>
       <Campo k="Título"><input value={titulo} onInput={(e) => setTitulo(e.target.value)} placeholder="Nómina de noviembre" /></Campo>
       <Campo k="Periodo (opcional)"><input value={periodo} onInput={(e) => setPeriodo(e.target.value)} placeholder="2026-11" /></Campo>
       <Campo k="PDF"><input type="file" accept="application/pdf" onChange={(e) => setArchivo(e.target.files[0] || null)} /></Campo>
+      {para.length === 1 && <Campo k="Nombre del archivo en Drive (opcional)"><input value={nombreArchivo} onInput={(e) => setNombreArchivo(e.target.value)} placeholder="261211 Contrato Apellido, Nombre" /></Campo>}
+      <label class="check"><input type="checkbox" checked={conContra} onChange={(e) => setContra(e.target.checked)} /> Requiere contrafirma de la empresa</label>
       <label class="check"><input type="checkbox" checked={correo} onChange={(e) => setCorreo(e.target.checked)} /> Avisar por correo (sin adjunto)</label>
       {error && <div class="aviso aviso-error">{error}</div>}
       <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={subir}>{busy ? 'Enviando…' : hechos.length ? `Reintentar (${para.length - hechos.length})` : 'Enviar'}</button><button class="btn btn-sec" onClick={() => cerrar('')}>Cancelar</button></div>
