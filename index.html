@@ -7536,6 +7536,12 @@ A.horasObraGuardar = async () => {
 Object.assign(V, { planos: {} }); // obraId → { estado: 'cargando'|'ok'|'error', archivos, error, abriendo }
 // Los archivos descargados van fuera de V (pueden pesar megas): fileId → URL local
 const planosUrl = {};
+const planosBlob = {}; // fileId → Blob (para la hoja de compartir del iPhone)
+// En el iPhone con la app en la pantalla de inicio, un enlace a un blob con
+// target=_blank o download no abre nada o deja la app sin forma de volver:
+// «Ver» usa el visor de la app y «Descargar» la hoja de compartir.
+const planosIPhoneApp = () => esIPhone() && enAppInstalada();
+const planoNombre = (f) => f.tipo === 'application/pdf' && !/\.pdf$/i.test(f.nombre) ? f.nombre + '.pdf' : f.nombre;
 async function planosPedir(cuerpo, reintento) {
   const { data } = await supabase.auth.getSession();
   const token = data && data.session && data.session.access_token;
@@ -7562,8 +7568,10 @@ function planosObraHTML(o) {
     const url = planosUrl[f.id];
     const accion = f.grande
       ? '<span class="tiny" style="flex:none">Más de 100 MB: pídelo a Administración</span>'
+      : url && planosIPhoneApp()
+        ? `<button class="pill" data-a="planoVerArchivo" data-o="${o.id}" data-f="${esc(f.id)}" style="padding:8px 12px;flex:none">Ver</button><button class="pill" data-a="planoDescargar" data-o="${o.id}" data-f="${esc(f.id)}" style="padding:8px 12px;flex:none">Descargar</button>`
       : url
-        ? `<a class="pill" href="${esc(url)}" target="_blank" rel="noopener" style="padding:8px 12px;flex:none;text-decoration:none">Ver</a><a class="pill" href="${esc(url)}" download="${esc(f.nombre)}" style="padding:8px 12px;flex:none;text-decoration:none">Descargar</a>`
+        ? `<a class="pill" href="${esc(url)}" target="_blank" rel="noopener" style="padding:8px 12px;flex:none;text-decoration:none">Ver</a><a class="pill" href="${esc(url)}" download="${esc(planoNombre(f))}" style="padding:8px 12px;flex:none;text-decoration:none">Descargar</a>`
         : `<button class="pill" data-a="planoAbrir" data-o="${o.id}" data-f="${esc(f.id)}" style="padding:8px 12px;flex:none" ${p.abriendo === f.id ? 'disabled' : ''}>${p.abriendo === f.id ? 'Abriendo…' : 'Abrir'}</button>`;
     return `<div class="row g8" style="align-items:center;padding:10px 0;${i ? 'border-top:1px solid var(--l1)' : ''}">
       <div class="grow" style="min-width:0"><div class="ell" style="font:500 15px/1.25 var(--sans)">${esc(f.nombre)}</div>
@@ -7581,7 +7589,7 @@ function planosObraHTML(o) {
   </div>`;
 }
 A.planosVer = async (obraId) => {
-  Object.keys(planosUrl).forEach((k) => { URL.revokeObjectURL(planosUrl[k]); delete planosUrl[k]; });
+  Object.keys(planosUrl).forEach((k) => { URL.revokeObjectURL(planosUrl[k]); delete planosUrl[k]; delete planosBlob[k]; });
   V.planos[obraId] = { estado: 'cargando', archivos: [] }; render();
   try {
     const r = await planosPedir({ accion: 'listar', obra_id: obraId });
@@ -7597,11 +7605,38 @@ A.planoAbrir = async (obraId, fileId) => {
   p.abriendo = fileId; p.error = null; render();
   try {
     const r = await planosPedir({ accion: 'abrir', obra_id: obraId, file_id: fileId });
-    planosUrl[fileId] = URL.createObjectURL(await r.blob());
+    const blob = await r.blob();
+    planosBlob[fileId] = blob;
+    planosUrl[fileId] = URL.createObjectURL(blob);
   } catch (e) {
     p.error = (e && e.message) || 'No se pudo abrir.';
   }
   p.abriendo = null; render();
+};
+// iPhone (app instalada): el archivo ya descargado, como File con su nombre
+function planoArchivo(obraId, fileId) {
+  const p = V.planos[obraId]; const f = p && (p.archivos || []).find((x) => x.id === fileId);
+  const blob = planosBlob[fileId];
+  if (!f || !blob) return null;
+  return { f, archivo: new File([blob], planoNombre(f), { type: blob.type || f.tipo || 'application/octet-stream' }) };
+}
+// «Ver»: PDF e imágenes en el visor de la app (con Cerrar y Compartir); lo demás, a compartir
+A.planoVerArchivo = (obraId, fileId) => {
+  const x = planoArchivo(obraId, fileId); if (!x) return;
+  if (!/^(application\/pdf|image\/(png|jpe?g|gif|webp|heic))$/.test(x.archivo.type)) return A.planoDescargar(obraId, fileId);
+  pdfParaCompartir = { archivo: x.archivo, title: x.f.nombre, text: x.f.nombre };
+  V.sheet = { tipo: 'vistaPdf', nombre: x.f.nombre, paginas: [], iframe: planosUrl[fileId], sinDescargar: true }; render();
+};
+// «Descargar»: hoja de compartir (Guardar en Archivos, WhatsApp…) en el mismo toque; si no hay, se ve
+A.planoDescargar = (obraId, fileId) => {
+  const x = planoArchivo(obraId, fileId); if (!x) return;
+  if (navigator.canShare && navigator.canShare({ files: [x.archivo] })) {
+    compartirSoloArchivo(x.archivo)
+      .catch((e) => { if (!e || e.name !== 'AbortError') avisar('No se pudo compartir: ' + ((e && e.message) || 'error')); });
+    return;
+  }
+  pdfParaCompartir = { archivo: x.archivo, title: x.f.nombre, text: x.f.nombre };
+  V.sheet = { tipo: 'vistaPdf', nombre: x.f.nombre, paginas: [], iframe: planosUrl[fileId], sinDescargar: true }; render();
 };
 
 /* --- albaranes y recibos de la obra (control interno: jefe, presupuestos y admin) --- */
@@ -17079,7 +17114,7 @@ function sheet() {
       <div class="vista-pdf-barra">
         <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cerrar</button>
         <div class="grow" style="min-width:0;font:600 13px var(--sans);color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center">${esc(s.nombre)}</div>
-        <button class="btn btn-gris" data-a="pdfDescargar" style="border-radius:var(--r-0)">Descargar</button>
+        ${s.sinDescargar ? '' : '<button class="btn btn-gris" data-a="pdfDescargar" style="border-radius:var(--r-0)">Descargar</button>'}
         <button class="btn btn-verde" data-a="compartirListo" style="font-size:14px;border-radius:var(--r-0)">Compartir</button>
       </div>
       <div class="vista-pdf-hojas">${s.iframe ? `<iframe src="${esc(s.iframe)}" style="width:100%;height:100%;border:0;background:#fff;border-radius:var(--r-0)"></iframe>` : (s.paginas || []).map((src) => `<img src="${src}" alt="">`).join('')}</div>
@@ -18040,6 +18075,8 @@ document.addEventListener('click', (e) => {
   if (a === 'obraComentariosGuardar') return A.obraComentariosGuardar(d.id);
   if (a === 'planosVer') return A.planosVer(d.id);
   if (a === 'planoAbrir') return A.planoAbrir(d.o, d.f);
+  if (a === 'planoVerArchivo') return A.planoVerArchivo(d.o, d.f);
+  if (a === 'planoDescargar') return A.planoDescargar(d.o, d.f);
   if (a === 'tlTraerCliente') { e.stopPropagation(); return A.tlTraerCliente(d.id); }
   if (a === 'cliDocNuevo') { e.stopPropagation(); return A.cliDocNuevo(d.id, d.t); }
   if (a === 'cliDocBorrar') { e.stopPropagation(); return A.cliDocBorrar(d.id); }
