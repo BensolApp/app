@@ -2354,12 +2354,15 @@ A.pinTecla = (k) => {
     const emailAlt = sysAuth.cuentaPorNombre(pu.nombre) ? '' : emailSugerido(pu.nombre);
     // Cada intento con su token: los de Turnstile son de un solo uso, así que
     // el reintento con el otro email necesita uno nuevo.
-    tokenCaptcha().then((t) => sysAuth.loginConPin(pu.nombre, pin, pu.email, t)).catch(async (err) => {
+    // Quien sale en la lista entra por su id: el email lo pone el servidor
+    // (Edge `entrar`, INF-006). Administración y «Otro usuario» siguen igual.
+    const porId = pu.empId && !sysAuth.cuentaPorNombre(pu.nombre);
+    (porId ? sysAuth.loginPorId(pu.empId, pin) : tokenCaptcha().then((t) => sysAuth.loginConPin(pu.nombre, pin, pu.email, t)).catch(async (err) => {
       if (err && /PIN incorrecto/.test(err.message || '') && emailAlt && emailAlt !== String(pu.email || '').toLowerCase()) {
         return sysAuth.loginConPin(pu.nombre, pin, emailAlt, await tokenCaptcha());
       }
       throw err;
-    }).then(async (res) => {
+    })).then(async (res) => {
       const correo = String((res && res.user && res.user.email) || pu.email || '').toLowerCase();
       let local = (pu.id && S.users.find((u) => u.id === pu.id)) || localPorNombre(pu.nombre) || localPorEmail(correo);
       if (!local) { try { mapaEmpPromesa = null; await cargarMapaEmpleados(); save(); } catch (e) {} local = localPorEmail(correo) || localPorNombre(pu.nombre); }
@@ -7257,8 +7260,8 @@ async function cargarListaLogin() {
     data.forEach((e) => {
       let local = S.users.find((u) => u.empId === e.id) || S.users.find((u) => u.nombre === e.nombre);
       if (!local) { local = { id: 'e_' + e.id, nombre: e.nombre, rol: e.rol || 'operario', pin: null }; S.users.push(local); cambio = true; }
-      if (local.email !== (e.email || null) || local.rol !== e.rol || local.activo === false) cambio = true;
-      local.nombre = e.nombre; local.rol = e.rol || local.rol; local.email = e.email || null; local.empId = e.id; local.activo = true;
+      if (local.rol !== e.rol || local.activo === false) cambio = true;   // sin email desde etapa187 (INF-006)
+      local.nombre = e.nombre; local.rol = e.rol || local.rol; local.empId = e.id; local.activo = true;
       if (e.avatar_emoji) local.avatarEmoji = e.avatar_emoji;
     });
     // Quien ya no está activo deja de salir en la lista.

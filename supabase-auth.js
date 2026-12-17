@@ -64,6 +64,19 @@ export async function loginConPin(nombre, pin, emailFallback, captchaToken) {
   return data;
 }
 
+// Entrada por id de empleado (INF-006, etapa186): el email lo busca el
+// servidor (Edge Function `entrar`), así la lista «¿Quién eres?» no necesita
+// enseñar correos a nadie sin sesión. Devuelve { user, session }.
+export async function loginPorId(empleadoId, pin) {
+  if (!/^\d{4}$/.test(String(pin))) throw new Error('El PIN son 4 números.');
+  const { data, error } = await supabase.functions.invoke('entrar', { body: { empleado_id: empleadoId, pin: String(pin) } });
+  if (error) throw await errorDeFuncion(error, 'No se pudo entrar.');
+  if (!data || !data.access_token) throw new Error((data && data.error) || 'No se pudo entrar.');
+  const r = await supabase.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
+  if (r.error) throw new Error('No se pudo entrar: ' + r.error.message);
+  return r.data;
+}
+
 export async function logout() {
   const { error } = await supabase.auth.signOut();
   if (error) throw new Error(error.message);
