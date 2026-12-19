@@ -88,7 +88,7 @@ export function Inicio() {
   );
 }
 
-// Campana de la cabecera: Σ bandeja y la misma lista en un desplegable.
+// Campana de la barra superior: Σ bandeja (fichajes incluidos: sustituye a la franja roja, R0) y la misma lista en un desplegable.
 export function Campana({ ruta }) {
   const [b, setB] = useState(null);
   const [abierta, setAbierta] = useState(false);
@@ -103,9 +103,9 @@ export function Campana({ ruta }) {
   const n = (b || []).reduce((a, i) => a + Number(i.n), 0);
   return (
     <div class="campana">
-      <button class="btn btn-sec btn-peq" aria-expanded={abierta} aria-label={`Tareas pendientes: ${n}`} title="Tareas pendientes" onClick={() => setAbierta(!abierta)}>
+      <button class="ico-btn" aria-expanded={abierta} aria-label={`Bandeja: ${n} pendientes`} title="Bandeja: tareas pendientes (también los fichajes fuera de sitio)" onClick={() => setAbierta(!abierta)}>
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5-6.71V3a2 2 0 1 0-4 0v1.29A7 7 0 0 0 5 11v5l-2 2v1h18v-1Z" /></svg>
-        {n > 0 && <b class="contador">{n}</b>}
+        {n > 0 && <b class="n" aria-hidden="true">{n}</b>}
       </button>
       {abierta && (
         <div class="campana-menu" role="dialog" aria-label="Tareas pendientes" onKeyDown={(e) => e.key === 'Escape' && setAbierta(false)}>

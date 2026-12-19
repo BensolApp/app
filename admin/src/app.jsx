@@ -4,12 +4,12 @@ import { eur, fecha, porId, nombreObra, enCampo, conModificador, paletaAbierta }
 import { Kbd, Esqueleto } from './comun.jsx';
 import { Tesoreria } from './tesoreria.jsx';
 import { Facturas } from './facturas.jsx';
-import { ControlHorario, MOTIVOS, PestanasControl } from './control.jsx';
+import { ControlHorario, PestanasControl } from './control.jsx';
 import { RegistroJornada } from './registro.jsx';
 import { Semana, hayPlanSemana } from './semana.jsx';
 import { Personal } from './personal.jsx';
 import { Inicio, Campana } from './inicio.jsx';
-import { Obras, Obra, TodasCertificaciones } from './obra.jsx';
+import { Obras, Obra, TodasCertificaciones, PESTANAS } from './obra.jsx';
 import { Contabilidad } from './contabilidad.jsx';
 import { Planificacion } from './planificacion.jsx';
 
@@ -18,17 +18,38 @@ const leerRuta = () => {
   const [mod, vista = '', foco = ''] = location.hash.replace(/^#\/?/, '').split('/');
   return { mod: mod || 'inicio', vista: vista === '-' ? '' : vista, foco };
 };
+// Menú lateral agrupado por áreas (R0, BEN-SIS-MEM-015 §3). Mismos módulos y rutas que antes.
 const MENU = [
-  { h: '#/inicio', t: 'Inicio', mod: 'inicio', g: 'i' },
-  { h: '#/obra', t: 'Obras', mod: 'obra', g: 'o' },
-  { h: '#/semana', t: 'Semana', mod: 'semana', k: 'Alt S', g: 's' },
-  { h: '#/planificacion/gantt', t: 'Planificación', mod: 'planificacion', g: 'l' },
-  { h: '#/tesoreria/movimientos', t: 'Tesorería', mod: 'tesoreria', g: 't' },
-  { h: '#/contabilidad/prevision', t: 'Contabilidad', mod: 'contabilidad', g: 'n' },
-  { h: '#/facturas', t: 'Facturas recibidas', mod: 'facturas', g: 'f' },
-  { h: '#/control', t: 'Control horario', mod: 'control', g: 'c' },
-  { h: '#/personal', t: 'Personal', mod: 'personal', g: 'p' },
+  { grupo: 'General', h: '#/inicio', t: 'Inicio', mod: 'inicio', g: 'i', ico: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z' },
+  { grupo: 'Producción', h: '#/obra', t: 'Obras', mod: 'obra', g: 'o', ico: 'M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6' },
+  { h: '#/semana', t: 'Semana', mod: 'semana', g: 's', ico: 'M4 5h16v16H4zM4 10h16M9 3v4M15 3v4' },
+  { h: '#/planificacion/gantt', t: 'Planificación', mod: 'planificacion', g: 'l', ico: 'M4 6h10M8 12h12M4 18h8' },
+  { grupo: 'Compras y finanzas', h: '#/facturas', t: 'Facturas recibidas', mod: 'facturas', g: 'f', ico: 'M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4' },
+  { h: '#/tesoreria/movimientos', t: 'Tesorería', mod: 'tesoreria', g: 't', ico: 'M3 10h18M5 10v8M10 10v8M14 10v8M19 10v8M2 21h20M12 3l9 5H3z' },
+  { h: '#/contabilidad/prevision', t: 'Contabilidad', mod: 'contabilidad', g: 'n', ico: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
+  { grupo: 'Personas y control', h: '#/control', t: 'Control horario', mod: 'control', g: 'c', ico: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z' },
+  { h: '#/personal', t: 'Personal', mod: 'personal', g: 'p', ico: 'M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 11a3 3 0 1 0 0-6M22 21c0-3-2-5-4-5.5' },
 ];
+// Migas de la barra superior: nombre de cada vista o pestaña de la ruta
+const VISTAS = {
+  movimientos: 'Movimientos', gastos: 'Gastos', conciliacion: 'Conciliación', 'sin-obra': 'Gastos sin obra', proveedores: 'Proveedores',
+  prevision: 'Previsión de tesorería', impuestos: 'Impuestos', gantt: 'Gantt', carga: 'Carga por persona', 'mano-obra': 'Mano de obra', registro: 'Registro de jornada',
+};
+function Migas({ ruta, base }) {
+  const m = MENU.find((x) => x.mod === ruta.mod) || (ruta.mod === 'certificaciones' ? { t: 'Certificaciones' } : MENU.find((x) => x.mod === 'tesoreria'));
+  const ms = [m.t];
+  if (ruta.mod === 'obra' && ruta.vista) {
+    const o = base && porId(base.obras, ruta.vista);
+    ms.push(o ? nombreObra(o) : 'Obra', (PESTANAS.find(([k]) => k === ruta.foco) || PESTANAS[0])[1]);
+  } else if (VISTAS[ruta.vista]) ms.push(VISTAS[ruta.vista]);
+  return (
+    <nav class="migas" aria-label="Estás en">
+      {ms.map((t, i) => i < ms.length - 1
+        ? <>{i === 0 && m.h ? <a href={m.h}>{t}</a> : i === 1 && ruta.mod === 'obra' ? <a href={`#/obra/${ruta.vista}`}>{t}</a> : <span>{t}</span>}<span aria-hidden="true">›</span></>
+        : <b aria-current="page">{t}</b>)}
+    </nav>
+  );
+}
 // «G» y una letra: ir a un módulo (X2). En Movimientos la G guarda (como siempre): ahí, Ctrl K.
 const IR = { ...Object.fromEntries(MENU.map((m) => [m.g, m.h])), g: '#/tesoreria/gastos', j: '#/control/registro' };
 // Pantallas para la paleta («/»)
@@ -106,19 +127,22 @@ export function App() {
   return (
     <div class="marco">
       <nav class="lateral" aria-label="Módulos">
-        <a class="logo" href="#/inicio"><img src="/logo-trans.png?v=5" alt="BENSOL" /></a>
-        <div class="lateral-etq">Administración</div>
-        {MENU.map((m) => <a href={m.h} title={`${m.t} (G ${m.g.toUpperCase()})`} class={'menu' + (ruta.mod === m.mod ? ' on' : '')} aria-current={ruta.mod === m.mod ? 'page' : undefined}>{m.t}{m.k && <Kbd>{m.k}</Kbd>}</a>)}
+        <a class="logo" href="#/inicio" aria-label="BENSOL · Inicio"><img src="/logo-blanco.png?v=5" alt="BENSOL" /></a>
+        {MENU.map((m) => <>
+          {m.grupo && <div class="lateral-etq">{m.grupo}</div>}
+          <a href={m.h} title={`${m.t} (G ${m.g.toUpperCase()})`} class={'menu' + (ruta.mod === m.mod ? ' on' : '')} aria-current={ruta.mod === m.mod ? 'page' : undefined}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d={m.ico} /></svg>{m.t}<span class="k">G {m.g.toUpperCase()}</span></a>
+        </>)}
         <a class="menu menu-app" href="/">Volver a la app</a>
       </nav>
       <main class="principal">
-        {acc.estado === 'ok' && <AlertaFichajes ruta={ruta} />}
-        <div class="barra">
-          <button class="buscador" onClick={() => setPaleta(true)} title="Buscar (Ctrl K)">Buscar facturas, gastos, obras, personas o acciones <Kbd>Ctrl K</Kbd></button>
+        <header class="top">
+          <Migas ruta={ruta} base={base} />
+          <button class="buscador" onClick={() => setPaleta(true)} title="Buscar (Ctrl K)"><span>Buscar facturas, gastos, obras, personas o acciones</span><Kbd>Ctrl K</Kbd></button>
           <button class="btn btn-sec btn-peq solo-escritorio" onClick={() => setAyuda(true)} title="Atajos de teclado (?)">Atajos <Kbd>?</Kbd></button>
           {acc.estado === 'ok' && <Campana ruta={ruta} />}
-          <span class="usuario">{acc.emp.nombre}</span>
-        </div>
+          <span class="usuario" role="img" title={acc.emp.nombre} aria-label={`Usuario: ${acc.emp.nombre}`}>{(acc.emp.nombre || '?')[0].toUpperCase()}</span>
+        </header>
         {!enLinea && <div class="aviso sin-red" role="status">Sin conexión: puedes consultar lo cargado; los cambios no se guardarán hasta que vuelva la red.</div>}
         {error && <div class="aviso aviso-error">{error}</div>}
         {!base ? <Esqueleto n={12} />
@@ -138,35 +162,6 @@ export function App() {
       {paleta && base && <Paleta base={base} recargar={recargar} ayuda={() => setAyuda(true)} cerrar={() => setPaleta(false)} />}
       {ayuda && <Ayuda cerrar={() => setAyuda(false)} />}
     </div>
-  );
-}
-
-// Banda roja fija arriba mientras haya fichajes pendientes de revisar (v_fichajes_revision).
-// Se vuelve a mirar al cambiar de pantalla y cada minuto; con la cola a 0 desaparece.
-export async function colaFichajes() {
-  const r = await supabase.from('v_fichajes_revision').select('id,entrada,geo_motivo,salida_geo_motivo,estado').eq('estado', 'pendiente_validar').order('entrada').limit(500);
-  if (r.error) throw r.error;
-  const motivos = {};
-  r.data.forEach((f) => [f.geo_motivo, f.salida_geo_motivo].filter(Boolean).forEach((m) => { motivos[m] = (motivos[m] || 0) + 1; }));
-  return { n: r.data.length, antiguo: r.data[0] ? r.data[0].entrada : null, motivos };
-}
-function AlertaFichajes({ ruta }) {
-  const [c, setC] = useState(null);
-  useEffect(() => {
-    let vivo = true;
-    const mirar = () => colaFichajes().then((x) => vivo && setC(x)).catch(() => {});
-    mirar();
-    const t = setInterval(mirar, 60000);
-    return () => { vivo = false; clearInterval(t); };
-  }, [ruta.mod, ruta.foco]);
-  if (!c || !c.n) return null;
-  const antiguo = new Date(c.antiguo).toLocaleString('es-ES', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-  return (
-    <a class="alerta-roja" href="#/control" role="alert">
-      <b>{c.n} {c.n === 1 ? 'fichaje fuera de sitio' : 'fichajes fuera de sitio'} por revisar</b>
-      <span>El más antiguo: {antiguo} · {Object.entries(c.motivos).map(([m, n]) => `${MOTIVOS[m] || m} ${n}`).join(' · ')}</span>
-      <span class="alerta-ir">Revisar en Control horario ›</span>
-    </a>
   );
 }
 
