@@ -8,7 +8,7 @@ import { Dato, Campo, Esqueleto, Dividido, Visor, urlVisor, EnlaceDrive, useTecl
 import { TablaPro } from './tablapro.jsx';
 import { Lineas } from './grafico.jsx';
 
-const PESTANAS = [['resumen', 'Resumen'], ['presupuesto', 'Presupuesto'], ['coste', 'Coste'], ['mano-obra', 'Mano de obra'], ['compras', 'Compras y gastos'], ['certificaciones', 'Certificaciones']];
+export const PESTANAS = [['resumen', 'Resumen'], ['presupuesto', 'Presupuesto'], ['coste', 'Coste'], ['mano-obra', 'Mano de obra'], ['compras', 'Compras y gastos'], ['certificaciones', 'Certificaciones']];
 const CLASE = { adicional: 'AD', contradictorio: 'PC' };
 const n = (x) => (x == null || x === '' ? null : Number(x));
 const vigente = (p) => p.clase === 'contrato' || (p.aprobado && (p.clase === 'adicional' || (p.clase === 'contradictorio' && !p.sustituye_id)));
