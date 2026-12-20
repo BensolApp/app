@@ -303,8 +303,10 @@ const tipoOp = (x) => (/^R\d$/.test(clave(x)) || n(x.total) < 0 ? 'Rectificativa
 
 // Se pide por ejercicio (filtro en el servidor); los ejercicios salen de las fechas de las emitidas ya cargadas.
 function Libro({ c }) {
-  const anios = useMemo(() => [...new Set(c.map((x) => String(x.fecha || '').slice(0, 4)).filter(Boolean))].sort().reverse(), [c]);
+  const anios = useMemo(() => [...new Set((c || []).map((x) => String(x.fecha || '').slice(0, 4)).filter(Boolean))].sort().reverse(), [c]);
   const [anio, setAnio] = useState(anios[0] || '');
+  // Si se entra directo antes de cargar las emitidas, fija el ejercicio cuando llegan
+  useEffect(() => { if (anios.length && !anios.includes(anio)) setAnio(anios[0]); }, [anios]);
   const [d, setD] = useState(null);
   const [per, setPer] = useState('');
   const [sel, setSel] = useState(null);
