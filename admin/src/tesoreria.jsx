@@ -70,32 +70,49 @@ function Movimientos({ base, recargar, alCambiar }) {
     } catch (e) { setError(e.message); setFilas([]); }
   };
   useEffect(() => { setFilas(null); if (cuentaId) cargar(); else setFilas([]); }, [cuentaId, estado]);
+  // Facturas que ya paga otro movimiento clasificado o provisional (de las cuentas de BENSOL): no se vuelven a proponer.
+  const [usadas, setUsadas] = useState(new Set());
+  const cargarUsadas = () => (base.cuentas.length ? supabase.from('teso_movimientos').select('factura_id').not('factura_id', 'is', null)
+    .in('estado', ['clasificado', 'provisional']).in('cuenta_id', base.cuentas.map((c) => c.id)).limit(10000)
+    .then(({ data, error }) => { if (error) throw error; setUsadas(new Set(data.map((x) => x.factura_id))); }).catch((e) => setError('Facturas ya pagadas: ' + e.message)) : Promise.resolve());
+  useEffect(() => { cargarUsadas(); }, [base]);
 
   // Lo mismo que usa la app para proponer (reglas, terceros, facturas revisadas, obras abiertas).
   const ctx = useMemo(() => ({
     reglas: base.reglas, terceros: base.terceros,
-    facturas: base.facturas.filter((f) => f.estado !== 'pendiente_revision' && (base.pagos.get(f.id) || {}).estado_pago !== 'pagada'),
+    facturas: base.facturas.filter((f) => f.estado !== 'pendiente_revision' && (base.pagos.get(f.id) || {}).estado_pago !== 'pagada' && !usadas.has(f.id)),
     obras: base.obras.filter((o) => o.estado !== 'cerrada').map((o) => ({ id: o.id, claves: [o.nombre || o.cliente, o.poblacion] })),
-  }), [base]);
+  }), [base, usadas]);
 
   const m = porId(filas, sel);
   const siguiente = () => { const i = filas.findIndex((x) => x.id === sel); return (filas[i + 1] || filas[i - 1] || {}).id; };
   // Solo se recarga todo si cambian facturas o reglas; si no, basta con la lista.
-  const guardado = async (mismoEstado, cambiaBase) => { if (cambiaBase) await recargar(); alCambiar(); cargar(mismoEstado ? sel : siguiente()); };
+  const guardado = async (mismoEstado, cambiaBase) => { if (cambiaBase) await recargar(); alCambiar(); cargarUsadas(); cargar(mismoEstado ? sel : siguiente()); };
 
   // Sugerencia de cada pendiente: la misma que se ve en el detalle (inicial → teso.proponer).
   const sug = useMemo(() => new Map((filas || []).filter((x) => x.estado === 'pendiente').map((x) => [x.id, inicial(x, ctx)])), [filas, ctx]);
   const sugTxt = (x) => { const i = sug.get(x.id); return i && i.c.tipo ? [teso.TIPOS[i.c.tipo], nombre(base.terceros, i.c.tercero_id), i.c.factura_id && 'con factura'].filter(Boolean).join(' · ') : ''; };
   // Aceptar en bloque (flujo «Banco», MEM-015 §7): solo pendientes marcados con tipo propuesto, y una factura
   // como mucho para un movimiento del lote (si no, la conciliaría dos veces). Cada uno, la misma RPC que «Guardar».
+  // En bloque solo va una factura si lo que queda por pagar de ella es justo |importe| del movimiento
+  // (nada de pagos parciales: esos, uno a uno).
+  const facturaCuadra = (x) => {
+    const fid = sug.get(x.id).c.factura_id;
+    if (!fid) return true;
+    const pago = base.pagos.get(fid), f = porId(base.facturas, fid);
+    if (!f || (pago && pago.estado_pago === 'parcial')) return false;
+    const pend = pago && pago.pendiente != null ? Number(pago.pendiente) : Number(f.total);
+    return Math.abs(Math.abs(pend) - Math.abs(Number(x.importe))) <= 0.01;
+  };
   const plan = useMemo(() => {
     const ok = marcadas.filter((x) => x.estado === 'pendiente' && sug.has(x.id) && sug.get(x.id).c.tipo);
     const usos = {};
     ok.forEach((x) => { const fid = sug.get(x.id).c.factura_id; if (fid) usos[fid] = (usos[fid] || 0) + 1; });
     const repetida = (x) => usos[sug.get(x.id).c.factura_id] > 1;
-    const van = ok.filter((x) => !repetida(x));
-    return { van, sinSug: marcadas.length - ok.length, repetidas: ok.length - van.length, total: van.reduce((a, x) => a + (Number(x.importe) || 0), 0) };
-  }, [marcadas, sug]);
+    const unicas = ok.filter((x) => !repetida(x));
+    const van = unicas.filter(facturaCuadra);
+    return { van, sinSug: marcadas.length - ok.length, repetidas: ok.length - unicas.length, parciales: unicas.length - van.length, total: van.reduce((a, x) => a + (Number(x.importe) || 0), 0) };
+  }, [marcadas, sug, base]);
   useEffect(() => { setLote((l) => ({ ...l, confirmar: false })); }, [plan]);
   const enCurso = useRef(false);   // dos pulsaciones seguidas de A no lanzan el lote dos veces
   const aceptarLote = async () => {
@@ -105,15 +122,20 @@ function Movimientos({ base, recargar, alCambiar }) {
     enCurso.current = true;
     setLote({ ...lote, busy: true, confirmar: false, aviso: '' });
     let hechos = 0, fallo = '', conFactura = false;
-    for (const x of van) {
-      const { datos, f } = datosClasificar(sug.get(x.id).c, base, 'clasificado');
-      try { await teso.clasificarMovimiento(supabase, x.id, datos, null); hechos++; conFactura = conFactura || !!f; }
-      catch (e) { fallo = `No se pudo guardar «${x.concepto}»: ${e.message}. Los siguientes no se han tocado.`; break; }
+    try {
+      for (const x of van) {
+        const { datos, f } = datosClasificar(sug.get(x.id).c, base, 'clasificado');
+        try { await teso.clasificarMovimiento(supabase, x.id, datos, null); hechos++; conFactura = conFactura || !!f; }
+        catch (e) { fallo = `No se pudo guardar «${x.concepto}»: ${e.message}. Los siguientes no se han tocado.`; break; }
+      }
+      if (conFactura) await recargar();
+      alCambiar(); cargarUsadas(); await cargar();
+    } catch (e) { fallo = (fallo ? fallo + ' ' : '') + 'No se pudo recargar: ' + e.message; }
+    finally {
+      // Pase lo que pase: se libera el botón y se dice cuántos quedaron guardados.
+      enCurso.current = false;
+      setLote((l) => ({ v: l.v + 1, confirmar: false, busy: false, aviso: `${hechos} movimiento${hechos === 1 ? '' : 's'} clasificado${hechos === 1 ? '' : 's'}.${fallo ? ' ' + fallo : ''}` }));
     }
-    enCurso.current = false;
-    if (conFactura) await recargar();
-    alCambiar(); cargar();
-    setLote((l) => ({ v: l.v + 1, confirmar: false, busy: false, aviso: `${hechos} movimiento${hechos === 1 ? '' : 's'} clasificado${hechos === 1 ? '' : 's'}.${fallo ? ' ' + fallo : ''}` }));
   };
   useTeclas({ a: () => estado === 'pendiente' && aceptarLote() }, [plan, lote, estado]);
 
@@ -131,10 +153,11 @@ function Movimientos({ base, recargar, alCambiar }) {
           {lote.busy ? 'Guardando…' : lote.confirmar ? `Confirmar: clasificar ${plan.van.length}` : `Aceptar sugerencias marcadas${plan.van.length ? ' · ' + plan.van.length : ''}`} <Kbd>A</Kbd></button>}
       </div>
       {error && <div class="aviso aviso-error">{error}</div>}
-      {estado === 'pendiente' && (lote.confirmar || lote.aviso || plan.sinSug > 0 || plan.repetidas > 0) && <div class={'aviso' + (lote.confirmar ? ' aviso-confirmar' : '')} role="status">
+      {estado === 'pendiente' && (lote.confirmar || lote.aviso || plan.sinSug > 0 || plan.repetidas > 0 || plan.parciales > 0) && <div class={'aviso' + (lote.confirmar ? ' aviso-confirmar' : '')} role="status">
         {lote.confirmar ? `¿Clasificar ${plan.van.length} movimientos (${eur(plan.total)}) con su sugerencia? Pulsa otra vez «Confirmar» (o A). Se guardan uno a uno, igual que con «Guardar».` : lote.aviso}
         {plan.sinSug > 0 && ` ${plan.sinSug} marcado${plan.sinSug === 1 ? '' : 's'} sin sugerencia no se toca${plan.sinSug === 1 ? '' : 'n'}.`}
         {plan.repetidas > 0 && ` ${plan.repetidas} marcados proponen la misma factura: van uno a uno.`}
+        {plan.parciales > 0 && ` ${plan.parciales} con factura a medio pagar o que no cuadra con lo pendiente: van uno a uno.`}
       </div>}
       {!base.cuentas.length && <div class="vacio">No hay cuentas de BENSOL. Se dan de alta en la app (Tesorería → Ajustes).</div>}
       <Dividido>
