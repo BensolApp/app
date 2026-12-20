@@ -89,7 +89,7 @@ export function Inicio({ nombre }) {
             nota={(t.prev ? `entran ${eur(t.prev.entradas)} · salen ${eur(t.prev.salidas)}` : 'Sin previsión') + (pagoVenc ? ` · ${eur(pagoVenc.importe)} en pagos vencidos` : '')} />
           <Kpi href={vencido > 0 ? '#/facturacion/vencidos' : '#/facturacion/emitidas'} e="Pendiente de cobro" aviso={vencido > 0}
             v={t.cobrosCargados ? eur(cobro) : <span class="sub">—</span>}
-            nota={!t.cobrosCargados ? 'Pendiente de cargar cobros' : vencido > 0 ? `${eur(vencido)} vencido · ${rc.nVenc} ${rc.nVenc === 1 ? 'factura' : 'facturas'}` : `${rc.n} ${rc.n === 1 ? 'factura' : 'facturas'} · nada vencido`} />
+            nota={!t.cobrosCargados ? 'Pendiente de cargar cobros' : (vencido > 0 ? `${eur(vencido)} vencido · ${rc.nVenc} ${rc.nVenc === 1 ? 'factura' : 'facturas'}` : `${rc.n} ${rc.n === 1 ? 'factura' : 'facturas'} · nada vencido`) + (rc.devolver > 0.005 ? ` · ${eur(rc.devolver)} a devolver` : '')} />
           <Kpi href="#/certificaciones" e="Pendiente de certificar" v={obras ? eur(porCert) : <span class="sub">…</span>}
             nota={`${enCurso.length} ${enCurso.length === 1 ? 'obra' : 'obras'} en curso${borradores ? ` · ${borradores} en borrador` : ''}`} />
           <Kpi href="#/obra" e="Margen medio en curso" falta={margen != null && margen < 0} v={!obras ? <span class="sub">…</span> : margen == null ? <span class="sub">—</span> : pct(margen)}

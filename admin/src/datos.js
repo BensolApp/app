@@ -13,6 +13,15 @@ export const MARCA = 'BENSOL';
 export const ok = ({ data, error }) => { if (error) throw error; return data; };
 // Lectura con error claro: await leer(supabase.from(...)...)
 export const leer = async (q) => ok(await q);
+// Todas las filas, de 1.000 en 1.000 (el servidor corta en 1.000). q: () => consulta con orden estable, sin .range().
+export async function leerTodo(q, paso = 1000) {
+  const todo = [];
+  for (let d = 0; ; d += paso) {
+    const r = await leer(q().range(d, d + paso - 1));
+    todo.push(...r);
+    if (r.length < paso) return todo;
+  }
+}
 
 // Igual que la app: el rol sale de `empleados` (user_id = usuario de la sesión).
 // Esto solo decide qué se enseña; lo que de verdad se puede leer o escribir lo manda RLS.

@@ -13,7 +13,14 @@ import { vistas, guardarVista, borrarVista } from './prefs.js';
 // selección múltiple si la pantalla la pide (marcar: casilla o Espacio; exporta y suma solo lo marcado)
 // y fila de totales de las columnas con suma.
 // R5: onMarcadas recibe las filas marcadas que se ven (para acciones en bloque); al cambiar «limpiar», se desmarca todo.
-const PASO = 300;   // filas que se pintan de golpe; el resto, al bajar
+const PASO = 300;
+// Celda de CSV (R6): números con coma decimal; textos que empiezan por = + - @ con apóstrofo delante
+// (que Excel no los lea como fórmula); comillas si llevan ; " o saltos de línea.
+export const celdaCsv = (v) => {
+  let s = typeof v === 'number' ? String(v).replace('.', ',') : String(v ?? '');
+  if (typeof v !== 'number' && /^[=+\-@]/.test(s)) s = "'" + s;
+  return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+};   // filas que se pintan de golpe; el resto, al bajar
 
 const cmp = (a, b) => (a == null || a === '' ? 1 : b == null || b === '' ? -1
   : typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'es', { numeric: true }));
@@ -84,7 +91,7 @@ export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, pon
   const mover = (d) => {
     const i = ordenadas.findIndex((f) => f.id === sel);
     const f = ordenadas[Math.max(0, Math.min(ordenadas.length - 1, i + d))];
-    if (f) { onSel(f.id); if (i + d >= limite) setLimite(limite + PASO); }
+    if (f) { if (onSel) onSel(f.id); if (i + d >= limite) setLimite(limite + PASO); }
   };
   useTeclas({ arrowdown: () => mover(1), j: () => mover(1), arrowup: () => mover(-1), k: () => mover(-1) }, [ordenadas, sel, limite]);
   // Espacio marca la fila seleccionada, salvo con el foco en un botón o enlace (ahí hace lo suyo)
@@ -117,7 +124,7 @@ export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, pon
   const alternar = (cid) => setConf({ ...conf, ocultas: conf.ocultas.includes(cid) ? conf.ocultas.filter((x) => x !== cid) : [...conf.ocultas, cid] });
 
   const exportar = () => {
-    const c = (v) => { const s = typeof v === 'number' ? String(v).replace('.', ',') : String(v ?? ''); return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const c = celdaCsv;
     const ls = [visibles.map((x) => x.t), ...(marcadas.length ? marcadas : ordenadas).map((f) => visibles.map((x) => (x.v ? x.v(f) : '')))];
     const csv = '﻿' + ls.map((l) => l.map(c).join(';')).join('\r\n');
     const a = document.createElement('a');
@@ -206,7 +213,7 @@ export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, pon
                     : <td class={c.cls}>{c.suma ? <b>{subtotal(p.fs, c)}</b> : ''}</td>))}
                 </tr>
               ) : (
-                <tr key={p.f.id} class={(p.f.id === sel ? 'sel' : '') + (marcados.has(p.f.id) ? ' marcada' : '')} onClick={() => onSel(p.f.id)}>
+                <tr key={p.f.id} class={(p.f.id === sel ? 'sel' : '') + (marcados.has(p.f.id) ? ' marcada' : '')} onClick={() => onSel && onSel(p.f.id)}>
                   {conMarcas && <td class="c-marca" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={marcados.has(p.f.id)} onChange={() => marcar(p.f.id)} aria-label="Marcar fila" /></td>}
                   {visibles.map((c) => <td class={c.cls}>{c.f(p.f)}</td>)}
                 </tr>
