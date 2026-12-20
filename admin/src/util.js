@@ -5,7 +5,8 @@ export const codigoObra = (o) => (o && o.numero != null ? 'OB-' + String(o.numer
 export const nombreObra = (o) => (o ? [codigoObra(o), o.nombre || o.cliente].filter(Boolean).join(' · ') : '');
 export const porId = (lista, id) => (id && (lista || []).find((x) => x.id === id)) || null;
 // true si el foco está en un campo (ahí las teclas de atajo no hacen nada)
-export const enCampo = (e) => /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable;
+// La hoja (R4) tiene su propio teclado: dentro de ella no valen los atajos de la pantalla
+export const enCampo = (e) => /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable || !!(e.target.closest && e.target.closest('.hoja'));
 export const conModificador = (e) => e.ctrlKey || e.metaKey || e.altKey;
 export const paletaAbierta = () => !!document.querySelector('.paleta');
 export const pct = (n) => (n == null || n === '' ? '—' : Number(n).toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' %');
