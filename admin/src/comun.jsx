@@ -118,3 +118,19 @@ export const Visor = ({ url, titulo, cerrar }) => (
     <iframe src={url} title={titulo} referrerpolicy="no-referrer" />
   </section>
 );
+
+// Componentes R1 (BEN-SIS-MEM-015 §4)
+// Estado: punto + color + texto (nunca solo color). tono: ok · av (pendiente) · ko (vencido) · in (informativo) · gr (cerrado)
+export const Estado = ({ tono = 'gr', children }) => <span class={'est e-' + tono}>{children}</span>;
+
+// KPI: etiqueta, cifra y nota. Con href es un enlace; aviso, borde rojo a la izquierda.
+export const Kpi = ({ e, v, nota, href, aviso, falta }) => {
+  const dentro = <><span class="etq">{e}</span><b class={'tarjeta-n' + (falta ? ' falta' : '')}>{v}</b>{nota != null && <span class="sub">{nota}</span>}</>;
+  const cls = 'tarjeta' + (aviso ? ' t-aviso' : '');
+  return href ? <a class={cls} href={href}>{dentro}</a> : <div class={cls}>{dentro}</div>;
+};
+
+// Estado vacío con acción: qué pasa y qué hacer.
+export const Vacio = ({ children, accion, onAccion }) => (
+  <div class="vacio">{children}{accion && <div><button class="btn btn-sec btn-peq" onClick={onAccion}>{accion}</button></div>}</div>
+);

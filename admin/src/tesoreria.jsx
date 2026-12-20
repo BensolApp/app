@@ -243,6 +243,9 @@ function Gastos({ base, foco }) {
       <Dividido visor={pdf && <Visor url={pdf} titulo={`Gasto ${fecha(g.fecha)} · ${eur(g.total)}`} cerrar={() => setVisor(false)} />}>
         <TablaPro id="tesoreria-gastos" filas={r.filas} sel={sel} onSel={setSel} vacio="No hay gastos con este filtro."
           filtros={{ per, estado, texto, obra }} ponFiltros={ponFiltros}
+          chips={[estado && { t: estado === 'pendiente_factura' ? 'Falta factura' : 'Sin movimiento de banco', quitar: () => setEstado('') },
+            obra && { t: `Obra: ${nombreObra(porId(base.obras, obra)) || 'otra'}`, quitar: () => setObra('') },
+            texto.trim() && { t: `«${texto.trim()}»`, quitar: () => setTexto('') }].filter(Boolean)}
           pie={<>{r.n} gastos · base {eur(r.base)} · IVA {eur(r.iva)} · <b>total {eur(r.total)}</b></>}
           cols={[
             { id: 'fecha', t: 'Fecha', f: (x) => fecha(x.fecha), v: (x) => x.fecha, cls: 'c-fecha' },

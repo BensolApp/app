@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { supabase, leer, MARCA } from './datos.js';
 import { eur, fecha, pct } from './util.js';
-import { Esqueleto, useTeclas } from './comun.jsx';
+import { Esqueleto, useTeclas, Kpi } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
 
 // Las rutas de v_inicio_bandeja, llevadas a las pantallas del panel
@@ -51,14 +51,14 @@ export function Inicio() {
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       {!t ? <Esqueleto n={3} /> : (
         <div class="tarjetas">
-          <a class="tarjeta" href="#/tesoreria/movimientos"><span class="etq">Caja hoy</span><b class="tarjeta-n">{eur(caja)}</b>
-            <span class="sub">{t.caja.length} {t.caja.length === 1 ? 'cuenta' : 'cuentas'}{t.caja[0] && t.caja[0].saldo_fecha ? ` · saldo a ${fecha(t.caja.map((c) => c.saldo_fecha).filter(Boolean).sort()[0])}` : ''}</span></a>
-          <a class="tarjeta" href="#/tesoreria/movimientos"><span class="etq">Movimientos sin clasificar</span><b class="tarjeta-n">{pend}</b><span class="sub">{eur(pendImp)}</span></a>
-          <a class={'tarjeta' + (cobro && cobro.n ? ' t-aviso' : '')} href="#/contabilidad/prevision"><span class="etq">Cobros vencidos</span>
-            {t.cobrosCargados ? <><b class="tarjeta-n">{cobro ? eur(cobro.importe) : eur(0)}</b><span class="sub">{cobro ? `${cobro.n} · el más antiguo ${fecha(cobro.mas_antiguo)}` : 'Ninguno'}</span></>
-              : <><b class="tarjeta-n sub">—</b><span class="sub">Pendiente de cargar cobros</span></>}</a>
-          <a class={'tarjeta' + (pago && pago.n ? ' t-aviso' : '')} href="#/facturas"><span class="etq">Pagos vencidos</span><b class="tarjeta-n">{pago ? eur(pago.importe) : eur(0)}</b>
-            <span class="sub">{pago ? `${pago.n} · el más antiguo ${fecha(pago.mas_antiguo)}` : 'Ninguno'}</span></a>
+          <Kpi href="#/tesoreria/movimientos" e="Caja hoy" v={eur(caja)}
+            nota={`${t.caja.length} ${t.caja.length === 1 ? 'cuenta' : 'cuentas'}${t.caja[0] && t.caja[0].saldo_fecha ? ` · saldo a ${fecha(t.caja.map((c) => c.saldo_fecha).filter(Boolean).sort()[0])}` : ''}`} />
+          <Kpi href="#/tesoreria/movimientos" e="Movimientos sin clasificar" v={pend} nota={eur(pendImp)} />
+          <Kpi href="#/contabilidad/prevision" e="Cobros vencidos" aviso={!!(cobro && cobro.n)}
+            v={t.cobrosCargados ? (cobro ? eur(cobro.importe) : eur(0)) : <span class="sub">—</span>}
+            nota={!t.cobrosCargados ? 'Pendiente de cargar cobros' : cobro ? `${cobro.n} · el más antiguo ${fecha(cobro.mas_antiguo)}` : 'Ninguno'} />
+          <Kpi href="#/facturas" e="Pagos vencidos" aviso={!!(pago && pago.n)} v={pago ? eur(pago.importe) : eur(0)}
+            nota={pago ? `${pago.n} · el más antiguo ${fecha(pago.mas_antiguo)}` : 'Ninguno'} />
         </div>
       )}
       <div class="inicio-cuerpo">

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { Esqueleto, useTeclas } from './comun.jsx';
-import { eur } from './util.js';
+import { Esqueleto, useTeclas, Vacio } from './comun.jsx';
+import { eur, enCampo, conModificador, paletaAbierta } from './util.js';
 import { vistas, guardarVista, borrarVista } from './prefs.js';
 
 // TablaPro (ERP de escritorio, X1): la Tabla de siempre (fila seleccionada, ↑/↓ o J/K)
@@ -9,12 +9,15 @@ import { vistas, guardarVista, borrarVista } from './prefs.js';
 // cols: [{ id, t, f: fila => contenido, v: fila => valor (ordenar, agrupar, exportar),
 //          cls, suma (subtotal en €), agrupar (se puede agrupar por ella), oculta (por defecto) }]
 // filtros / ponFiltros: los filtros de la pantalla, para guardarlos en la vista.
+// v2 (R1, MEM-015): filas de 32 px, chips de filtro activos (chips: [{ t, quitar }]),
+// selección múltiple si la pantalla la pide (marcar: casilla o Espacio; exporta y suma solo lo marcado)
+// y fila de totales de las columnas con suma.
 const PASO = 300;   // filas que se pintan de golpe; el resto, al bajar
 
 const cmp = (a, b) => (a == null || a === '' ? 1 : b == null || b === '' ? -1
   : typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'es', { numeric: true }));
 
-export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, ponFiltros }) {
+export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, ponFiltros, chips = [], marcar: conMarcas = false }) {
   const ref = useRef();
   const fin = useRef();
   const ini = () => ({ orden: null, ocultas: cols.filter((c) => c.oculta).map((c) => c.id), grupo: '' });
@@ -24,6 +27,7 @@ export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, pon
   const [vista, setVista] = useState('');
   const [nueva, setNueva] = useState(null);         // nombre que se está escribiendo
   const [aviso, setAviso] = useState('');
+  const [marcados, setMarcados] = useState(() => new Set());
 
   const aplicar = (v) => {
     setVista(v ? v.nombre : '');
@@ -32,6 +36,7 @@ export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, pon
     if (v && d.filtros && ponFiltros) ponFiltros(d.filtros);
   };
   useEffect(() => {
+    setMarcados(new Set());
     vistas(id).then((ls) => { setLista(ls); const d = ls.find((v) => v.datos && v.datos.defecto); if (d) aplicar(d); })
       .catch((e) => setAviso('Vistas: ' + e.message));
   }, [id]);
@@ -67,12 +72,31 @@ export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, pon
     return out;
   }, [ordenadas, conf.grupo, limite]);
 
+  // lo marcado que sigue a la vista (si un filtro lo oculta, no cuenta)
+  const marcadas = useMemo(() => (ordenadas || []).filter((f) => marcados.has(f.id)), [ordenadas, marcados]);
+  const marcar = (fid) => setMarcados((m) => { const n = new Set(m); n.has(fid) ? n.delete(fid) : n.add(fid); return n; });
+  const todas = ordenadas && ordenadas.length > 0 && marcadas.length === ordenadas.length;
+  const marcarTodas = () => setMarcados(todas ? new Set() : new Set(ordenadas.map((f) => f.id)));
+
   const mover = (d) => {
     const i = ordenadas.findIndex((f) => f.id === sel);
     const f = ordenadas[Math.max(0, Math.min(ordenadas.length - 1, i + d))];
     if (f) { onSel(f.id); if (i + d >= limite) setLimite(limite + PASO); }
   };
   useTeclas({ arrowdown: () => mover(1), j: () => mover(1), arrowup: () => mover(-1), k: () => mover(-1) }, [ordenadas, sel, limite]);
+  // Espacio marca la fila seleccionada, salvo con el foco en un botón o enlace (ahí hace lo suyo)
+  const selRef = useRef(sel);
+  selRef.current = sel;
+  useEffect(() => {
+    if (!conMarcas) return;
+    const h = (e) => {
+      const sel = selRef.current;
+      if (e.key !== ' ' || sel == null || enCampo(e) || conModificador(e) || paletaAbierta() || e.target.closest('button, a, summary')) return;
+      e.preventDefault(); marcar(sel);
+    };
+    addEventListener('keydown', h);
+    return () => removeEventListener('keydown', h);
+  }, [conMarcas]);
   useEffect(() => {
     const tr = ref.current && ref.current.querySelector('tr.sel');
     if (tr) tr.scrollIntoView({ block: 'nearest' });
@@ -91,7 +115,7 @@ export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, pon
 
   const exportar = () => {
     const c = (v) => { const s = typeof v === 'number' ? String(v).replace('.', ',') : String(v ?? ''); return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    const ls = [visibles.map((x) => x.t), ...ordenadas.map((f) => visibles.map((x) => (x.v ? x.v(f) : '')))];
+    const ls = [visibles.map((x) => x.t), ...(marcadas.length ? marcadas : ordenadas).map((f) => visibles.map((x) => (x.v ? x.v(f) : '')))];
     const csv = '﻿' + ls.map((l) => l.map(c).join(';')).join('\r\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -118,8 +142,14 @@ export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, pon
 
   const agrupables = cols.filter((c) => c.agrupar);
   const subtotal = (fs, c) => eur(fs.reduce((a, f) => a + (Number(c.v(f)) || 0), 0));
+  const conTotal = visibles.some((c) => c.suma);
+  const sumadas = marcadas.length ? marcadas : ordenadas || [];
+  const quitarFiltros = () => chips.forEach((c) => c.quitar());
   return (
     <div class="tabla-pro">
+      {chips.length > 0 && <div class="chips" aria-label="Filtros activos">
+        {chips.map((c) => <button class="chip-filtro" onClick={c.quitar} title="Quitar este filtro">{c.t}<span aria-hidden="true">×</span></button>)}
+      </div>}
       <div class="tabla-barra">
         <select value={vista} aria-label="Vista" title="Vistas guardadas" onChange={(e) => aplicar(lista.find((v) => v.nombre === e.target.value))}>
           <option value="">Vista estándar</option>
@@ -151,16 +181,16 @@ export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, pon
             {cols.map((c) => <label class="check"><input type="checkbox" checked={!conf.ocultas.includes(c.id)} disabled={visibles.length === 1 && !conf.ocultas.includes(c.id)} onChange={() => alternar(c.id)} /> {c.t}</label>)}
           </div>
         </details>
-        <button class="btn btn-sec btn-peq" disabled={!ordenadas || !ordenadas.length} onClick={exportar} title="Exportar a CSV lo que se ve (filtros, orden y columnas); se abre en Excel">Exportar CSV</button>
+        <button class="btn btn-sec btn-peq" disabled={!ordenadas || !ordenadas.length} onClick={exportar} title="Exportar a CSV lo que se ve (o solo lo marcado), con filtros, orden y columnas; se abre en Excel">{marcadas.length ? `Exportar ${marcadas.length} marcadas` : 'Exportar CSV'}</button>
       </div>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
-      {!ordenadas ? <Esqueleto /> : !ordenadas.length ? <div class="vacio">{vacio}</div> : (
+      {!ordenadas ? <Esqueleto /> : !ordenadas.length ? <Vacio accion={chips.length ? 'Quitar filtros' : null} onAccion={quitarFiltros}>{vacio}</Vacio> : (
         <div class="tabla-caja" ref={ref}>
-          <table class="tabla" style={{ minWidth: visibles.length * 110 + 140 + 'px' }}>
-            <thead><tr>{visibles.map((c) => {
+          <table class="tabla" style={{ minWidth: visibles.length * 110 + 140 + (conMarcas ? 36 : 0) + 'px' }}>
+            <thead><tr>{conMarcas && <th class="c-marca"><input type="checkbox" checked={todas} onChange={marcarTodas} aria-label="Marcar todas" title="Marcar todas" /></th>}{visibles.map((c) => {
               const o = conf.orden && conf.orden.col === c.id ? conf.orden : null;
               return (
-                <th class={c.cls} aria-sort={o ? (o.desc ? 'descending' : 'ascending') : undefined}>
+                <th class={c.cls} title={c.t} aria-sort={o ? (o.desc ? 'descending' : 'ascending') : undefined}>
                   {c.v ? <button class="th-orden" onClick={() => ordenar(c)} title="Ordenar">{c.t}<span aria-hidden="true">{o ? (o.desc ? ' ↓' : ' ↑') : ''}</span></button> : c.t}
                 </th>
               );
@@ -168,15 +198,22 @@ export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, pon
             <tbody>
               {pintar.map((p) => (p.g !== undefined ? (
                 <tr class="grupo" key={'g' + p.g}>
+                  {conMarcas && <td class="c-marca" />}
                   {visibles.map((c, i) => (i === 0 ? <td class={c.cls}><b>{p.g === '' ? 'Sin dato' : p.g}</b> <span class="sub">· {p.fs.length}</span></td>
                     : <td class={c.cls}>{c.suma ? <b>{subtotal(p.fs, c)}</b> : ''}</td>))}
                 </tr>
               ) : (
-                <tr key={p.f.id} class={p.f.id === sel ? 'sel' : ''} onClick={() => onSel(p.f.id)}>
+                <tr key={p.f.id} class={(p.f.id === sel ? 'sel' : '') + (marcados.has(p.f.id) ? ' marcada' : '')} onClick={() => onSel(p.f.id)}>
+                  {conMarcas && <td class="c-marca" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={marcados.has(p.f.id)} onChange={() => marcar(p.f.id)} aria-label="Marcar fila" /></td>}
                   {visibles.map((c) => <td class={c.cls}>{c.f(p.f)}</td>)}
                 </tr>
               )))}
             </tbody>
+            {conTotal && <tfoot><tr>
+              {conMarcas && <td class="c-marca" />}
+              {visibles.map((c, i) => (i === 0 ? <td class={c.cls}>{marcadas.length ? `Marcadas: ${marcadas.length} de ${ordenadas.length}` : `Total: ${ordenadas.length}`}</td>
+                : <td class={c.cls}>{c.suma ? subtotal(sumadas, c) : ''}</td>))}
+            </tr></tfoot>}
           </table>
           {limite < ordenadas.length && <div ref={fin} class="sub tabla-mas">Mostrando {limite} de {ordenadas.length}…</div>}
           {pie && <div class="pie">{pie}</div>}

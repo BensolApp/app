@@ -53,6 +53,10 @@ export function Facturas({ base, recargar, foco }) {
       <Dividido visor={pdf && <Visor url={pdf} titulo={`${f.proveedor || 'Factura'} ${f.numero || ''}`} cerrar={() => setVisor(false)} />}>
         <TablaPro id="facturas" filas={filas} sel={sel} onSel={setSel} vacio="No hay facturas con este filtro."
           filtros={{ trim, estado, conGasto, texto }} ponFiltros={ponFiltros}
+          chips={[trim && { t: `Trimestre: ${trim.replace('-', ' ')}`, quitar: () => setTrim('') },
+            estado && { t: `Estado: ${(fr.ESTADOS[estado] || estado).toLowerCase()}`, quitar: () => setEstado('') },
+            conGasto && { t: conGasto === 'sin' ? 'Sin gasto' : 'Con gasto', quitar: () => setConGasto('') },
+            texto.trim() && { t: `«${texto.trim()}»`, quitar: () => setTexto('') }].filter(Boolean)}
           pie={<>{filas.length} facturas · base {eur(suma('base'))} · IVA {eur(suma('iva'))} · <b>total {eur(suma('total'))}</b></>}
           cols={[
             { id: 'fecha', t: 'Fecha', f: (x) => fecha(x.fecha), v: (x) => x.fecha, cls: 'c-fecha' },
