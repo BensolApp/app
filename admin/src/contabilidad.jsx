@@ -1,10 +1,10 @@
-// Contabilidad (X6, BEN-SIS-MEM-010): previsión de tesorería a 30/60/90 días y borradores de
-// los modelos 303, 111 y 115. Los borradores NO se presentan desde aquí: los revisa y
+// Contabilidad (X6, BEN-SIS-MEM-010): borradores de los modelos 303, 111 y 115. La previsión de
+// tesorería a 30/60/90 días pasa en R5 a Tesorería y bancos (Prevision se exporta para allí). Los borradores NO se presentan desde aquí: los revisa y
 // presenta la gestoría. Solo BENSOL (cada empresa lleva su propia contabilidad).
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { supabase, leer, MARCA } from './datos.js';
 import { eur, fecha, hoyIso } from './util.js';
-import { Campo, Esqueleto, Dato, Kpi } from './comun.jsx';
+import { Campo, Esqueleto, Dato } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
 import { Lineas } from './grafico.jsx';
 
@@ -12,23 +12,17 @@ const REPETIR = { no: 'Una vez', mensual: 'Cada mes', trimestral: 'Cada trimestr
 const msg = (e) => (e && e.message) || String(e);
 const n = (x) => (x == null || x === '' ? null : Number(x));
 
-export function Contabilidad({ vista }) {
-  const v = vista === 'impuestos' ? 'impuestos' : 'prevision';
+export function Contabilidad() {
   return (
     <>
-      <header class="cab"><h1>Contabilidad</h1>
-        <nav class="pestanas">
-          <a href="#/contabilidad/prevision" class={v === 'prevision' ? 'on' : ''}>Previsión de tesorería</a>
-          <a href="#/contabilidad/impuestos" class={v === 'impuestos' ? 'on' : ''}>Impuestos (borrador)</a>
-        </nav>
-      </header>
-      {v === 'impuestos' ? <Impuestos /> : <Prevision />}
+      <header class="cab"><div><h1>Contabilidad</h1><span class="sub">Impuestos en borrador para la gestoría · la previsión de tesorería está en <a href="#/tesoreria/prevision">Tesorería y bancos</a></span></div></header>
+      <Impuestos />
     </>
   );
 }
 
-function Prevision() {
-  const [p, setP] = useState(null);
+// p: filas de v_prevision_tesoreria (las carga Tesorería, que pinta las cifras arriba); recargarP las vuelve a pedir.
+export function Prevision({ p, recargarP }) {
   const [lista, setLista] = useState(null);
   const [sel, setSel] = useState(null);
   const [aviso, setAviso] = useState('');
@@ -36,9 +30,9 @@ function Prevision() {
   const vacia = () => ({ concepto: '', importe: '', signo: '-', fecha: hoyIso(), repetir: 'no', hasta: '' });
   const [f, setF] = useState(vacia);
   const cargar = () => Promise.all([
-    leer(supabase.from('v_prevision_tesoreria').select('*').eq('marca', MARCA).order('dias')),
     leer(supabase.from('teso_previsiones').select('*').eq('marca', MARCA).order('fecha')),
-  ]).then(([a, b]) => { setP(a); setLista(b); }).catch((e) => { setAviso(msg(e)); setP([]); setLista([]); });
+    lista && recargarP(),   // al abrir, ya las ha pedido Tesorería; después de guardar o borrar, otra vez
+  ]).then(([b]) => setLista(b)).catch((e) => { setAviso(msg(e)); setLista([]); });
   useEffect(() => { cargar(); }, []);
   const editar = (id) => {
     setSel(id);
@@ -68,15 +62,7 @@ function Prevision() {
   return (
     <div class="contab">
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
-      {!p ? <Esqueleto n={3} /> : (
-        <div class="tarjetas">
-          <Kpi e="Saldo hoy" v={eur(hoy)} nota="Bancos de BENSOL" />
-          {p.map((x) => (
-            <Kpi e={`A ${x.dias} días`} v={eur(x.saldo_previsto)} aviso={Number(x.saldo_previsto) < 0} falta={Number(x.saldo_previsto) < 0}
-              nota={`entra ${eur(x.entradas)} · sale ${eur(x.salidas)}${Number(x.de_ello_vencido) ? ` · de ello vencido ${eur(x.de_ello_vencido)}` : ''}`} />
-          ))}
-        </div>
-      )}
+      {!p && <Esqueleto n={3} />}
       {p && p.length > 0 && <Lineas titulo="Saldo previsto" alto={140} x={['Hoy', ...p.map((x) => `${x.dias} d`)]} series={[{ t: 'Saldo previsto', cls: 'g-cert', v: [hoy, ...p.map((x) => n(x.saldo_previsto))] }]} />}
       <p class="sub">Incluye cobros de facturas emitidas, pagos de facturas recibidas, saldos con terceros y las previsiones manuales de abajo (nóminas, alquiler, impuestos…).</p>
       <div class="contab-prev">
@@ -85,7 +71,7 @@ function Prevision() {
             { id: 'fecha', t: 'Fecha', f: (x) => fecha(x.fecha), v: (x) => x.fecha, cls: 'c-fecha' },
             { id: 'concepto', t: 'Concepto', f: (x) => <div class="trunc">{x.concepto}</div>, v: (x) => x.concepto },
             { id: 'importe', t: 'Importe', f: (x) => <span class={x.importe < 0 ? 'falta' : 'pos'}>{eur(x.importe)}</span>, v: (x) => n(x.importe), cls: 'num c-imp', suma: true },
-            { id: 'repetir', t: 'Repetir', f: (x) => `${REPETIR[x.repetir] || x.repetir}${x.hasta ? ' hasta ' + fecha(x.hasta) : ''}`, v: (x) => x.repetir, cls: 'c-ancha', agrupar: true },
+            { id: 'repetir', t: 'Repetir', f: (x) => `${REPETIR[x.repetir || 'no'] || x.repetir}${x.hasta ? ' hasta ' + fecha(x.hasta) : ''}`, v: (x) => x.repetir, cls: 'c-ancha', agrupar: true },
           ]} />
         <form class="detalle" onSubmit={guardar}>
           <h2 class="sin-margen">{f.id ? 'Cambiar previsión' : 'Nueva previsión'}</h2>

@@ -555,3 +555,10 @@ h2 .mas:hover { color: var(--tinta); text-decoration: underline; }
 .lista-bajas li { display: flex; justify-content: space-between; gap: var(--e-3); padding: 2px 0; border-bottom: 1px solid var(--l1); }
 .casilla { display: flex; align-items: center; gap: var(--e-2); margin-top: var(--e-2); cursor: pointer; }
 .casilla input { width: auto; height: auto; }
+
+/* R5 · Compras y Tesorería y bancos */
+.aviso-confirmar { background: var(--acento-cl); border-left: 3px solid var(--acento); }
+.imputar-ficha { display: flex; flex-direction: column; gap: var(--e-2); }
+.imputar-ficha select { min-width: 0; max-width: 100%; }
+@media (max-width: 760px) { .lote-btn { width: 100%; justify-content: center; } }
+@media (max-width: 760px) { .tarjetas-2 { grid-template-columns: 1fr 1fr; } .tarjetas-2 .tarjeta-n { font-size: 18px; } }

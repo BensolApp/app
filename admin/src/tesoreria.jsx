@@ -1,43 +1,64 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { supabase, teso, MARCA } from './datos.js';
-import { Conciliacion, SinObra } from './conciliacion.jsx';
+import { supabase, teso, MARCA, leer } from './datos.js';
+import { Conciliacion } from './conciliacion.jsx';
+import { Prevision } from './contabilidad.jsx';
 import { eur, fecha, nombreObra, porId, hoyIso } from './util.js';
-import { Dato, Campo, Kbd, EnlaceDrive, useTeclas, Dividido, Visor, urlVisor } from './comun.jsx';
+import { Dato, Campo, Kbd, EnlaceDrive, useTeclas, Dividido, Visor, urlVisor, Kpi, Estado } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
 
 const ESTADOS = [['pendiente', 'Pendientes'], ['provisional', 'Provisionales'], ['clasificado', 'Clasificados'], ['ignorado', 'Descartados']];
 const nombre = (lista, id) => (porId(lista, id) || {}).nombre || '';
 const num = (n) => (n == null || n === '' ? null : Number(n));
 
-export function Tesoreria({ base, recargar, vista, foco }) {
+// Tesorería y bancos (#/tesoreria, R5 · BEN-SIS-MEM-015 §3): saldo y previsión a 30/60/90 días arriba;
+// movimientos, conciliación y previsiones manuales en pestañas. Gastos y proveedores, en Compras.
+const PESTANAS = [['movimientos', 'Movimientos'], ['conciliacion', 'Conciliación'], ['prevision', 'Previsión y saldo']];
+export function Tesoreria({ base, recargar, vista }) {
+  const v = PESTANAS.some(([k]) => k === vista) ? vista : 'movimientos';
+  const [p, setP] = useState(null);
+  const [caja, setCaja] = useState(null);
+  const [aviso, setAviso] = useState('');
+  const cargarP = () => Promise.all([
+    leer(supabase.from('v_prevision_tesoreria').select('*').eq('marca', MARCA).order('dias')),
+    leer(supabase.from('v_inicio_caja').select('cuenta_id,saldo,pendientes_n,pendientes_importe').eq('marca', MARCA)),
+  ]).then(([a, b]) => { setP(a); setCaja(b); }).catch((e) => { setAviso('No se pudo cargar el saldo: ' + e.message); setP([]); setCaja([]); });
+  useEffect(() => { cargarP(); }, []);
+  const hoy = p && p[0] && p[0].saldo_hoy != null ? Number(p[0].saldo_hoy) : null;
+  const sinClas = (caja || []).reduce((a, c) => a + (Number(c.pendientes_n) || 0), 0);
+  const sinClasImp = (caja || []).reduce((a, c) => a + (Number(c.pendientes_importe) || 0), 0);
   return (
     <>
       <header class="cab">
-        <h1>Tesorería</h1>
-        <nav class="pestanas">
-          <a href="#/tesoreria/movimientos" class={!['gastos', 'conciliacion', 'sin-obra', 'proveedores'].includes(vista) ? 'on' : ''}>Movimientos</a>
-          <a href="#/tesoreria/gastos" class={vista === 'gastos' ? 'on' : ''}>Gastos</a>
-          <a href="#/tesoreria/conciliacion" class={vista === 'conciliacion' ? 'on' : ''}>Conciliación</a>
-          <a href="#/tesoreria/sin-obra" class={vista === 'sin-obra' ? 'on' : ''}>Sin obra</a>
-          <a href="#/tesoreria/proveedores" class={vista === 'proveedores' ? 'on' : ''}>Proveedores</a>
-        </nav>
+        <div><h1>Tesorería y bancos</h1><span class="sub">Saldo, previsión, movimientos y conciliación</span></div>
       </header>
-      {vista === 'gastos' ? <Gastos key={foco || ''} base={base} foco={foco} />
-        : vista === 'conciliacion' ? <Conciliacion base={base} recargar={recargar} />
-        : vista === 'sin-obra' ? <SinObra base={base} recargar={recargar} />
-        : vista === 'proveedores' ? <Proveedores base={base} recargar={recargar} foco={foco} />
-        : <Movimientos base={base} recargar={recargar} />}
+      {aviso && <div class="aviso aviso-error">{aviso}</div>}
+      <div class="tarjetas tarjetas-2">
+        <Kpi href="#/tesoreria/prevision" e="Saldo hoy" v={p ? eur(hoy) : '…'} nota={caja ? `${caja.length} ${caja.length === 1 ? 'cuenta' : 'cuentas'} de BENSOL` : ''} />
+        {(p || []).map((x) => (
+          <Kpi href="#/tesoreria/prevision" e={`A ${x.dias} días`} v={eur(x.saldo_previsto)} aviso={Number(x.saldo_previsto) < 0} falta={Number(x.saldo_previsto) < 0}
+            nota={`entra ${eur(x.entradas)} · sale ${eur(x.salidas)}${Number(x.de_ello_vencido) ? ` · de ello vencido ${eur(x.de_ello_vencido)}` : ''}`} />
+        ))}
+        <Kpi href="#/tesoreria/movimientos" e="Sin clasificar" v={caja ? sinClas : '…'} aviso={sinClas > 0} nota={caja ? eur(sinClasImp) : ''} />
+      </div>
+      <nav class="pestanas pestanas-obra" aria-label="Tesorería y bancos">
+        {PESTANAS.map(([id, t]) => <a href={`#/tesoreria/${id}`} class={v === id ? 'on' : ''} aria-current={v === id ? 'page' : undefined}>{t}</a>)}
+      </nav>
+      {v === 'conciliacion' ? <Conciliacion base={base} recargar={recargar} />
+        : v === 'prevision' ? <Prevision p={p} recargarP={cargarP} />
+        : <Movimientos base={base} recargar={recargar} alCambiar={cargarP} />}
     </>
   );
 }
 
 /* --- movimientos del banco y clasificación ---------------------------------- */
-function Movimientos({ base, recargar }) {
+function Movimientos({ base, recargar, alCambiar }) {
   const [cuentaId, setCuentaId] = useState((base.cuentas[0] || {}).id || '');
   const [estado, setEstado] = useState('pendiente');
   const [filas, setFilas] = useState(null);
   const [sel, setSel] = useState(null);
   const [error, setError] = useState('');
+  const [marcadas, setMarcadas] = useState([]);
+  const [lote, setLote] = useState({ v: 0, confirmar: false, busy: false, aviso: '' });
   const cuenta = porId(base.cuentas, cuentaId);
 
   const cargar = async (quedarseEn) => {
@@ -60,7 +81,41 @@ function Movimientos({ base, recargar }) {
   const m = porId(filas, sel);
   const siguiente = () => { const i = filas.findIndex((x) => x.id === sel); return (filas[i + 1] || filas[i - 1] || {}).id; };
   // Solo se recarga todo si cambian facturas o reglas; si no, basta con la lista.
-  const guardado = async (mismoEstado, cambiaBase) => { if (cambiaBase) await recargar(); cargar(mismoEstado ? sel : siguiente()); };
+  const guardado = async (mismoEstado, cambiaBase) => { if (cambiaBase) await recargar(); alCambiar(); cargar(mismoEstado ? sel : siguiente()); };
+
+  // Sugerencia de cada pendiente: la misma que se ve en el detalle (inicial → teso.proponer).
+  const sug = useMemo(() => new Map((filas || []).filter((x) => x.estado === 'pendiente').map((x) => [x.id, inicial(x, ctx)])), [filas, ctx]);
+  const sugTxt = (x) => { const i = sug.get(x.id); return i && i.c.tipo ? [teso.TIPOS[i.c.tipo], nombre(base.terceros, i.c.tercero_id), i.c.factura_id && 'con factura'].filter(Boolean).join(' · ') : ''; };
+  // Aceptar en bloque (flujo «Banco», MEM-015 §7): solo pendientes marcados con tipo propuesto, y una factura
+  // como mucho para un movimiento del lote (si no, la conciliaría dos veces). Cada uno, la misma RPC que «Guardar».
+  const plan = useMemo(() => {
+    const ok = marcadas.filter((x) => x.estado === 'pendiente' && sug.has(x.id) && sug.get(x.id).c.tipo);
+    const usos = {};
+    ok.forEach((x) => { const fid = sug.get(x.id).c.factura_id; if (fid) usos[fid] = (usos[fid] || 0) + 1; });
+    const repetida = (x) => usos[sug.get(x.id).c.factura_id] > 1;
+    const van = ok.filter((x) => !repetida(x));
+    return { van, sinSug: marcadas.length - ok.length, repetidas: ok.length - van.length, total: van.reduce((a, x) => a + (Number(x.importe) || 0), 0) };
+  }, [marcadas, sug]);
+  useEffect(() => { setLote((l) => ({ ...l, confirmar: false })); }, [plan]);
+  const enCurso = useRef(false);   // dos pulsaciones seguidas de A no lanzan el lote dos veces
+  const aceptarLote = async () => {
+    const van = plan.van;
+    if (!van.length || lote.busy || enCurso.current) return;
+    if (van.length > 1 && !lote.confirmar) { setLote({ ...lote, confirmar: true, aviso: '' }); return; }
+    enCurso.current = true;
+    setLote({ ...lote, busy: true, confirmar: false, aviso: '' });
+    let hechos = 0, fallo = '', conFactura = false;
+    for (const x of van) {
+      const { datos, f } = datosClasificar(sug.get(x.id).c, base, 'clasificado');
+      try { await teso.clasificarMovimiento(supabase, x.id, datos, null); hechos++; conFactura = conFactura || !!f; }
+      catch (e) { fallo = `No se pudo guardar «${x.concepto}»: ${e.message}. Los siguientes no se han tocado.`; break; }
+    }
+    enCurso.current = false;
+    if (conFactura) await recargar();
+    alCambiar(); cargar();
+    setLote((l) => ({ v: l.v + 1, confirmar: false, busy: false, aviso: `${hechos} movimiento${hechos === 1 ? '' : 's'} clasificado${hechos === 1 ? '' : 's'}.${fallo ? ' ' + fallo : ''}` }));
+  };
+  useTeclas({ a: () => estado === 'pendiente' && aceptarLote() }, [plan, lote, estado]);
 
   return (
     <>
@@ -71,20 +126,32 @@ function Movimientos({ base, recargar }) {
         <div class="segmentos">
           {ESTADOS.map(([k, t]) => <button class={estado === k ? 'on' : ''} onClick={() => setEstado(k)}>{t}</button>)}
         </div>
-        <span class="ayuda"><Kbd>↑</Kbd><Kbd>↓</Kbd> mover · <Kbd>Intro</Kbd> tipo · <Kbd>G</Kbd> guardar · <Kbd>P</Kbd> provisional · <Kbd>D</Kbd> descartar</span>
+        <span class="ayuda"><Kbd>↑</Kbd><Kbd>↓</Kbd> mover · <Kbd>Intro</Kbd> tipo · <Kbd>G</Kbd> guardar · <Kbd>P</Kbd> provisional · <Kbd>D</Kbd> descartar{estado === 'pendiente' && <> · <Kbd>Espacio</Kbd> marcar · <Kbd>A</Kbd> aceptar marcadas</>}</span>
+        {estado === 'pendiente' && <button class="btn btn-pri btn-peq lote-btn" disabled={lote.busy || !plan.van.length} onClick={aceptarLote} title="Aceptar la sugerencia de los movimientos marcados (A)">
+          {lote.busy ? 'Guardando…' : lote.confirmar ? `Confirmar: clasificar ${plan.van.length}` : `Aceptar sugerencias marcadas${plan.van.length ? ' · ' + plan.van.length : ''}`} <Kbd>A</Kbd></button>}
       </div>
       {error && <div class="aviso aviso-error">{error}</div>}
+      {estado === 'pendiente' && (lote.confirmar || lote.aviso || plan.sinSug > 0 || plan.repetidas > 0) && <div class={'aviso' + (lote.confirmar ? ' aviso-confirmar' : '')} role="status">
+        {lote.confirmar ? `¿Clasificar ${plan.van.length} movimientos (${eur(plan.total)}) con su sugerencia? Pulsa otra vez «Confirmar» (o A). Se guardan uno a uno, igual que con «Guardar».` : lote.aviso}
+        {plan.sinSug > 0 && ` ${plan.sinSug} marcado${plan.sinSug === 1 ? '' : 's'} sin sugerencia no se toca${plan.sinSug === 1 ? '' : 'n'}.`}
+        {plan.repetidas > 0 && ` ${plan.repetidas} marcados proponen la misma factura: van uno a uno.`}
+      </div>}
       {!base.cuentas.length && <div class="vacio">No hay cuentas de BENSOL. Se dan de alta en la app (Tesorería → Ajustes).</div>}
       <Dividido>
         <TablaPro id="tesoreria-movimientos" filas={filas} sel={sel} onSel={setSel} vacio="No hay movimientos en este estado."
           filtros={{ estado }} ponFiltros={(x) => x.estado && setEstado(x.estado)}
+          marcar={estado === 'pendiente'} onMarcadas={setMarcadas} limpiar={`${cuentaId}|${estado}|${lote.v}`}
           pie={filas && filas.length > 0 && <>{filas.length} movimientos · <b>saldo {eur(filas.reduce((a, x) => a + (Number(x.importe) || 0), 0))}</b></>}
           cols={[
             { id: 'fecha', t: 'Fecha', f: (x) => fecha(x.f_operacion), v: (x) => x.f_operacion, cls: 'c-fecha' },
             { id: 'concepto', t: 'Concepto', f: (x) => <><div class="trunc">{x.concepto}</div>{x.ordenante && <div class="sub trunc">{x.ordenante}</div>}</>, v: (x) => x.concepto },
             { id: 'ordenante', t: 'Ordenante', f: (x) => <div class="trunc">{x.ordenante}</div>, v: (x) => x.ordenante, cls: 'c-ancha', agrupar: true, oculta: true },
             { id: 'importe', t: 'Importe', f: (x) => <span class={x.importe < 0 ? '' : 'pos'}>{eur(x.importe)}</span>, v: (x) => Number(x.importe), cls: 'num c-imp', suma: true },
-            { id: 'tipo', t: 'Tipo', f: (x) => teso.TIPOS[x.tipo] || <span class="falta">?</span>, v: (x) => teso.TIPOS[x.tipo] || '', cls: 'c-media', agrupar: true },
+            // En pendientes el tipo aún no está: en su sitio, la sugerencia (regla guardada o propuesta por proveedor/importe)
+            estado === 'pendiente'
+              ? { id: 'sugerencia', t: 'Sugerencia', f: (x) => (sugTxt(x) ? <div class="trunc"><Estado tono={sug.get(x.id).p.porRegla ? 'ok' : 'in'}>{sug.get(x.id).p.porRegla ? 'Regla' : 'Propuesta'}</Estado> {sugTxt(x)}</div> : <span class="sub">Sin sugerencia</span>),
+                v: (x) => (sugTxt(x) ? `${sug.get(x.id).p.porRegla ? 'Regla' : 'Propuesta'} · ${sugTxt(x)}` : ''), cls: 'c-ancha', agrupar: true }
+              : { id: 'tipo', t: 'Tipo', f: (x) => teso.TIPOS[x.tipo] || <span class="falta">?</span>, v: (x) => teso.TIPOS[x.tipo] || '', cls: 'c-media', agrupar: true },
             { id: 'tercero', t: 'Tercero', f: (x) => <div class="trunc">{nombre(base.terceros, x.tercero_id)}</div>, v: (x) => nombre(base.terceros, x.tercero_id), cls: 'c-ancha', agrupar: true, oculta: true },
             { id: 'obra', t: 'Obra', f: (x) => nombreObra(porId(base.obras, x.obra_id)) || <span class="sub">—</span>, v: (x) => nombreObra(porId(base.obras, x.obra_id)), cls: 'trunc c-media', agrupar: true },
             { id: 'nota', t: 'Nota', f: (x) => <div class="trunc">{x.nota}</div>, v: (x) => x.nota, cls: 'c-ancha', oculta: true },
@@ -104,6 +171,16 @@ function inicial(m, ctx) {
   const de = (k) => m[k] || p[k] || '';
   const b = m.base != null ? m.base : p.base;
   return { p, c: { tipo: de('tipo'), tercero_id: de('tercero_id'), obra_id: de('obra_id'), factura_id: de('factura_id'), base: b == null ? '' : String(b).replace('.', ','), nota: m.nota || '', regla: false, patron: (m.ordenante || m.concepto || '').toLowerCase() } };
+}
+
+// Datos de teso_clasificar_movimiento a partir del formulario: los usan «Guardar» y «Aceptar sugerencias marcadas».
+function datosClasificar(v, base, estado) {
+  const f = v.factura_id ? porId(base.facturas, v.factura_id) : null;
+  const n = teso.numero(v.base);
+  return { f, datos: {
+    estado, tipo: v.tipo, tercero_id: v.tercero_id, obra_id: v.obra_id || (f && f.obra_id) || '',
+    factura_id: v.factura_id, base: Number.isFinite(n) ? n : (f && f.base != null ? Number(f.base) : ''), nota: v.nota.trim(),
+  } };
 }
 
 function EditorMovimiento({ m, base, ctx, cuenta, onGuardado }) {
@@ -129,13 +206,9 @@ function EditorMovimiento({ m, base, ctx, cuenta, onGuardado }) {
     if (estado !== 'ignorado' && !v.tipo) { setAviso('Elige el tipo de movimiento.'); tipoRef.current && tipoRef.current.focus(); return; }
     setBusy(true); setAviso('');
     try {
-      const f = v.factura_id ? porId(base.facturas, v.factura_id) : null;
-      const n = teso.numero(v.base);
+      const { datos, f } = datosClasificar(v, base, estado);
       const regla = estado === 'clasificado' && v.regla && v.patron.trim().length >= 3;
-      await teso.clasificarMovimiento(supabase, m.id, {
-        estado, tipo: v.tipo, tercero_id: v.tercero_id, obra_id: v.obra_id || (f && f.obra_id) || '',
-        factura_id: v.factura_id, base: Number.isFinite(n) ? n : (f && f.base != null ? Number(f.base) : ''), nota: v.nota.trim(),
-      }, regla ? { marca: MARCA, patron: v.patron.trim(), tipo: v.tipo, tercero_id: v.tercero_id || '', obra_id: v.obra_id || '' } : null);
+      await teso.clasificarMovimiento(supabase, m.id, datos, regla ? { marca: MARCA, patron: v.patron.trim(), tipo: v.tipo, tercero_id: v.tercero_id || '', obra_id: v.obra_id || '' } : null);
       await onGuardado(estado === m.estado, !!(estado === 'clasificado' && f) || regla);
     } catch (e) { setAviso('No se pudo guardar: ' + e.message); }
     setBusy(false);
@@ -199,12 +272,12 @@ function EditorMovimiento({ m, base, ctx, cuenta, onGuardado }) {
   );
 }
 
-/* --- gastos (solo lectura en esta entrega) ----------------------------------- */
+/* --- gastos (solo lectura en esta entrega; pestaña de Compras desde R5) ------- */
 const PERIODOS = [['mes', 'Este mes'], ['mes_ant', 'Mes anterior'], ['trim', 'Trimestre'], ['anio', 'Año'], ['todo', 'Todo']];
 const ESTADOS_GASTO = { completo: 'Completo', pendiente_factura: 'Falta factura' };
 
 // foco: id del gasto, u «obra=<id>» para abrir los gastos de una obra (paleta, «#»).
-function Gastos({ base, foco }) {
+export function Gastos({ base, foco }) {
   const deObra = /^obra=/.test(foco || '') ? foco.slice(5) : '';
   if (deObra) foco = '';
   const [per, setPer] = useState(foco || deObra ? 'todo' : 'anio');
@@ -284,7 +357,7 @@ export function FichaGasto({ g, base, verPdf }) {
       <div class="acciones">
         {verPdf && urlVisor(g.drive_url) && <button class="btn btn-pri solo-escritorio" onClick={verPdf}>Ver PDF al lado</button>}
         <EnlaceDrive url={g.drive_url}>PDF del gasto</EnlaceDrive>
-        {f && <a class="btn btn-sec" href={`#/facturas/-/${f.id}`}>Ver factura {f.numero || ''}</a>}
+        {f && <a class="btn btn-sec" href={`#/compras/facturas/${f.id}`}>Ver factura {f.numero || ''}</a>}
       </div>
       <h2>Reparto</h2>
       {(g.lineas || []).length ? (
@@ -300,7 +373,7 @@ export function FichaGasto({ g, base, verPdf }) {
 
 /* --- proveedores: datos bancarios (etapa173; solo Administración por RLS) ---- */
 const ibanTxt = (i) => (i ? i.replace(/(.{4})/g, '$1 ').trim() : '');
-function Proveedores({ base, recargar, foco }) {
+export function Proveedores({ base, recargar, foco }) {
   const [texto, setTexto] = useState('');
   const [sel, setSel] = useState(foco || null);
   const filas = useMemo(() => {
