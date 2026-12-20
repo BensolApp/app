@@ -1,0 +1,25 @@
+// Personal y RRHH (#/personal, R7 · BEN-SIS-MEM-015 §3): plantilla, fichajes por revisar, registro de
+// jornada, EPIs y documentos laborales bajo un módulo con pestañas. Mismas tablas, RPC y funciones de antes.
+// Se carga aparte (import() desde app.jsx) para no engordar el paquete principal.
+import { ControlHorario } from './control.jsx';
+import { RegistroJornada } from './registro.jsx';
+import { Personal } from './personal.jsx';
+
+export const PESTANAS = [['plantilla', 'Plantilla'], ['fichajes', 'Fichajes por revisar'], ['registro', 'Registro de jornada'], ['epis', 'EPIs'], ['documentos', 'Documentos laborales']];
+
+export function Rrhh({ base, vista, foco }) {
+  const v = PESTANAS.some(([k]) => k === vista) ? vista : 'plantilla';
+  return (
+    <>
+      <header class="cab">
+        <div><h1>Personal y RRHH</h1><span class="sub">Plantilla, fichajes, registro de jornada, EPIs y documentos laborales · solo Administración</span></div>
+      </header>
+      <nav class="pestanas pestanas-obra" aria-label="Personal y RRHH">
+        {PESTANAS.map(([id, t]) => <a href={`#/personal/${id}`} class={v === id ? 'on' : ''} aria-current={v === id ? 'page' : undefined}>{t}</a>)}
+      </nav>
+      {v === 'fichajes' ? <ControlHorario base={base} />
+        : v === 'registro' ? <RegistroJornada base={base} />
+        : <Personal key={foco || ''} base={base} foco={foco} vista={v === 'plantilla' ? '' : v} />}
+    </>
+  );
+}
