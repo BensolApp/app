@@ -566,3 +566,16 @@ h2 .mas:hover { color: var(--tinta); text-decoration: underline; }
 /* R6 · Facturación › Vencidos: dos tablas seguidas; la pantalla se desplaza entera */
 .fact-venc { overflow: auto; }
 .fact-venc .tabla-pro { flex: none; }
+/* R8 · Documentos, Informes y Ajustes */
+.ajustes-h { font: 600 var(--f-xs) var(--texto); color: var(--t2); margin: var(--e-4) 0 var(--e-1); }
+.ajustes-rol { margin-top: 0; }
+.ajustes-rol select { width: auto; min-width: 200px; }
+.ajustes-matriz { overflow-x: auto; }
+.ajustes-matriz th { font-weight: 600; font-size: var(--f-xs); color: var(--t2); text-align: center; padding: var(--e-1) 2px; white-space: nowrap; }
+.ajustes-matriz th:first-child, .ajustes-matriz td:first-child { text-align: left; white-space: nowrap; padding-right: var(--e-2); }
+.ajustes-matriz td.c-check { text-align: center; }
+.ajustes-matriz input { width: 18px; height: 18px; accent-color: var(--tinta); }
+.ajustes-fecha { display: inline-flex; align-items: center; gap: var(--e-1); color: var(--t2); font-size: var(--f-xs); }
+.ajustes-fecha input { width: auto; }
+.ajustes-paginas { display: inline-flex; align-items: center; gap: var(--e-2); margin-left: auto; }
+@media (max-width: 760px) { .ajustes-paginas { margin-left: 0; } }

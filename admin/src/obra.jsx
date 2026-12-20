@@ -1062,17 +1062,22 @@ function Documentos({ id }) {
 }
 
 // ---------- Historial (R3): auditoría X8 de la obra y de lo que cuelga de ella. Solo lectura. ----------
-const TABLAS = {
+export const TABLAS = {
   obras: 'Obra', obra_fases: 'Fase', obra_capitulos: 'Capítulo', obra_partidas: 'Partida', obra_empleados: 'Equipo', obra_costes: 'Coste',
   obra_presupuesto_versiones: 'Versión de presupuesto', certificaciones: 'Certificación', certificacion_lineas: 'Línea de certificación',
   facturas_emitidas: 'Factura emitida', facturas_recibidas: 'Factura recibida', teso_gasto_lineas: 'Gasto', planificacion: 'Planificación',
   imputaciones: 'Horas imputadas', presupuestos: 'Presupuesto',
+  // R8: el resto de tablas auditadas (Ajustes › Auditoría)
+  empleados: 'Persona', fichajes: 'Fichaje', empleado_costes: 'Coste de persona', documentos_laborales: 'Documento laboral', jornada_laboral: 'Jornada laboral',
+  teso_cuentas: 'Cuenta bancaria', teso_terceros: 'Proveedor o cliente', teso_movimientos: 'Movimiento bancario', teso_gastos: 'Gasto (cabecera)', teso_conciliacion: 'Conciliación',
+  teso_saldos_terceros: 'Saldo con tercero', teso_saldos_aplicaciones: 'Aplicación de saldo', teso_cobros_emitidas: 'Cobro de factura', teso_previsiones: 'Previsión de tesorería',
+  usuario_marcas: 'Acceso a empresa', usuario_permisos: 'Permiso', informes_programados: 'Informe programado', informe_destinatarios: 'Destinatario de informe',
 };
-const ACCION = { I: ['Alta', 'ok'], U: ['Cambio', 'in'], D: ['Baja', 'ko'] };
+export const ACCION = { I: ['Alta', 'ok'], U: ['Cambio', 'in'], D: ['Baja', 'ko'] };
 const CAMPOS = { pct: 'avance', numero: 'número', codigo: 'código', medicion: 'medición', importe_actual: 'importe', importe_origen: 'a origen', coste_objetivo: 'coste objetivo', hecha_en: 'hecha', no_aplica: 'no aplica', fecha_prevista: 'fecha prevista', aprobado_ref: 'referencia', base_inicio: 'inicio base', base_fin: 'fin base', resumen: 'resumen', poblacion: 'población' };
 const valorAud = (x) => (x == null ? '—' : typeof x === 'boolean' ? (x ? 'sí' : 'no') : typeof x === 'object' ? '…'
   : /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(String(x)) ? '(referencia)' : /^\d{4}-\d{2}-\d{2}/.test(String(x)) ? fecha(x) : String(x).replace(/_/g, ' ').slice(0, 40));
-const detalleAud = (a) => Object.entries(a.cambios || {}).filter(([k]) => !/(^id$|_id$|^marca$|^orden$)/.test(k)).slice(0, 4)
+export const detalleAud = (a) => Object.entries(a.cambios || {}).filter(([k]) => !/(^id$|_id$|^marca$|^orden$)/.test(k)).slice(0, 4)
   .map(([k, v]) => `${CAMPOS[k] || k.replace(/_/g, ' ')}: ${!Array.isArray(v) ? valorAud(v) : a.accion === 'U' ? `${valorAud(v[0])} → ${valorAud(v[1])}` : valorAud(a.accion === 'D' ? v[0] : v[1])}`).join(' · ');
 const TOPE = 500;
 function Historial({ id, base }) {

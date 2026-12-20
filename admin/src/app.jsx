@@ -26,6 +26,11 @@ const ANTIGUAS = [
   [/^#\/control(?:\/.*)?$/, () => '#/personal/fichajes'],
   [/^#\/personal\/epi$/, () => '#/personal/epis'],
   [/^#\/personal\/-\/([^/]+)$/, (id) => `#/personal/plantilla/${id}`],
+  // R8: Ajustes (usuarios y permisos, auditoría, reglas de banco, catálogos)
+  [/^#\/(?:usuarios|permisos)$/, () => '#/ajustes/usuarios'],
+  [/^#\/auditoria$/, () => '#/ajustes/auditoria'],
+  [/^#\/tesoreria\/reglas$/, () => '#/ajustes/reglas'],
+  [/^#\/(?:sistema|configuracion)$/, () => '#/ajustes/usuarios'],
 ];
 const rutaNueva = (h) => { for (const [re, a] of ANTIGUAS) { const m = re.exec(h); if (m) return a(...m.slice(1)); } return h; };
 const leerRuta = () => {
@@ -45,6 +50,9 @@ const MENU = [
   { h: '#/tesoreria/movimientos', t: 'Tesorería y bancos', mod: 'tesoreria', g: 't', ico: 'M3 10h18M5 10v8M10 10v8M14 10v8M19 10v8M2 21h20M12 3l9 5H3z' },
   { h: '#/facturacion/emitidas', t: 'Facturación', mod: 'facturacion', g: 'f', ico: 'M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h8' },
   { grupo: 'Personas', h: '#/personal', t: 'Personal y RRHH', mod: 'personal', g: 'h', ico: 'M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 11a3 3 0 1 0 0-6M22 21c0-3-2-5-4-5.5' },
+  { h: '#/documentos', t: 'Documentos', mod: 'documentos', g: 'd', ico: 'M3 7h6l2 2h10v11H3zM3 7V4h6l2 2' },
+  { h: '#/informes/listados', t: 'Informes', mod: 'informes', g: 'r', ico: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
+  { grupo: 'Sistema', h: '#/ajustes/usuarios', t: 'Ajustes', mod: 'ajustes', g: 'a', ico: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.8-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.2 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.8 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 20.9 10H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z' },
 ];
 // Migas de la barra superior: nombre de cada vista o pestaña de la ruta
 const VISTAS = {
@@ -52,6 +60,8 @@ const VISTAS = {
   facturas: 'Facturas recibidas', prevision: 'Previsión y saldo', impuestos: 'Impuestos',
   emitidas: 'Emitidas', vencidos: 'Vencidos', retenciones: 'Retenciones', libro: 'Libro de emitidas', gantt: 'Gantt', carga: 'Carga por persona', 'mano-obra': 'Mano de obra', registro: 'Registro de jornada',
   plantilla: 'Plantilla', fichajes: 'Fichajes por revisar', epis: 'EPIs', documentos: 'Documentos laborales',
+  obras: 'Obras', personas: 'Personas', empresa: 'Empresa', firmas: 'Firmas pendientes', listados: 'Listados', programados: 'Informes programados',
+  usuarios: 'Usuarios y permisos', auditoria: 'Auditoría', reglas: 'Reglas de banco', catalogos: 'Catálogos',
 };
 function Migas({ ruta, base }) {
   const m = MENU.find((x) => x.mod === ruta.mod) || (ruta.mod === 'certificaciones' ? { t: 'Certificaciones' } : MENU.find((x) => x.mod === 'tesoreria'));
@@ -93,6 +103,7 @@ function BotonTema() {
 // R5: G C es Compras (Control horario pasa a G H); G G lleva a gastos.
 // R6: G F es Facturación (emitidas); las recibidas quedan en Compras (G C). G N, Facturación › Impuestos.
 // R7: G H es Personal y RRHH (plantilla); G J, su registro de jornada. G P deja de usarse.
+// R8: G D Documentos, G R Informes y G A Ajustes (salen del menú).
 const IR = { ...Object.fromEntries(MENU.map((m) => [m.g, m.h])), g: '#/compras/gastos', n: '#/facturacion/impuestos', j: '#/personal/registro' };
 // Pantallas para la paleta («/»)
 const PANTALLAS = [
@@ -121,10 +132,18 @@ const PANTALLAS = [
   { t: 'Tesorería y bancos · conciliación (gastos sin banco, facturas sin gasto)', h: '#/tesoreria/conciliacion' },
   { t: 'Compras · gastos sin obra', h: '#/compras/sin-obra' },
   { t: 'Compras · proveedores (IBAN y BIC)', h: '#/compras/proveedores' },
+  { t: 'Documentos · archivo de obras, personas y empresa', h: '#/documentos', k: 'G D' },
+  { t: 'Documentos · firmas pendientes', h: '#/documentos/firmas' },
+  { t: 'Informes · listados exportables a CSV', h: '#/informes/listados', k: 'G R' },
+  { t: 'Informes · informes programados (para quién y cuándo)', h: '#/informes/programados' },
+  { t: 'Ajustes · usuarios y permisos', h: '#/ajustes/usuarios', k: 'G A' },
+  { t: 'Ajustes · auditoría (quién cambió qué y cuándo)', h: '#/ajustes/auditoria' },
+  { t: 'Ajustes · reglas de banco', h: '#/ajustes/reglas' },
+  { t: 'Ajustes · catálogos (categorías, tipos, EPIs)', h: '#/ajustes/catalogos' },
 ];
 // Atajos (pantalla «?»). Cada uno tiene también su botón o su enlace.
 const ATAJOS = [
-  ['Todo el panel', [['Ctrl K', 'Buscar: / pantallas · > acciones · # obras · @ personas'], ['G y letra', 'Ir a: I Panel · B Bandeja · O Obras · L Planificación · S Semana · C Compras (facturas recibidas) · G Gastos · F Facturación (emitidas) · N Impuestos · T Tesorería y bancos · H Personal y RRHH · J Registro de jornada'], ['Alt S', 'Semana'], ['?', 'Esta ayuda'], ['Esc', 'Cerrar (ayuda, búsqueda, PDF al lado)']]],
+  ['Todo el panel', [['Ctrl K', 'Buscar: / pantallas · > acciones · # obras · @ personas'], ['G y letra', 'Ir a: I Panel · B Bandeja · O Obras · L Planificación · S Semana · C Compras (facturas recibidas) · G Gastos · F Facturación (emitidas) · N Impuestos · T Tesorería y bancos · H Personal y RRHH · J Registro de jornada · D Documentos · R Informes · A Ajustes'], ['Alt S', 'Semana'], ['?', 'Esta ayuda'], ['Esc', 'Cerrar (ayuda, búsqueda, PDF al lado)']]],
   ['Listas', [['↑ ↓ / J K', 'Moverse por la lista'], ['Clic en el título', 'Ordenar (otra vez: al revés; otra: sin orden)'], ['Espacio', 'Marcar la fila (Obras y Certificaciones): suma y exporta solo lo marcado'], ['Asa entre lista y detalle', 'Arrastrar o ← → para el ancho; doble clic, ancho normal']]],
   ['Tesorería · Movimientos', [['Espacio', 'Marcar el movimiento'], ['A', 'Aceptar las sugerencias marcadas (varias: pide confirmar)'], ['Intro', 'Ir al tipo'], ['G / S / Ctrl S', 'Guardar'], ['P', 'Provisional'], ['D', 'Descartar'], ['Ctrl Intro', 'Guardar desde un campo'], ['Esc', 'Salir del campo']]],
   ['Bandeja', [['Espacio', 'Marcar el fichaje'], ['A', 'Aceptar los fichajes marcados (varios: pide confirmar)'], ['Intro', 'Abrir su pantalla']]],
@@ -205,7 +224,10 @@ export function App() {
           : ruta.mod === 'planificacion' ? <Planificacion base={base} vista={ruta.vista} />
           : ruta.mod === 'facturacion' ? <Facturacion base={base} vista={ruta.vista} foco={ruta.foco} />
           : ruta.mod === 'semana' ? <Semana base={base} lunesRuta={ruta.vista} />
-          : ruta.mod === 'personal' ? <Diferido carga={cargarRrhh} props={{ base, vista: ruta.vista, foco: ruta.foco }} />
+          : ruta.mod === 'personal' ? <Diferido key="p" carga={cargarRrhh} props={{ base, vista: ruta.vista, foco: ruta.foco }} />
+          : ruta.mod === 'documentos' ? <Diferido key="d" carga={cargarDocumentos} props={{ base, vista: ruta.vista }} />
+          : ruta.mod === 'informes' ? <Diferido key="i" carga={cargarInformes} props={{ base, vista: ruta.vista }} />
+          : ruta.mod === 'ajustes' ? <Diferido key="a" carga={cargarAjustes} props={{ base, recargar, vista: ruta.vista, yo: acc.emp.id }} />
           : ruta.mod === 'compras' ? <Compras base={base} recargar={recargar} vista={ruta.vista} foco={ruta.foco} />
             : <Tesoreria base={base} recargar={recargar} vista={ruta.vista} foco={ruta.foco} />}
       </main>
@@ -215,9 +237,12 @@ export function App() {
   );
 }
 
-// Personal y RRHH se carga aparte (R7): solo pesa al abrirlo.
-let rrhh;
-const cargarRrhh = () => (rrhh ||= import('./rrhh.jsx').then((m) => m.Rrhh).catch((e) => { rrhh = null; throw e; }));
+// Personal y RRHH (R7), Documentos, Informes y Ajustes (R8) se cargan aparte: solo pesan al abrirlos.
+const diferir = (cargar) => { let p; return () => (p ||= cargar().catch((e) => { p = null; throw e; })); };
+const cargarRrhh = diferir(() => import('./rrhh.jsx').then((m) => m.Rrhh));
+const cargarDocumentos = diferir(() => import('./documentos.jsx').then((m) => m.Documentos));
+const cargarInformes = diferir(() => import('./informes.jsx').then((m) => m.Informes));
+const cargarAjustes = diferir(() => import('./ajustes.jsx').then((m) => m.Ajustes));
 function Diferido({ carga, props }) {
   const [M, setM] = useState(null);
   const [error, setError] = useState('');

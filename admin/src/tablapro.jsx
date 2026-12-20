@@ -15,17 +15,28 @@ import { vistas, guardarVista, borrarVista } from './prefs.js';
 // R5: onMarcadas recibe las filas marcadas que se ven (para acciones en bloque); al cambiar «limpiar», se desmarca todo.
 const PASO = 300;
 // Celda de CSV (R6): números con coma decimal; textos que empiezan por = + - @ con apóstrofo delante
-// (que Excel no los lea como fórmula); comillas si llevan ; " o saltos de línea.
+// (que Excel no los lea como fórmula; R8: también tabulador y retorno de carro al principio); comillas si llevan ; " o saltos de línea.
 export const celdaCsv = (v) => {
   let s = typeof v === 'number' ? String(v).replace('.', ',') : String(v ?? '');
-  if (typeof v !== 'number' && /^[=+\-@]/.test(s)) s = "'" + s;
+  if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
   return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 };   // filas que se pintan de golpe; el resto, al bajar
 
 const cmp = (a, b) => (a == null || a === '' ? 1 : b == null || b === '' ? -1
   : typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'es', { numeric: true }));
 
-export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, ponFiltros, chips = [], marcar: conMarcas = false, onMarcadas, limpiar }) {
+// CSV con BOM y «;» que abre Excel; filas: [[...cabecera], [...], ...]
+export const descargarCsv = (nombre, filas) => {
+  const csv = '\ufeff' + filas.map((l) => l.map(celdaCsv).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `${nombre.replace(/\W+/g, '-')}_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+// alExportar (R8): si la pantalla lo da, «Exportar CSV» lo llama en lugar de exportar lo que se ve (p. ej. todas las páginas).
+export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, ponFiltros, chips = [], marcar: conMarcas = false, onMarcadas, limpiar, alExportar }) {
   const ref = useRef();
   const fin = useRef();
   const ini = () => ({ orden: null, ocultas: cols.filter((c) => c.oculta).map((c) => c.id), grupo: '' });
@@ -123,16 +134,7 @@ export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, pon
   const ordenar = (c) => setConf({ ...conf, orden: conf.orden && conf.orden.col === c.id ? (conf.orden.desc ? null : { col: c.id, desc: true }) : { col: c.id, desc: false } });
   const alternar = (cid) => setConf({ ...conf, ocultas: conf.ocultas.includes(cid) ? conf.ocultas.filter((x) => x !== cid) : [...conf.ocultas, cid] });
 
-  const exportar = () => {
-    const c = celdaCsv;
-    const ls = [visibles.map((x) => x.t), ...(marcadas.length ? marcadas : ordenadas).map((f) => visibles.map((x) => (x.v ? x.v(f) : '')))];
-    const csv = '﻿' + ls.map((l) => l.map(c).join(';')).join('\r\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    a.download = `${id.replace(/\W+/g, '-')}_${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
+  const exportar = alExportar || (() => descargarCsv(id, [visibles.map((x) => x.t), ...(marcadas.length ? marcadas : ordenadas).map((f) => visibles.map((x) => (x.v ? x.v(f) : '')))]));
 
   const datosVista = (defecto) => ({ ...conf, filtros: filtros || null, defecto });
   const guardar = async (nombre, defecto) => {
