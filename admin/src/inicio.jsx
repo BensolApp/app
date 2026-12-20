@@ -10,7 +10,7 @@ import { TablaPro } from './tablapro.jsx';
 import { EstadoObra } from './obra.jsx';
 
 // Las rutas de v_inicio_bandeja, llevadas a las pantallas del panel
-const RUTAS = { '#/': '#/inicio', '#/tesoreria': '#/tesoreria/movimientos', '#/tesoreria/conciliar': '#/tesoreria/conciliacion', '#/tesoreria/bancos': '#/tesoreria/movimientos', '#/personal/epi': '#/personal' };
+const RUTAS = { '#/': '#/inicio', '#/tesoreria': '#/tesoreria/movimientos', '#/tesoreria/conciliar': '#/tesoreria/conciliacion', '#/tesoreria/bancos': '#/tesoreria/movimientos', '#/facturas': '#/compras/facturas', '#/personal/epi': '#/personal' };
 export const rutaBandeja = (r) => RUTAS[r] || r || '#/inicio';
 
 export const cargarBandeja = () => leer(supabase.from('v_inicio_bandeja').select('tipo,titulo,n,desde,ruta'));
@@ -76,7 +76,7 @@ export function Inicio({ nombre }) {
         <div><h1>{saludo()}{nombre ? `, ${nombre}` : ''}</h1>
           <span class="sub">BENSOL · {new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}{obras ? ` · ${filas.length} ${filas.length === 1 ? 'obra' : 'obras'} en marcha` : ''}</span></div>
         <div class="cab-acc">
-          <a class="btn btn-sec btn-peq" href="#/contabilidad/prevision">Previsión de tesorería</a>
+          <a class="btn btn-sec btn-peq" href="#/tesoreria/prevision">Previsión de tesorería</a>
           <a class="btn btn-pri btn-peq" href="#/bandeja">Abrir la bandeja{pend ? ` · ${pend}` : ''}</a>
         </div>
       </header>
@@ -85,10 +85,10 @@ export function Inicio({ nombre }) {
         <div class="tarjetas">
           <Kpi href="#/tesoreria/movimientos" e="Caja hoy" v={eur(caja)}
             nota={`${t.caja.length} ${t.caja.length === 1 ? 'cuenta' : 'cuentas'}${t.caja[0] && t.caja[0].saldo_fecha ? ` · saldo a ${fecha(t.caja.map((c) => c.saldo_fecha).filter(Boolean).sort()[0])}` : ''}`} />
-          <Kpi href="#/contabilidad/prevision" e="Previsión a 30 días" aviso={!!(t.prev && n(t.prev.saldo_previsto) < 0) || !!pagoVenc} falta={!!(t.prev && n(t.prev.saldo_previsto) < 0)}
+          <Kpi href="#/tesoreria/prevision" e="Previsión a 30 días" aviso={!!(t.prev && n(t.prev.saldo_previsto) < 0) || !!pagoVenc} falta={!!(t.prev && n(t.prev.saldo_previsto) < 0)}
             v={t.prev ? eur(t.prev.saldo_previsto) : <span class="sub">—</span>}
             nota={(t.prev ? `entran ${eur(t.prev.entradas)} · salen ${eur(t.prev.salidas)}` : 'Sin previsión') + (pagoVenc ? ` · ${eur(pagoVenc.importe)} en pagos vencidos` : '')} />
-          <Kpi href="#/contabilidad/prevision" e="Pendiente de cobro" aviso={vencido > 0}
+          <Kpi href="#/tesoreria/prevision" e="Pendiente de cobro" aviso={vencido > 0}
             v={t.cobrosCargados ? eur(cobro) : <span class="sub">—</span>}
             nota={!t.cobrosCargados ? 'Pendiente de cargar cobros' : vencido > 0 ? `${eur(vencido)} vencido · ${vencidas.length} ${vencidas.length === 1 ? 'factura' : 'facturas'}` : `${t.cobros.length} ${t.cobros.length === 1 ? 'factura' : 'facturas'} · nada vencido`} />
           <Kpi href="#/certificaciones" e="Pendiente de certificar" v={obras ? eur(porCert) : <span class="sub">…</span>}

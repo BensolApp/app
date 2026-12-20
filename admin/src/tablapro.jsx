@@ -12,12 +12,13 @@ import { vistas, guardarVista, borrarVista } from './prefs.js';
 // v2 (R1, MEM-015): filas de 32 px, chips de filtro activos (chips: [{ t, quitar }]),
 // selección múltiple si la pantalla la pide (marcar: casilla o Espacio; exporta y suma solo lo marcado)
 // y fila de totales de las columnas con suma.
+// R5: onMarcadas recibe las filas marcadas que se ven (para acciones en bloque); al cambiar «limpiar», se desmarca todo.
 const PASO = 300;   // filas que se pintan de golpe; el resto, al bajar
 
 const cmp = (a, b) => (a == null || a === '' ? 1 : b == null || b === '' ? -1
   : typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'es', { numeric: true }));
 
-export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, ponFiltros, chips = [], marcar: conMarcas = false }) {
+export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, ponFiltros, chips = [], marcar: conMarcas = false, onMarcadas, limpiar }) {
   const ref = useRef();
   const fin = useRef();
   const ini = () => ({ orden: null, ocultas: cols.filter((c) => c.oculta).map((c) => c.id), grupo: '' });
@@ -74,6 +75,8 @@ export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, pon
 
   // lo marcado que sigue a la vista (si un filtro lo oculta, no cuenta)
   const marcadas = useMemo(() => (ordenadas || []).filter((f) => marcados.has(f.id)), [ordenadas, marcados]);
+  useEffect(() => { if (onMarcadas) onMarcadas(conMarcas ? marcadas : []); }, [marcadas, conMarcas]);
+  useEffect(() => { setMarcados(new Set()); }, [limpiar]);
   const marcar = (fid) => setMarcados((m) => { const n = new Set(m); n.has(fid) ? n.delete(fid) : n.add(fid); return n; });
   const todas = ordenadas && ordenadas.length > 0 && marcadas.length === ordenadas.length;
   const marcarTodas = () => setMarcados(todas ? new Set() : new Set(ordenadas.map((f) => f.id)));

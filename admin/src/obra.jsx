@@ -245,7 +245,7 @@ export function Obra({ base, id, pestana }) {
       <div class="ficha-cab">
         <header class="cab cab-obra"><h1>{nombreObra(obra)}</h1><EstadoObra e={obra.estado} />
           <div class="cab-acc">
-            <a class="btn btn-sec btn-peq" href={`#/tesoreria/gastos/obra=${id}`}>Gastos de la obra</a>
+            <a class="btn btn-sec btn-peq" href={`#/compras/gastos/obra=${id}`}>Gastos de la obra</a>
             <a class="btn btn-pri btn-peq" href={`#/obra/${id}/certificaciones`}>Nueva certificación</a>
           </div>
         </header>
@@ -645,7 +645,7 @@ function Compras({ id, base }) {
             <div class="acciones">
               {urlVisor(url) && <button class="btn btn-pri solo-escritorio" onClick={() => setVisor(true)}>Ver PDF al lado</button>}
               <EnlaceDrive url={url}>PDF en Drive</EnlaceDrive>
-              <a class="btn btn-sec" href={`#/tesoreria/gastos/${f.gasto.id}`}>Ver gasto</a>
+              <a class="btn btn-sec" href={`#/compras/gastos/${f.gasto.id}`}>Ver gasto</a>
             </div>
           </div>
         ) : <div class="vacio">Elige una línea.</div>}</aside>

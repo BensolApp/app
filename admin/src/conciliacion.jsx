@@ -14,7 +14,7 @@ const pendienteDe = (g) => r2(Math.abs(Number(g.total) || 0) - (g.conc || []).re
 const obrasAbiertas = (base, actual) => base.obras.filter((o) => o.estado !== 'cerrada' || o.id === actual);
 
 // Selector de imputación: obra, o «Estructura / general» (pide motivo).
-function SelectorObra({ base, valor, onChange, etiqueta = 'Obra' }) {
+export function SelectorObra({ base, valor, onChange, etiqueta = 'Obra' }) {
   return (
     <select value={valor} onChange={(e) => onChange(e.target.value)} aria-label={etiqueta} aria-invalid={valor ? undefined : 'true'}>
       <option value="">Elegir obra…</option>
@@ -60,13 +60,18 @@ function ColaGastos({ base, gastos, props, busy, setBusy, hecho, setAviso }) {
   const otras = useMemo(() => { const n = {}; props.forEach((p) => { n[p.gasto_id] = (n[p.gasto_id] || 0) + 1; }); return n; }, [props]);
   const filas = useMemo(() => [...gastos].sort((a, b) => (mejor.has(b.id) - mejor.has(a.id)) || String(b.fecha).localeCompare(String(a.fecha))), [gastos, mejor]);
   const [marcados, setMarcados] = useState(new Set());
+  const [confirmar, setConfirmar] = useState(false);   // varias: segundo toque (R5)
+  useEffect(() => { setConfirmar(false); }, [marcados]);
   const marcar = (id) => setMarcados((m) => { const n = new Set(m); n.has(id) ? n.delete(id) : n.add(id); return n; });
   // «Seguras»: el movimiento solo encaja con este gasto.
   const seguras = () => setMarcados(new Set(filas.filter((g) => mejor.has(g.id) && mejor.get(g.id).gastos_mismo_mov === 1).map((g) => g.id)));
+  // Solo cuenta lo marcado que sigue en la cola con propuesta.
+  const vivos = filas.filter((g) => marcados.has(g.id) && mejor.has(g.id));
   const aceptar = async (ids) => {
     const pares = ids.map((id) => mejor.get(id)).filter(Boolean);
     if (!pares.length || busy) return;
-    setBusy(true); setAviso('');
+    if (pares.length > 1 && !confirmar) { setConfirmar(true); setAviso(`¿Enlazar ${pares.length} gastos con su movimiento (${eur(ids.reduce((a, id) => a + pendienteDe(filas.find((g) => g.id === id)), 0))})? Pulsa otra vez «Confirmar». Todo o nada: el servidor lo vuelve a comprobar.`); return; }
+    setConfirmar(false); setBusy(true); setAviso('');
     try {
       const r = await teso.conciliarLote(supabase, pares);
       setMarcados(new Set());
@@ -80,7 +85,7 @@ function ColaGastos({ base, gastos, props, busy, setBusy, hecho, setAviso }) {
     <div class="tabla-caja">
       <div class="acciones">
         <button class="btn btn-sec" onClick={seguras} disabled={busy}>Marcar las inequívocas</button>
-        <button class="btn btn-pri" onClick={() => aceptar([...marcados])} disabled={busy || !marcados.size}>{busy ? 'Guardando…' : `Aceptar marcadas (${marcados.size})`}</button>
+        <button class="btn btn-pri" onClick={() => aceptar(vivos.map((g) => g.id))} disabled={busy || !vivos.length}>{busy ? 'Guardando…' : confirmar ? `Confirmar: enlazar ${vivos.length}` : `Aceptar marcadas (${vivos.length})`}</button>
       </div>
       <table class="tabla">
         <thead><tr><th class="c-check" /><th class="c-fecha">Fecha</th><th>Gasto</th><th class="c-media">Pagó</th><th class="num c-imp">Pendiente</th><th>Movimiento propuesto</th><th class="c-media" /></tr></thead>
@@ -91,7 +96,7 @@ function ColaGastos({ base, gastos, props, busy, setBusy, hecho, setAviso }) {
               <tr key={g.id}>
                 <td class="c-check">{p && <input type="checkbox" aria-label="Marcar" checked={marcados.has(g.id)} onChange={() => marcar(g.id)} />}</td>
                 <td class="c-fecha">{fecha(g.fecha)}</td>
-                <td class="trunc"><a href={`#/tesoreria/gastos/${g.id}`}>{nombre(base.terceros, g.tercero_id) || g.concepto || g.nota || teso.DOC_TIPOS[g.doc_tipo]}</a></td>
+                <td class="trunc"><a href={`#/compras/gastos/${g.id}`}>{nombre(base.terceros, g.tercero_id) || g.concepto || g.nota || teso.DOC_TIPOS[g.doc_tipo]}</a></td>
                 <td class="c-media">{teso.PAGADORES[g.pagador] || g.pagador}</td>
                 <td class="num c-imp">{eur(pendienteDe(g))}</td>
                 <td class="trunc">{p ? <>
@@ -111,22 +116,26 @@ function ColaGastos({ base, gastos, props, busy, setBusy, hecho, setAviso }) {
   );
 }
 
+// Factura revisada sin gasto (fila de v_facturas_sin_gasto) → enlazar con el gasto propuesto o crear su gasto
+// con obra (o general con motivo) y categoría. La usan esta cola y la ficha de la factura en Compras (R5).
+export async function pasarAGasto(f, c, enlazar) {
+  if (!enlazar) {
+    const falta = teso.faltaImputacion({ obra_id: c.obra, motivo_general: c.motivo, categoria: c.categoria });
+    if (falta) throw new Error(teso.AVISO_IMPUTACION[falta].replace(' de cada línea', ''));
+  }
+  try { await teso.facturaAGasto(supabase, f.factura_id, enlazar ? { gastoId: f.gasto_propuesto_id } : { categoria: c.categoria, obraId: c.obra, motivo: c.motivo }); }
+  catch (e) { throw new Error('No se pudo: ' + e.message); }
+  return enlazar ? 'Factura enlazada con su gasto.' : 'Gasto creado desde la factura.';
+}
+
 function ColaFacturas({ base, facs, busy, setBusy, hecho, setAviso }) {
   const [form, setForm] = useState({});   // factura_id → { obra, categoria, motivo }
   const de = (f) => form[f.factura_id] || { obra: f.imputacion === teso.GENERAL ? teso.GENERAL : f.obra_id || '', categoria: f.categoria || '', motivo: f.motivo_general || '' };
   const pon = (f, k, v) => setForm({ ...form, [f.factura_id]: { ...de(f), [k]: v } });
   const pasar = async (f, enlazar) => {
     if (busy) return;
-    const c = de(f);
-    if (!enlazar) {
-      const falta = teso.faltaImputacion({ obra_id: c.obra, motivo_general: c.motivo, categoria: c.categoria });
-      if (falta) { setAviso(teso.AVISO_IMPUTACION[falta].replace(' de cada línea', '')); return; }
-    }
     setBusy(true); setAviso('');
-    try {
-      await teso.facturaAGasto(supabase, f.factura_id, enlazar ? { gastoId: f.gasto_propuesto_id } : { categoria: c.categoria, obraId: c.obra, motivo: c.motivo });
-      await hecho(enlazar ? 'Factura enlazada con su gasto.' : 'Gasto creado desde la factura.');
-    } catch (e) { setAviso('No se pudo: ' + e.message); }
+    try { const txt = await pasarAGasto(f, de(f), enlazar); await hecho(txt); } catch (e) { setAviso(e.message); }
     setBusy(false);
   };
   if (!facs.length) return <div class="vacio">Todas las facturas revisadas tienen su gasto.</div>;
@@ -140,7 +149,7 @@ function ColaFacturas({ base, facs, busy, setBusy, hecho, setAviso }) {
             return (
               <tr key={f.factura_id}>
                 <td class="c-fecha">{fecha(f.fecha)}</td>
-                <td class="trunc"><a href={`#/facturas/-/${f.factura_id}`}>{f.proveedor || 'Sin leer'}</a>{f.numero && <div class="sub">{f.numero}</div>}</td>
+                <td class="trunc"><a href={`#/compras/facturas/${f.factura_id}`}>{f.proveedor || 'Sin leer'}</a>{f.numero && <div class="sub">{f.numero}</div>}</td>
                 <td class="num c-imp">{eur(f.total)}</td>
                 <td>{f.gasto_propuesto_id
                   ? <>Gasto del {fecha(f.gasto_fecha)} · {eur(f.gasto_total)} · {f.gasto_concepto || ''}{f.candidatos > 1 && <span class="chip chip-aviso">{f.candidatos} posibles</span>}</>
@@ -208,7 +217,7 @@ export function SinObra({ base, recargar }) {
                 <tr key={l.id} onClick={() => marcar(l.id)}>
                   <td class="c-check" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label="Marcar" checked={marcados.has(l.id)} onChange={() => marcar(l.id)} /></td>
                   <td class="c-fecha">{fecha(l.g.fecha)}</td>
-                  <td class="trunc"><a href={`#/tesoreria/gastos/${l.g.id}`} onClick={(e) => e.stopPropagation()}>{nombre(base.terceros, l.g.tercero_id) || l.g.concepto || l.g.nota || teso.DOC_TIPOS[l.g.doc_tipo]}</a></td>
+                  <td class="trunc"><a href={`#/compras/gastos/${l.g.id}`} onClick={(e) => e.stopPropagation()}>{nombre(base.terceros, l.g.tercero_id) || l.g.concepto || l.g.nota || teso.DOC_TIPOS[l.g.doc_tipo]}</a></td>
                   <td class="c-media">{teso.CATEGORIAS[l.categoria] || l.categoria}</td>
                   <td class="num c-imp">{eur(l.importe)}</td>
                 </tr>

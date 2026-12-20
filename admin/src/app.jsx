@@ -3,7 +3,7 @@ import { supabase, teso, acceso, cargarBase } from './datos.js';
 import { eur, fecha, porId, nombreObra, enCampo, conModificador, paletaAbierta } from './util.js';
 import { Kbd, Esqueleto } from './comun.jsx';
 import { Tesoreria } from './tesoreria.jsx';
-import { Facturas } from './facturas.jsx';
+import { Compras } from './compras.jsx';
 import { ControlHorario, PestanasControl } from './control.jsx';
 import { RegistroJornada } from './registro.jsx';
 import { Semana, hayPlanSemana } from './semana.jsx';
@@ -14,8 +14,19 @@ import { Obras, Obra, TodasCertificaciones, PESTANAS } from './obra.jsx';
 import { Contabilidad } from './contabilidad.jsx';
 import { Planificacion } from './planificacion.jsx';
 
-// Rutas: #/modulo/vista/id  (p. ej. #/tesoreria/gastos/<id>, #/facturas/-/<id>)
+// Rutas: #/modulo/vista/id  (p. ej. #/compras/gastos/<id>, #/compras/facturas/<id>)
+// R5: rutas antiguas → módulos Compras y Tesorería y bancos (enlaces guardados, bandeja, paleta).
+const ANTIGUAS = [
+  [/^#\/facturas(?:\/[^/]*)?(?:\/([^/]*))?$/, (id) => `#/compras/facturas${id ? '/' + id : ''}`],
+  [/^#\/tesoreria\/(gastos|sin-obra|proveedores)(\/.*)?$/, (v, r) => `#/compras/${v}${r || ''}`],
+  [/^#\/tesoreria\/conciliar$/, () => '#/tesoreria/conciliacion'],
+  [/^#\/tesoreria\/bancos$/, () => '#/tesoreria/movimientos'],
+  [/^#\/contabilidad\/prevision$/, () => '#/tesoreria/prevision'],
+];
+const rutaNueva = (h) => { for (const [re, a] of ANTIGUAS) { const m = re.exec(h); if (m) return a(...m.slice(1)); } return h; };
 const leerRuta = () => {
+  const nueva = rutaNueva(location.hash);
+  if (nueva !== location.hash) history.replaceState(null, '', nueva);
   const [mod, vista = '', foco = ''] = location.hash.replace(/^#\/?/, '').split('/');
   return { mod: mod || 'inicio', vista: vista === '-' ? '' : vista, foco };
 };
@@ -26,16 +37,16 @@ const MENU = [
   { grupo: 'Producción', h: '#/obra', t: 'Obras', mod: 'obra', g: 'o', ico: 'M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6' },
   { h: '#/semana', t: 'Semana', mod: 'semana', g: 's', ico: 'M4 5h16v16H4zM4 10h16M9 3v4M15 3v4' },
   { h: '#/planificacion/gantt', t: 'Planificación', mod: 'planificacion', g: 'l', ico: 'M4 6h10M8 12h12M4 18h8' },
-  { grupo: 'Compras y finanzas', h: '#/facturas', t: 'Facturas recibidas', mod: 'facturas', g: 'f', ico: 'M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4' },
-  { h: '#/tesoreria/movimientos', t: 'Tesorería', mod: 'tesoreria', g: 't', ico: 'M3 10h18M5 10v8M10 10v8M14 10v8M19 10v8M2 21h20M12 3l9 5H3z' },
-  { h: '#/contabilidad/prevision', t: 'Contabilidad', mod: 'contabilidad', g: 'n', ico: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
-  { grupo: 'Personas y control', h: '#/control', t: 'Control horario', mod: 'control', g: 'c', ico: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z' },
+  { grupo: 'Compras y finanzas', h: '#/compras/facturas', t: 'Compras', mod: 'compras', g: 'c', ico: 'M2 3h3l3 12h11l2-8H6M9 20h.01M18 20h.01' },
+  { h: '#/tesoreria/movimientos', t: 'Tesorería y bancos', mod: 'tesoreria', g: 't', ico: 'M3 10h18M5 10v8M10 10v8M14 10v8M19 10v8M2 21h20M12 3l9 5H3z' },
+  { h: '#/contabilidad/impuestos', t: 'Contabilidad', mod: 'contabilidad', g: 'n', ico: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
+  { grupo: 'Personas y control', h: '#/control', t: 'Control horario', mod: 'control', g: 'h', ico: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z' },
   { h: '#/personal', t: 'Personal', mod: 'personal', g: 'p', ico: 'M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 11a3 3 0 1 0 0-6M22 21c0-3-2-5-4-5.5' },
 ];
 // Migas de la barra superior: nombre de cada vista o pestaña de la ruta
 const VISTAS = {
   movimientos: 'Movimientos', gastos: 'Gastos', conciliacion: 'Conciliación', 'sin-obra': 'Gastos sin obra', proveedores: 'Proveedores',
-  prevision: 'Previsión de tesorería', impuestos: 'Impuestos', gantt: 'Gantt', carga: 'Carga por persona', 'mano-obra': 'Mano de obra', registro: 'Registro de jornada',
+  facturas: 'Facturas recibidas', prevision: 'Previsión y saldo', impuestos: 'Impuestos', gantt: 'Gantt', carga: 'Carga por persona', 'mano-obra': 'Mano de obra', registro: 'Registro de jornada',
 };
 function Migas({ ruta, base }) {
   const m = MENU.find((x) => x.mod === ruta.mod) || (ruta.mod === 'certificaciones' ? { t: 'Certificaciones' } : MENU.find((x) => x.mod === 'tesoreria'));
@@ -74,7 +85,8 @@ function BotonTema() {
   );
 }
 // «G» y una letra: ir a un módulo (X2). En Movimientos la G guarda (como siempre): ahí, Ctrl K.
-const IR = { ...Object.fromEntries(MENU.map((m) => [m.g, m.h])), g: '#/tesoreria/gastos', j: '#/control/registro' };
+// R5: G C es Compras (Control horario pasa a G H); G F y G G siguen llevando a facturas y gastos.
+const IR = { ...Object.fromEntries(MENU.map((m) => [m.g, m.h])), f: '#/compras/facturas', g: '#/compras/gastos', j: '#/control/registro' };
 // Pantallas para la paleta («/»)
 const PANTALLAS = [
   { t: 'Panel · caja, previsión, cobros, obras en marcha', h: '#/inicio', k: 'G I' },
@@ -84,24 +96,24 @@ const PANTALLAS = [
   { t: 'Planificación · Gantt con línea base', h: '#/planificacion/gantt', k: 'G L' },
   { t: 'Planificación · carga por persona', h: '#/planificacion/carga' },
   { t: 'Planificación · mano de obra prevista y real', h: '#/planificacion/mano-obra' },
-  { t: 'Contabilidad · previsión de tesorería 30/60/90', h: '#/contabilidad/prevision', k: 'G N' },
-  { t: 'Contabilidad · borradores 303, 111 y 115 (para la gestoría)', h: '#/contabilidad/impuestos' },
+  { t: 'Tesorería y bancos · previsión de saldo 30/60/90 y previsiones manuales', h: '#/tesoreria/prevision' },
+  { t: 'Contabilidad · borradores 303, 111 y 115 (para la gestoría)', h: '#/contabilidad/impuestos', k: 'G N' },
   { t: 'Semana · planificación de obras', h: '#/semana', k: 'G S' },
-  { t: 'Tesorería · Movimientos', h: '#/tesoreria/movimientos', k: 'G T' },
-  { t: 'Tesorería · Gastos', h: '#/tesoreria/gastos', k: 'G G' },
-  { t: 'Facturas recibidas', h: '#/facturas', k: 'G F' },
-  { t: 'Control horario · fichajes a revisar', h: '#/control', k: 'G C' },
+  { t: 'Tesorería y bancos · movimientos (aceptar sugerencias en bloque)', h: '#/tesoreria/movimientos', k: 'G T' },
+  { t: 'Compras · facturas recibidas (PDF al lado)', h: '#/compras/facturas', k: 'G C' },
+  { t: 'Compras · gastos', h: '#/compras/gastos', k: 'G G' },
+  { t: 'Control horario · fichajes a revisar', h: '#/control', k: 'G H' },
   { t: 'Control horario · registro de jornada (exportar y firmar)', h: '#/control/registro', k: 'G J' },
-  { t: 'Tesorería · Conciliación (gastos sin banco, facturas sin gasto)', h: '#/tesoreria/conciliacion' },
-  { t: 'Tesorería · Gastos sin obra', h: '#/tesoreria/sin-obra' },
-  { t: 'Tesorería · Proveedores (IBAN y BIC)', h: '#/tesoreria/proveedores' },
+  { t: 'Tesorería y bancos · conciliación (gastos sin banco, facturas sin gasto)', h: '#/tesoreria/conciliacion' },
+  { t: 'Compras · gastos sin obra', h: '#/compras/sin-obra' },
+  { t: 'Compras · proveedores (IBAN y BIC)', h: '#/compras/proveedores' },
   { t: 'Personal · documentos, EPIs y aviso GPS', h: '#/personal', k: 'G P' },
 ];
 // Atajos (pantalla «?»). Cada uno tiene también su botón o su enlace.
 const ATAJOS = [
-  ['Todo el panel', [['Ctrl K', 'Buscar: / pantallas · > acciones · # obras · @ personas'], ['G y letra', 'Ir a: I Panel · B Bandeja · O Obras · L Planificación · N Contabilidad · S Semana · T Tesorería · G Gastos · F Facturas · C Control · J Registro de jornada · P Personal'], ['Alt S', 'Semana'], ['?', 'Esta ayuda'], ['Esc', 'Cerrar (ayuda, búsqueda, PDF al lado)']]],
+  ['Todo el panel', [['Ctrl K', 'Buscar: / pantallas · > acciones · # obras · @ personas'], ['G y letra', 'Ir a: I Panel · B Bandeja · O Obras · L Planificación · S Semana · C Compras · F Facturas recibidas · G Gastos · T Tesorería y bancos · N Contabilidad · H Control horario · J Registro de jornada · P Personal'], ['Alt S', 'Semana'], ['?', 'Esta ayuda'], ['Esc', 'Cerrar (ayuda, búsqueda, PDF al lado)']]],
   ['Listas', [['↑ ↓ / J K', 'Moverse por la lista'], ['Clic en el título', 'Ordenar (otra vez: al revés; otra: sin orden)'], ['Espacio', 'Marcar la fila (Obras y Certificaciones): suma y exporta solo lo marcado'], ['Asa entre lista y detalle', 'Arrastrar o ← → para el ancho; doble clic, ancho normal']]],
-  ['Tesorería · Movimientos', [['Intro', 'Ir al tipo'], ['G / S / Ctrl S', 'Guardar'], ['P', 'Provisional'], ['D', 'Descartar'], ['Ctrl Intro', 'Guardar desde un campo'], ['Esc', 'Salir del campo']]],
+  ['Tesorería · Movimientos', [['Espacio', 'Marcar el movimiento'], ['A', 'Aceptar las sugerencias marcadas (varias: pide confirmar)'], ['Intro', 'Ir al tipo'], ['G / S / Ctrl S', 'Guardar'], ['P', 'Provisional'], ['D', 'Descartar'], ['Ctrl Intro', 'Guardar desde un campo'], ['Esc', 'Salir del campo']]],
   ['Bandeja', [['Espacio', 'Marcar el fichaje'], ['A', 'Aceptar los fichajes marcados (varios: pide confirmar)'], ['Intro', 'Abrir su pantalla']]],
   ['Control horario', [['Espacio', 'Marcar'], ['A', 'Aceptar'], ['R', 'Rechazar']]],
   ['Semana', [['← →', 'Semana anterior / siguiente'], ['H', 'Esta semana'], ['C', 'Copiar la semana anterior']]],
@@ -183,7 +195,7 @@ export function App() {
           : ruta.mod === 'control' && ruta.vista === 'registro' ? <><header class="cab"><h1>Control horario</h1><PestanasControl vista="registro" /></header><RegistroJornada base={base} /></>
           : ruta.mod === 'control' ? <ControlHorario base={base} />
           : ruta.mod === 'personal' ? <Personal key={ruta.foco} foco={ruta.foco} />
-          : ruta.mod === 'facturas' ? <Facturas key={ruta.foco} base={base} recargar={recargar} foco={ruta.foco} />
+          : ruta.mod === 'compras' ? <Compras base={base} recargar={recargar} vista={ruta.vista} foco={ruta.foco} />
             : <Tesoreria base={base} recargar={recargar} vista={ruta.vista} foco={ruta.foco} />}
       </main>
       {paleta && base && <Paleta base={base} recargar={recargar} ayuda={() => setAyuda(true)} cerrar={() => setPaleta(false)} />}
@@ -212,10 +224,10 @@ function Paleta({ base, recargar, ayuda, cerrar }) {
     { tipo: 'accion', t: 'Atajos de teclado', k: '?', fn: ayuda },
     { tipo: 'accion', t: 'Volver a la app', h: '/' },
     ...base.obras.map((o) => ({ tipo: 'obra', t: `Obra · ${nombreObra(o)}`, d: 'ficha: venta, coste, margen', s: `${o.cliente || ''} ${o.poblacion || ''}`, h: `#/obra/${o.id}` })),
-    ...base.obras.map((o) => ({ tipo: 'obra', t: `Gastos · ${nombreObra(o)}`, d: 'en Tesorería', s: `${o.cliente || ''} ${o.poblacion || ''}`, h: `#/tesoreria/gastos/obra=${o.id}` })),
+    ...base.obras.map((o) => ({ tipo: 'obra', t: `Gastos · ${nombreObra(o)}`, d: 'en Compras', s: `${o.cliente || ''} ${o.poblacion || ''}`, h: `#/compras/gastos/obra=${o.id}` })),
     ...base.empleados.filter((e) => e.activo !== false && ['operario', 'jefe'].includes(e.rol)).map((e) => ({ tipo: 'persona', t: `Persona · ${e.nombre}`, d: 'documentos y EPIs', s: e.nombre_completo || '', h: `#/personal/-/${e.id}` })),
-    ...base.facturas.map((f) => ({ t: `Factura · ${f.proveedor || 'sin leer'} ${f.numero || ''}`, d: `${fecha(f.fecha)} · ${eur(f.total)}`, s: `${f.cif || ''} ${f.total}`, h: `#/facturas/-/${f.id}` })),
-    ...base.gastos.map((g) => ({ t: `Gasto · ${(porId(base.terceros, g.tercero_id) || {}).nombre || g.concepto || g.nota || ''}`, d: `${fecha(g.fecha)} · ${eur(g.total)}`, s: `${g.numero || ''} ${g.total}`, h: `#/tesoreria/gastos/${g.id}` })),
+    ...base.facturas.map((f) => ({ t: `Factura · ${f.proveedor || 'sin leer'} ${f.numero || ''}`, d: `${fecha(f.fecha)} · ${eur(f.total)}`, s: `${f.cif || ''} ${f.total}`, h: `#/compras/facturas/${f.id}` })),
+    ...base.gastos.map((g) => ({ t: `Gasto · ${(porId(base.terceros, g.tercero_id) || {}).nombre || g.concepto || g.nota || ''}`, d: `${fecha(g.fecha)} · ${eur(g.total)}`, s: `${g.numero || ''} ${g.total}`, h: `#/compras/gastos/${g.id}` })),
   ], [base]);
   const tipo = PREFIJOS[q[0]];
   const res = useMemo(() => {

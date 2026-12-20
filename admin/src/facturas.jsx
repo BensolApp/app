@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { fr, teso } from './datos.js';
+import { fr, teso, supabase, leer } from './datos.js';
 import { eur, fecha, trimestre, nombreObra, porId } from './util.js';
-import { Dato, EnlaceDrive, Dividido, Visor, urlVisor, useTeclas } from './comun.jsx';
+import { Dato, EnlaceDrive, Dividido, Visor, urlVisor, useTeclas, Estado } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
+import { SelectorObra, pasarAGasto } from './conciliacion.jsx';
 
 // El pago no se marca a mano: sale de la conciliación con el banco (v_factura_pago, etapa141).
 const PAGO = { pendiente: 'Sin pagar', parcial: 'Pago parcial', pagada: 'Pagada' };
+const TONO_PAGO = { pendiente: 'av', parcial: 'av', pagada: 'ok' };
 const num = (n) => (n == null || n === '' ? null : Number(n));
 
 export function Facturas({ base, recargar, foco }) {
@@ -36,7 +38,6 @@ export function Facturas({ base, recargar, foco }) {
 
   return (
     <>
-      <header class="cab"><h1>Facturas recibidas</h1></header>
       <div class="filtros">
         <select value={trim} onChange={(e) => setTrim(e.target.value)} aria-label="Trimestre">
           <option value="">Todos los trimestres</option>
@@ -68,17 +69,17 @@ export function Facturas({ base, recargar, foco }) {
             { id: 'base', t: 'Base', f: (x) => eur(x.base), v: (x) => num(x.base), cls: 'num c-imp', suma: true, oculta: true },
             { id: 'iva', t: 'IVA', f: (x) => eur(x.iva), v: (x) => num(x.iva), cls: 'num c-imp', suma: true, oculta: true },
             { id: 'total', t: 'Total', f: (x) => eur(x.total), v: (x) => num(x.total), cls: 'num c-imp', suma: true },
-            { id: 'estado', t: 'Estado', f: (x) => <span class={'chip' + (x.estado === 'pendiente_revision' ? ' chip-aviso' : '')}>{fr.ESTADOS[x.estado] || x.estado}</span>, v: (x) => fr.ESTADOS[x.estado] || x.estado, cls: 'c-media', agrupar: true },
-            { id: 'pago', t: 'Pago', f: (x) => PAGO[(base.pagos.get(x.id) || {}).estado_pago] || <span class="sub">—</span>, v: (x) => PAGO[(base.pagos.get(x.id) || {}).estado_pago] || '', cls: 'c-media', agrupar: true },
+            { id: 'estado', t: 'Estado', f: (x) => <Estado tono={x.estado === 'pendiente_revision' ? 'av' : 'ok'}>{fr.ESTADOS[x.estado] || x.estado}</Estado>, v: (x) => fr.ESTADOS[x.estado] || x.estado, cls: 'c-media', agrupar: true },
+            { id: 'pago', t: 'Pago', f: (x) => { const e = (base.pagos.get(x.id) || {}).estado_pago; return PAGO[e] ? <Estado tono={TONO_PAGO[e]}>{PAGO[e]}</Estado> : <span class="sub">—</span>; }, v: (x) => PAGO[(base.pagos.get(x.id) || {}).estado_pago] || '', cls: 'c-media', agrupar: true },
             { id: 'gasto', t: 'Gasto', f: (x) => (gastoDe.has(x.id) ? '✓' : Number(x.total) ? <span class="falta">Sin gasto</span> : <span class="sub">0 €</span>), v: (x) => (gastoDe.has(x.id) ? 'Con gasto' : 'Sin gasto'), cls: 'c-gasto' },
           ]} />
-        <aside class="detalle">{f ? <FichaFactura key={f.id} f={f} gasto={gastoDe.get(f.id)} base={base} verPdf={() => setVisor(true)} /> : <div class="vacio">Elige una factura.</div>}</aside>
+        <aside class="detalle">{f ? <FichaFactura key={f.id} f={f} gasto={gastoDe.get(f.id)} base={base} recargar={recargar} verPdf={() => setVisor(true)} /> : <div class="vacio">Elige una factura.</div>}</aside>
       </Dividido>
     </>
   );
 }
 
-function FichaFactura({ f, gasto, base, verPdf }) {
+function FichaFactura({ f, gasto, base, recargar, verPdf }) {
   const pago = base.pagos.get(f.id);
   return (
     <div class="ficha">
@@ -98,7 +99,7 @@ function FichaFactura({ f, gasto, base, verPdf }) {
       {f.concepto && <p class="nota">{f.concepto}</p>}
       {f.drive_error && <div class="aviso aviso-error">Drive: {f.drive_error}</div>}
       <div class="acciones">
-        {urlVisor(f.drive_url) && <button class="btn btn-pri solo-escritorio" onClick={verPdf}>Ver PDF al lado</button>}
+        {urlVisor(f.drive_url) && <button class="btn btn-sec solo-escritorio" onClick={verPdf}>Ver PDF al lado</button>}
         <EnlaceDrive url={f.drive_url}>PDF en Drive</EnlaceDrive>
         <EnlaceDrive url={f.drive_obra_url}>Copia en la obra</EnlaceDrive>
         {!f.drive_url && <span class="sub">Sin copia en Drive.</span>}
@@ -107,9 +108,49 @@ function FichaFactura({ f, gasto, base, verPdf }) {
       {gasto ? (
         <div class="enlazado">
           <div>{fecha(gasto.fecha)} · {eur(gasto.total)} · {gasto.estado === 'pendiente_factura' ? 'falta factura' : 'completo'} · {(gasto.conc || []).length ? 'con banco' : 'sin banco'}</div>
-          <a class="btn btn-sec" href={`#/tesoreria/gastos/${gasto.id}`}>Ver gasto</a>
+          <a class="btn btn-sec" href={`#/compras/gastos/${gasto.id}`}>Ver gasto</a>
         </div>
-      ) : <div class="falta">Sin gasto.{Number(f.total) && f.estado !== 'pendiente_revision' ? <> <a href="#/tesoreria/conciliacion">Pasarla a gasto en Conciliación</a></> : ''}</div>}
+      ) : f.estado === 'pendiente_revision' ? <div class="falta">Sin gasto: primero hay que revisarla en la app (Facturas).</div>
+        : Number(f.total) ? <ImputarFactura f={f} base={base} recargar={recargar} /> : <div class="sub">Sin gasto (0 €).</div>}
+    </div>
+  );
+}
+
+// Obra (o general con motivo) y categoría de una factura revisada sin gasto: la misma escritura que la cola
+// «Facturas sin gasto» de Conciliación (teso_factura_a_gasto). Si hay un gasto suelto que encaja, se enlaza.
+function ImputarFactura({ f, base, recargar }) {
+  const [fila, setFila] = useState(undefined);
+  const [c, setC] = useState({ obra: f.imputacion === teso.GENERAL ? teso.GENERAL : f.obra_id || '', categoria: f.categoria || '', motivo: f.motivo_general || '' });
+  const [busy, setBusy] = useState(false);
+  const [aviso, setAviso] = useState('');
+  useEffect(() => {
+    leer(supabase.from('v_facturas_sin_gasto').select('*').eq('factura_id', f.id).limit(1)).then((r) => setFila(r[0] || null)).catch((e) => { setAviso('No se pudo comprobar: ' + e.message); setFila(null); });
+  }, [f.id]);
+  const pasar = async (enlazar) => {
+    if (busy || !fila) return;
+    setBusy(true); setAviso('');
+    try { const txt = await pasarAGasto(fila, c, enlazar); await recargar(); setAviso(txt); } catch (e) { setAviso(e.message); }
+    setBusy(false);
+  };
+  if (fila === undefined) return <div class="sub">Comprobando…</div>;
+  if (!fila) return <div class="falta">Sin gasto.{aviso && <div class="aviso aviso-error">{aviso}</div>}</div>;
+  return (
+    <div class="imputar-ficha">
+      {fila.gasto_propuesto_id ? <>
+        <div class="falta">Sin gasto. Hay un gasto que encaja: del {fecha(fila.gasto_fecha)} · {eur(fila.gasto_total)}{fila.gasto_concepto ? ` · ${fila.gasto_concepto}` : ''}{fila.candidatos > 1 && <> <Estado tono="av">{fila.candidatos} posibles</Estado></>}</div>
+        <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={() => pasar(true)}>{busy ? 'Guardando…' : 'Enlazar con ese gasto'}</button></div>
+      </> : <>
+        <div class="falta">Sin gasto. Elige obra y categoría para crearlo:</div>
+        <div class="imputar">
+          <SelectorObra base={base} valor={c.obra} onChange={(v) => setC({ ...c, obra: v })} />
+          <select value={c.categoria} onChange={(e) => setC({ ...c, categoria: e.target.value })} aria-label="Categoría" aria-invalid={c.categoria ? undefined : 'true'}>
+            <option value="">Categoría…</option>{Object.entries(teso.CATEGORIAS).map(([k, t]) => <option value={k}>{t}</option>)}
+          </select>
+          {c.obra === teso.GENERAL && <input value={c.motivo} onInput={(e) => setC({ ...c, motivo: e.target.value })} placeholder="Motivo" aria-label="Motivo" />}
+        </div>
+        <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={() => pasar(false)}>{busy ? 'Guardando…' : `Crear gasto de ${eur(f.total)}`}</button></div>
+      </>}
+      {aviso && <div class="aviso" role="status">{aviso}</div>}
     </div>
   );
 }
