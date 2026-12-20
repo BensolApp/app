@@ -29,7 +29,7 @@ export function Bandeja({ base }) {
   const lista = filas.filter((f) => !tipo || f.tipo === tipo);
   const fichVisibles = lista.filter((f) => f.fichaje);
   const actual = lista.find((f) => f.id === sel);
-  const objetivo = marcados.size ? [...marcados] : actual && actual.fichaje ? [actual.id] : [];
+  const objetivo = marcados.size ? [...marcados].filter((id) => fichVisibles.some((f) => f.id === id)) : actual && actual.fichaje ? [actual.id] : [];
 
   useEffect(() => { setConfirmar(false); }, [marcados, sel]);
   useEffect(() => { if (!lista.some((f) => f.id === sel)) setSel((lista[0] || {}).id || null); }, [lista.length, tipo]);
@@ -62,7 +62,7 @@ export function Bandeja({ base }) {
       </header>
       <div class="filtros">
         <div class="segmentos" role="group" aria-label="Tipo">
-          {chips.map(([k, t, c]) => <button class={tipo === k ? 'on' : ''} aria-pressed={tipo === k} onClick={() => setTipo(k)}>{t} · {c}</button>)}
+          {chips.map(([k, t, c]) => <button class={tipo === k ? 'on' : ''} aria-pressed={tipo === k} onClick={() => { setTipo(k); setMarcados(new Set()); }}>{t} · {c}</button>)}
         </div>
         <span class="ayuda"><Kbd>↑</Kbd><Kbd>↓</Kbd> mover · <Kbd>Espacio</Kbd> marcar · <Kbd>A</Kbd> aceptar · <Kbd>Intro</Kbd> abrir</span>
       </div>

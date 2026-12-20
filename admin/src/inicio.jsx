@@ -4,7 +4,7 @@
 // v_obra_margen tarda (~330 ms la primera vez): se pide después del primer pintado.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { supabase, leer, MARCA } from './datos.js';
-import { eur, fecha, pct } from './util.js';
+import { eur, fecha, pct, hoyIso } from './util.js';
 import { Esqueleto, useTeclas, Kpi, Estado } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
 import { EstadoObra } from './obra.jsx';
@@ -40,8 +40,9 @@ export function Inicio({ nombre }) {
       leer(supabase.from('v_prevision_tesoreria').select('dias,entradas,salidas,saldo_previsto').eq('marca', MARCA).eq('dias', 30)),
       leer(supabase.from('v_emitida_cobro').select('pendiente,vencimiento').eq('marca', MARCA).gt('pendiente', 0.01)),
       cargarBandeja(),
+      leer(supabase.from('v_inicio_vencidos').select('sentido,n,importe').eq('marca', MARCA).eq('sentido', 'pago')),
       leer(supabase.from('ajustes').select('valor').eq('clave', 'inicio_cobros_cargados').maybeSingle()),
-    ]).then(([caja, prev, cobros, bandeja, aj]) => vivo && setT({ caja, prev: prev[0], cobros, bandeja, cobrosCargados: aj && aj.valor === 'si' }))
+    ]).then(([caja, prev, cobros, bandeja, pagos, aj]) => vivo && setT({ caja, prev: prev[0], cobros, bandeja, pago: pagos[0], cobrosCargados: aj && aj.valor === 'si' }))
       .catch((e) => vivo && setAviso('No se pudo cargar el panel: ' + e.message));
     // Obras: después del primer pintado (la vista es la más lenta)
     const id = setTimeout(() => requestAnimationFrame(() => {
@@ -56,7 +57,8 @@ export function Inicio({ nombre }) {
   const filas = useMemo(() => (obras || []).map((o) => ({ ...o, id: o.obra_id, venta: o.venta_presupuestada })), [obras]);
   const enCurso = filas.filter((o) => o.estado === 'en_curso');
   const caja = t ? t.caja.reduce((a, c) => a + n(c.saldo), 0) : 0;
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = hoyIso();
+  const pagoVenc = t && t.pago && n(t.pago.n) ? t.pago : null;
   const cobro = t ? t.cobros.reduce((a, c) => a + n(c.pendiente), 0) : 0;
   const vencidas = t ? t.cobros.filter((c) => c.vencimiento && c.vencimiento < hoy) : [];
   const vencido = vencidas.reduce((a, c) => a + n(c.pendiente), 0);
@@ -83,9 +85,9 @@ export function Inicio({ nombre }) {
         <div class="tarjetas">
           <Kpi href="#/tesoreria/movimientos" e="Caja hoy" v={eur(caja)}
             nota={`${t.caja.length} ${t.caja.length === 1 ? 'cuenta' : 'cuentas'}${t.caja[0] && t.caja[0].saldo_fecha ? ` · saldo a ${fecha(t.caja.map((c) => c.saldo_fecha).filter(Boolean).sort()[0])}` : ''}`} />
-          <Kpi href="#/contabilidad/prevision" e="Previsión a 30 días" aviso={!!(t.prev && n(t.prev.saldo_previsto) < 0)} falta={!!(t.prev && n(t.prev.saldo_previsto) < 0)}
+          <Kpi href="#/contabilidad/prevision" e="Previsión a 30 días" aviso={!!(t.prev && n(t.prev.saldo_previsto) < 0) || !!pagoVenc} falta={!!(t.prev && n(t.prev.saldo_previsto) < 0)}
             v={t.prev ? eur(t.prev.saldo_previsto) : <span class="sub">—</span>}
-            nota={t.prev ? `entran ${eur(t.prev.entradas)} · salen ${eur(t.prev.salidas)}` : 'Sin previsión'} />
+            nota={(t.prev ? `entran ${eur(t.prev.entradas)} · salen ${eur(t.prev.salidas)}` : 'Sin previsión') + (pagoVenc ? ` · ${eur(pagoVenc.importe)} en pagos vencidos` : '')} />
           <Kpi href="#/contabilidad/prevision" e="Pendiente de cobro" aviso={vencido > 0}
             v={t.cobrosCargados ? eur(cobro) : <span class="sub">—</span>}
             nota={!t.cobrosCargados ? 'Pendiente de cargar cobros' : vencido > 0 ? `${eur(vencido)} vencido · ${vencidas.length} ${vencidas.length === 1 ? 'factura' : 'facturas'}` : `${t.cobros.length} ${t.cobros.length === 1 ? 'factura' : 'facturas'} · nada vencido`} />
