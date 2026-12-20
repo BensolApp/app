@@ -551,3 +551,7 @@ h2 .mas:hover { color: var(--tinta); text-decoration: underline; }
 .hoja-barra .acciones { margin: 0; }
 .hoja-barra .confirmar { flex-basis: 100%; }
 .principal:has(.con-hoja) { overflow: auto; }
+.lista-bajas { margin: var(--e-1) 0; padding: 0; list-style: none; max-height: 180px; overflow: auto; max-width: 420px; }
+.lista-bajas li { display: flex; justify-content: space-between; gap: var(--e-3); padding: 2px 0; border-bottom: 1px solid var(--l1); }
+.casilla { display: flex; align-items: center; gap: var(--e-2); margin-top: var(--e-2); cursor: pointer; }
+.casilla input { width: auto; height: auto; }

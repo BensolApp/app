@@ -696,16 +696,25 @@ function Certificaciones({ id, m, recargar }) {
   const esBorrador = !!(c && c.estado === 'borrador' && d);
   const guardadas = esBorrador ? d.lineas.filter((l) => l.certificacion_id === c.id) : [];
   const antes = useMemo(() => (ultima && d ? mapaCant(d.lineas.filter((l) => l.certificacion_id === ultima.id)) : new Map()), [d, ultima]);
+  // Borrador nuevo (sin líneas y con el importe que le pone «Nueva certificación»): por partidas y con
+  // «a origen» = anterior en todas (este mes 0), en memoria hasta Guardar. Sin líneas y con otro importe:
+  // se hizo por importe global y así se abre.
   useEffect(() => {
     if (!esBorrador) return;
-    setCant(Object.fromEntries(guardadas.map((l) => [l.partida_id, String(l.cantidad_origen)])));
-    setPorLineas(guardadas.length > 0 || antes.size > 0 || !Number(c.importe_origen)); setAvisoHoja('');
+    const ini = Number(c.importe_origen) || 0;
+    const nuevoB = !guardadas.length && antes.size > 0 && Math.abs(ini - (Number(ultima && ultima.importe_origen) || 0)) < 0.005;
+    setCant(Object.fromEntries(nuevoB ? d.partidas.filter((p) => vigente(p) && antes.has(p.id)).map((p) => [p.id, String(antes.get(p.id))])
+      : guardadas.map((l) => [l.partida_id, String(l.cantidad_origen)])));
+    setPorLineas(guardadas.length > 0 || nuevoB || !ini); setAvisoHoja('');
+    if (nuevoB) setHecho(`Borrador nuevo: «a origen» rellenado con lo certificado en la nº ${ultima.numero} (este mes 0). Ajusta lo de este mes y pulsa «Guardar borrador».`);
   }, [c && c.id, d]);
   const cantMap = new Map(Object.entries(cant).filter(([, v]) => String(v).trim() !== '').map(([k, v]) => [k, Number(String(v).replace(',', '.'))]));
   const hojaB = useMemo(() => (esBorrador ? filasCert(d.partidas.filter(vigente), cantMap, antes) : null), [esBorrador, d, cant, antes]);
   const exceso = hojaB ? hojaB.filas.filter((r) => r.exceso).length : 0;
+  // Partidas que bajan lo certificado (a origen < anterior, vacías incluidas): emitir las restaría
+  const bajas = hojaB ? hojaB.filas.filter((r) => !r._tipo && r.ant != null && (r.cant ?? 0) < r.ant - 1e-9).map((r) => ({ codigo: r.codigo, importe: -r.imp_mes })) : [];
   const sucio = esBorrador && porLineas && (cantMap.size !== guardadas.length || guardadas.some((l) => cantMap.get(l.partida_id) !== n(l.cantidad_origen)));
-  const editar = (cambios) => {
+  const editar = (cambios, saltados = 0) => {
     const nuevo = { ...cant };
     const avisos = [];
     for (const { id: pid, campo, texto } of cambios) {
@@ -718,6 +727,7 @@ function Certificaciones({ id, m, recargar }) {
       if (q < 0) { avisos.push(`${p.codigo}: la cantidad a origen no puede ser negativa`); continue; }
       nuevo[pid] = String(q);
     }
+    if (saltados) avisos.push(saltados === 1 ? '1 valor pegado iba a una partida no editable y se ha saltado' : `${saltados} valores pegados iban a partidas no editables y se han saltado`);
     setCant(nuevo); setAvisoHoja(avisos.join(' · '));
   };
   const copiar = () => {
@@ -756,7 +766,7 @@ function Certificaciones({ id, m, recargar }) {
           ]} />
         <aside class="detalle">{!c ? <div class="vacio">Elige una certificación.</div>
           : c.estado === 'borrador' ? <Borrador key={c.id + (d ? d.lineas.length : 0)} c={c} d={d} m={m} ultima={ultima} busy={busy} hacer={hacer}
-            cant={cant} porLineas={porLineas} setPorLineas={setPorLineas} hoja={hojaB} exceso={exceso} sucio={sucio} copiar={antes.size ? copiar : null}
+            cant={cant} porLineas={porLineas} setPorLineas={setPorLineas} hoja={hojaB} exceso={exceso} bajas={bajas} sucio={sucio} copiar={antes.size ? copiar : null}
             destino={destino} editar={editar} avisoHoja={avisoHoja} />
           : <Emitida key={c.id} c={c} d={d} factura={facDe(c)} busy={busy} hacer={hacer} />}</aside>
       </Dividido>
@@ -771,13 +781,14 @@ function Certificaciones({ id, m, recargar }) {
   );
 }
 
-function Borrador({ c, d, m, ultima, busy, hacer, cant, porLineas, setPorLineas, hoja, exceso, sucio, copiar, destino, editar, avisoHoja }) {
+function Borrador({ c, d, m, ultima, busy, hacer, cant, porLineas, setPorLineas, hoja, exceso, bajas, sucio: sucioLineas, copiar, destino, editar, avisoHoja }) {
   const [f, setF] = useState({ fecha: c.fecha, periodo_desde: c.periodo_desde || '', periodo_hasta: c.periodo_hasta || '', importe_origen: c.importe_origen, coef_adjudicacion: c.coef_adjudicacion, retencion_pct: c.retencion_pct, nota: c.nota || '' });
   const mias = d.lineas.filter((l) => l.certificacion_id === c.id);
   const [confirmar, setConfirmar] = useState(false);
-  const [okExceso, setOkExceso] = useState(false);   // «guardar igualmente» con partidas por encima del 100 %
+  const [okGuardar, setOkGuardar] = useState(false);   // false · null (preguntando) · true: exceso o bajadas confirmados
+  const [okBaja, setOkBaja] = useState(false);         // casilla de la emisión cuando baja lo certificado
   const [previa, setPrevia] = useState(false);
-  useEffect(() => setOkExceso(false), [cant]);
+  useEffect(() => { setOkGuardar(false); setConfirmar(false); setOkBaja(false); }, [cant]);
   const enHoja = porLineas && hoja && destino;
   const partidas = d.partidas.filter(vigente);
   const sumaLin = partidas.reduce((a, p) => a + (cant[p.id] ? Math.round(Number(String(cant[p.id]).replace(',', '.')) * (n(p.precio) || 0) * 100) / 100 : 0), 0);
@@ -785,6 +796,14 @@ function Borrador({ c, d, m, ultima, busy, hacer, cant, porLineas, setPorLineas,
   const anterior = ultima ? n(ultima.importe_origen) : 0;
   const actual = origen - anterior;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const numF = (v) => Number(String(v ?? '').replace(',', '.')) || 0;
+  // Cambios sin guardar: celdas, cabecera, o importe a origen distinto del guardado (lo que emitiría la base)
+  const sucio = sucioLineas || ['fecha', 'periodo_desde', 'periodo_hasta', 'coef_adjudicacion', 'retencion_pct', 'nota'].some((k) => String(f[k] ?? '') !== String(c[k] ?? ''))
+    || (porLineas ? Math.abs(sumaLin - numF(c.importe_origen)) > 0.005 : mias.length > 0 || Math.abs(numF(f.importe_origen) - numF(c.importe_origen)) > 0.005);
+  const bajan = porLineas ? bajas : [];
+  const sumaBaja = bajan.reduce((a, x) => a + x.importe, 0);
+  const pideBaja = bajan.length > 0 || actual < -0.005;
+  const listaBajas = bajan.length > 0 && <ul class="lista-bajas">{bajan.map((x) => <li>{x.codigo} <span class="num">−{eur(x.importe)}</span></li>)}<li><b>Baja total</b> <b class="num">−{eur(sumaBaja)}</b></li></ul>;
   const guardar = () => hacer(async () => {
     await leer(supabase.from('certificaciones').update({
       fecha: f.fecha, periodo_desde: f.periodo_desde || null, periodo_hasta: f.periodo_hasta || null, nota: f.nota || null,
@@ -804,17 +823,19 @@ function Borrador({ c, d, m, ultima, busy, hacer, cant, porLineas, setPorLineas,
   const acciones = (
     <>
       <div class="acciones">
-        <button class="btn btn-sec" disabled={busy} onClick={() => (porLineas && exceso && !okExceso ? setOkExceso(null) : guardar())}>Guardar borrador</button>
+        <button class="btn btn-sec" disabled={busy} onClick={() => (porLineas && (exceso || bajan.length) && !okGuardar ? setOkGuardar(null) : guardar())}>Guardar borrador</button>
         {porLineas && copiar && <button class="btn btn-sec" disabled={busy} onClick={copiar} title={`Rellena las partidas vacías con lo certificado a origen en la nº ${ultima.numero}`}>Copiar del mes anterior</button>}
         <button class="btn btn-sec" disabled={busy} onClick={() => setPrevia(true)}>Vista previa</button>
         {!confirmar ? <button class="btn btn-pri" disabled={busy || sucio} title={sucio ? 'Guarda antes de emitir' : ''} onClick={() => setConfirmar(true)}>Emitir…</button> : null}
         <button class="btn btn-sec" disabled={busy} onClick={borrar}>Borrar borrador</button>
       </div>
-      {okExceso === null && (
-        <div class="confirmar" role="alertdialog" aria-label="Confirmar exceso de medición">
-          <b>{exceso === 1 ? '1 partida supera' : `${exceso} partidas superan`} la medición (más del 100 %). ¿Guardar igualmente?</b>
-          <p class="sub">Solo si se ha ejecutado más de lo medido (exceso de medición justificado). Las celdas en rojo son las que superan.</p>
-          <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={() => { setOkExceso(true); guardar(); }}>Sí, guardar</button><button class="btn btn-sec" onClick={() => setOkExceso(false)}>Revisar</button></div>
+      {okGuardar === null && (
+        <div class="confirmar" role="alertdialog" aria-label="Confirmar antes de guardar">
+          {exceso > 0 && <><b>{exceso === 1 ? '1 partida supera' : `${exceso} partidas superan`} la medición (más del 100 %).</b>
+            <p class="sub">Solo si se ha ejecutado más de lo medido (exceso de medición justificado). Las celdas en rojo son las que superan.</p></>}
+          {bajan.length > 0 && <><b>{bajan.length === 1 ? '1 partida baja' : `${bajan.length} partidas bajan`} de lo ya certificado (a origen menor que el anterior): la certificación restará {eur(sumaBaja)}.</b>{listaBajas}</>}
+          <p><b>¿Guardar igualmente?</b></p>
+          <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={() => { setOkGuardar(true); guardar(); }}>Sí, guardar</button><button class="btn btn-sec" onClick={() => setOkGuardar(false)}>Revisar</button></div>
         </div>
       )}
       {previa && <VistaPrevia c={c} f={f} m={m} hoja={porLineas ? hoja : null} origen={origen} anterior={anterior} actual={actual} cerrar={() => setPrevia(false)} />}
@@ -822,7 +843,15 @@ function Borrador({ c, d, m, ultima, busy, hacer, cant, porLineas, setPorLineas,
         <div class="confirmar" role="alertdialog" aria-label="Confirmar emisión">
           <b>¿Emitir la certificación nº {c.numero} por {eur(actual)}?</b>
           <p class="sub">Guarda antes los cambios. Una vez emitida no se puede modificar: cualquier corrección va en la siguiente.</p>
-          <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={emitir}>Sí, emitir</button><button class="btn btn-sec" onClick={() => setConfirmar(false)}>Cancelar</button></div>
+          {pideBaja && (
+            <div class="aviso sin-red">
+              {bajan.length > 0 ? <b>{bajan.length === 1 ? '1 partida baja' : `${bajan.length} partidas bajan`} de lo ya certificado: restan {eur(sumaBaja)}.</b> : null}
+              {actual < -0.005 ? <b> Esta certificación sale negativa ({eur(actual)}).</b> : null}
+              {listaBajas}
+              <label class="casilla"><input type="checkbox" checked={okBaja} onChange={(e) => setOkBaja(e.target.checked)} /> Confirmo que esta certificación baja lo certificado</label>
+            </div>
+          )}
+          <div class="acciones"><button class="btn btn-pri" disabled={busy || sucio || (pideBaja && !okBaja)} title={sucio ? 'Guarda antes de emitir' : ''} onClick={emitir}>Sí, emitir</button><button class="btn btn-sec" onClick={() => setConfirmar(false)}>Cancelar</button></div>
         </div>
       )}
     </>
@@ -858,7 +887,7 @@ function Borrador({ c, d, m, ultima, busy, hacer, cant, porLineas, setPorLineas,
           {exceso > 0 && <div class="aviso sin-red" role="status">{exceso === 1 ? '1 partida supera' : `${exceso} partidas superan`} la medición (más del 100 %): al guardar se pide confirmación.</div>}
           {avisoHoja && <div class="aviso aviso-error" role="alert">{avisoHoja}</div>}
           <Hoja key={'b' + c.id} etiqueta={`Certificación nº ${c.numero} en borrador`} editable cols={COLS_CERT_ED} filas={hoja.filas} total={hoja.total} alEditar={editar} />
-          <div class="tpie"><span><kbd>Intro</kbd> editar y bajar · <kbd>Tab</kbd> siguiente · <kbd>Esc</kbd> deshacer celda · <kbd>Ctrl</kbd>+<kbd>V</kbd> pega una columna de Excel en «A origen» o «% a origen»</span><span>Nada se guarda hasta pulsar «Guardar borrador»</span></div>
+          <div class="tpie"><span>Escribe o <kbd>F2</kbd> para editar · <kbd>Intro</kbd> baja · <kbd>Tab</kbd> siguiente · <kbd>Esc</kbd> deshacer celda · <kbd>Ctrl</kbd>+<kbd>V</kbd> pega una columna de Excel en «A origen» o «% a origen»</span><span>Nada se guarda hasta pulsar «Guardar borrador»</span></div>
         </section>, destino)}
     </div>
   );
