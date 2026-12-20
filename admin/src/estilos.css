@@ -465,3 +465,40 @@ h2 .mas:hover { color: var(--tinta); text-decoration: underline; }
   .cab-acc { margin-left: 0; width: 100%; }
   .tabla-bandeja { min-width: 920px; }
 }
+/* R3 · Obras (MEM-015): cabecera de ficha con cifras, contadores, avance, alertas */
+.ficha-cab .cab-obra { align-items: center; }
+.cifras { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; margin: 0 0 var(--e-3); border: 1px solid var(--l1); border-radius: var(--r-0); }
+.cifras > div { padding: var(--e-2) var(--e-3); border-left: 1px solid var(--l1); min-width: 0; }
+.cifras > div:first-child { border-left: 0; }
+.cifras dt { font: 600 var(--f-xs) var(--texto); color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cifras dd { margin: 2px 0 0; font: 600 18px/1.25 var(--titulo); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cifras dd small { font: 400 var(--f-xs) var(--texto); color: var(--t2); }
+.ficha-cab .barra-avance { height: 22px; margin: 0 0 var(--e-2); }
+.pestanas-obra .cuenta { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: var(--gris); color: var(--t2); font: 600 11px/18px var(--texto); text-align: center; }
+.pestanas-obra a.on .cuenta { background: var(--acento-cl); color: var(--tinta); }
+.chip-ko { background: var(--rojo-cl); color: var(--rojo); font-weight: 600; }
+.c-avance { width: 128px; }
+.avance { display: inline-flex; align-items: center; gap: var(--e-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.avance i { display: block; width: 56px; height: 6px; border-radius: 3px; background: var(--gris); box-shadow: inset 0 0 0 1px var(--l2); overflow: hidden; }
+.avance b { display: block; height: 100%; background: var(--tinta); }
+.avance.pasado b { background: var(--rojo); }
+.avance.pasado { color: var(--rojo); font-weight: 600; }
+.resumen-rej { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--e-5); align-items: start; flex: none; }
+.resumen-izq h2:first-child, .resumen-der h2:first-child { margin-top: 0; }
+.resumen-izq .tabla-caja { max-height: 320px; }
+.alertas { list-style: none; margin: 0; padding: 0; }
+.alertas li { display: flex; flex-direction: column; gap: 1px; padding: var(--e-2) var(--e-3); margin-bottom: var(--e-1); border-left: 3px solid var(--ambar-o); background: var(--ambar-cl); border-radius: 0 var(--r-0) var(--r-0) 0; }
+.alertas li.al-ko { border-left-color: var(--rojo); background: var(--rojo-cl); }
+.alertas li a { font-weight: 600; text-decoration: none; color: var(--tinta); }
+.alertas li a:hover { text-decoration: underline; }
+.alertas-ok { padding: var(--e-2) 0; }
+.economia { width: 100%; }
+.economia td.num { text-align: right; white-space: nowrap; padding-left: var(--e-3); }
+@media (max-width: 1200px) { .cifras { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cifras > div:nth-child(4) { border-left: 0; } .cifras > div:nth-child(n+4) { border-top: 1px solid var(--l1); } }
+@media (max-width: 1100px) { .resumen-rej { grid-template-columns: 1fr; } .resumen-der { order: -1; } }
+@media (max-width: 900px) {
+  .cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cifras > div:nth-child(odd) { border-left: 0; } .cifras > div:nth-child(4) { border-left: 1px solid var(--l1); } .cifras > div:nth-child(n+3) { border-top: 1px solid var(--l1); }
+  .ficha-cab .cab-obra { align-items: flex-start; }
+  .resumen-izq .tabla .c-imp { width: 84px; } .resumen-izq .tabla .c-avance { width: 88px; } .resumen-izq .avance i { width: 30px; }
+}

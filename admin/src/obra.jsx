@@ -4,11 +4,12 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { supabase, leer, MARCA } from './datos.js';
 import { eur, fecha, pct, num, nombreObra, porId, hoyIso, mesTxt, trimestre } from './util.js';
-import { Dato, Campo, Esqueleto, Dividido, Visor, urlVisor, EnlaceDrive, useTeclas, Kpi, Estado } from './comun.jsx';
+import { Dato, Campo, Esqueleto, Dividido, Visor, urlVisor, EnlaceDrive, useTeclas, Kpi, Estado, Vacio } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
 import { Lineas } from './grafico.jsx';
+import { Gantt } from './planificacion.jsx';
 
-export const PESTANAS = [['resumen', 'Resumen'], ['presupuesto', 'Presupuesto'], ['coste', 'Coste'], ['mano-obra', 'Mano de obra'], ['compras', 'Compras y gastos'], ['certificaciones', 'Certificaciones']];
+export const PESTANAS = [['resumen', 'Resumen'], ['presupuesto', 'Presupuesto'], ['coste', 'Coste'], ['mano-obra', 'Mano de obra'], ['compras', 'Compras y gastos'], ['certificaciones', 'Certificaciones'], ['planificacion', 'Planificación'], ['documentos', 'Documentos'], ['historial', 'Historial']];
 const CLASE = { adicional: 'AD', contradictorio: 'PC' };
 const n = (x) => (x == null || x === '' ? null : Number(x));
 const vigente = (p) => p.clase === 'contrato' || (p.aprobado && (p.clase === 'adicional' || (p.clase === 'contradictorio' && !p.sustituye_id)));
@@ -32,39 +33,80 @@ async function cargarPresupuesto(obra) {
   };
 }
 
-// #/obra sin id: lista de obras con su economía
+// #/obra sin id: lista de obras con su economía (R3: KPIs de cartera, jefe de obra, avance y avisos)
+const EN_MARCHA = ['planificada', 'en_curso'];
 export function Obras({ base }) {
   const [filas, setFilas] = useState(null);
   const [sel, setSel] = useState(null);
   const [aviso, setAviso] = useState('');
   const [estado, setEstado] = useState('marcha');
   useEffect(() => {
-    leer(supabase.from('v_obra_margen').select('*').eq('marca', MARCA).order('numero', { ascending: false }))
-      .then((r) => setFilas(r.map((o) => ({ ...o, id: o.obra_id })))).catch((e) => { setFilas([]); setAviso(msg(e)); });
+    Promise.all([
+      leer(supabase.from('v_obra_margen').select('*').eq('marca', MARCA).order('numero', { ascending: false })),
+      leer(supabase.from('obra_empleados').select('obra_id,empleado_id,principal')).catch(() => []),
+    ]).then(([r, eq]) => setFilas(r.map((o) => ({ ...o, id: o.obra_id, poblacion: (porId(base.obras, o.obra_id) || {}).poblacion || '', jefe: jefeDeObra(eq.filter((x) => x.obra_id === o.obra_id), base.empleados) }))))
+      .catch((e) => { setFilas([]); setAviso(msg(e)); });
   }, []);
-  const ver = useMemo(() => (filas ? filas.filter((o) => !estado || (estado === 'marcha' ? ['planificada', 'en_curso'].includes(o.estado) : o.estado === estado)) : null), [filas, estado]);
+  const ver = useMemo(() => (filas ? filas.filter((o) => !estado || (estado === 'marcha' ? EN_MARCHA.includes(o.estado) : o.estado === estado)) : null), [filas, estado]);
   useTeclas({ enter: () => sel && (location.hash = `#/obra/${sel}`) }, [sel]);
+  // KPIs de cartera: siempre sobre las obras en marcha (planificadas y en curso), como en el Panel
+  const viva = (filas || []).filter((o) => EN_MARCHA.includes(o.estado));
+  const s = (k) => viva.reduce((a, o) => a + (n(o[k]) || 0), 0);
+  const ingreso = s('ingreso_devengado');
+  const margen = ingreso ? (100 * s('margen_devengado')) / ingreso : null;
+  const bajos = viva.filter((o) => n(o.ingreso_devengado) > 0 && n(o.margen_devengado_pct) < 10);
   return (
     <>
-      <header class="cab"><h1>Obras</h1><span class="sub">Venta, coste y margen de cada obra. Elige una para ver su ficha.</span></header>
+      <header class="cab">
+        <div><h1>Obras</h1><span class="sub">Venta, coste y margen de cada obra. Elige una para ver su ficha.</span></div>
+        <div class="cab-acc">
+          <a class="btn btn-sec btn-peq" href="#/planificacion/gantt">Gantt de obras</a>
+          <a class="btn btn-sec btn-peq" href="/" title="Las obras se dan de alta en la app (Obras › Nueva obra)">Nueva obra en la app</a>
+          <a class="btn btn-pri btn-peq" href="#/certificaciones">Certificaciones</a>
+        </div>
+      </header>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
+      {!filas ? <Esqueleto n={2} /> : (
+        <div class="tarjetas">
+          <Kpi e="Cartera viva" v={eur(s('venta_presupuestada'))} nota={`${viva.length} ${viva.length === 1 ? 'obra' : 'obras'} en marcha`} />
+          <Kpi e="Certificado a origen" v={eur(s('certificado'))} nota={s('venta_presupuestada') ? `${pct((100 * s('certificado')) / s('venta_presupuestada'))} de la cartera` : ''} />
+          <Kpi href="#/certificaciones" e="Pendiente de certificar" v={eur(s('pendiente_certificar'))} nota="venta vigente menos lo certificado" />
+          <Kpi e="Gastado" v={eur(s('gastado'))} nota={s('gastado') ? `mano de obra ${pct((100 * s('coste_mano_obra_real')) / s('gastado'))}` : ''} />
+          <Kpi e="Margen medio devengado" v={margen == null ? <span class="sub">—</span> : pct(margen)} falta={margen != null && margen < 0} aviso={bajos.length > 0}
+            nota={bajos.length ? `${bajos.length} ${bajos.length === 1 ? 'obra' : 'obras'} por debajo del 10 %: ${bajos.slice(0, 3).map((o) => o.codigo).join(' · ')}${bajos.length > 3 ? '…' : ''}` : 'ninguna obra por debajo del 10 %'} />
+        </div>
+      )}
       <div class="filtros"><div class="segmentos">{[['marcha', 'En marcha'], ['cerrada', 'Cerradas'], ['', 'Todas']].map(([k, t]) => <button class={estado === k ? 'on' : ''} onClick={() => setEstado(k)}>{t}</button>)}</div></div>
       <TablaPro id="obras" filas={ver} sel={sel} onSel={setSel} vacio="No hay obras con este filtro." filtros={{ estado }} ponFiltros={(x) => setEstado(x.estado ?? 'marcha')}
         marcar chips={estado ? [{ t: `Estado: ${estado === 'marcha' ? 'en marcha' : estadoObra(estado)[0].toLowerCase()}`, quitar: () => setEstado('') }] : []}
         pie={<>{(ver || []).length} obras · <kbd>Intro</kbd> abrir la ficha</>}
         cols={[
-          { id: 'obra', t: 'Obra', f: (o) => <a class="trunc enlace-obra" href={`#/obra/${o.obra_id}`}>{o.codigo} · {o.nombre}</a>, v: (o) => o.codigo, cls: 'c-ancha' },
-          { id: 'cliente', t: 'Cliente', f: (o) => <div class="trunc">{o.cliente}</div>, v: (o) => o.cliente, oculta: true },
-          { id: 'estado', t: 'Estado', f: (o) => <EstadoObra e={o.estado} />, v: (o) => estadoObra(o.estado)[0], cls: 'c-numero', agrupar: true },
+          { id: 'obra', t: 'Obra', f: (o) => <a class="trunc enlace-obra" href={`#/obra/${o.obra_id}`} title={`${o.codigo} · ${o.nombre}`}>{o.codigo} · {o.nombre}</a>, v: (o) => o.codigo },
+          { id: 'cliente', t: 'Cliente', f: (o) => <div class="trunc">{o.cliente}</div>, v: (o) => o.cliente, oculta: true, cls: 'c-ancha' },
+          { id: 'poblacion', t: 'Población', f: (o) => <div class="trunc">{o.poblacion}</div>, v: (o) => o.poblacion, agrupar: true, oculta: true },
+          { id: 'jefe', t: 'Jefe de obra', f: (o) => <div class="trunc">{o.jefe || <span class="sub">—</span>}</div>, v: (o) => o.jefe, agrupar: true, cls: 'c-media' },
+          { id: 'estado', t: 'Estado', f: (o) => <EstadoObra e={o.estado} />, v: (o) => estadoObra(o.estado)[0], cls: 'c-estado', agrupar: true },
           { id: 'venta', t: 'Venta vigente', f: (o) => eur(o.venta_presupuestada), v: (o) => n(o.venta_presupuestada), cls: 'num c-imp', suma: true },
           { id: 'cert', t: 'Certificado', f: (o) => eur(o.certificado), v: (o) => n(o.certificado), cls: 'num c-imp', suma: true },
-          { id: 'gastado', t: 'Gastado', f: (o) => eur(o.gastado), v: (o) => n(o.gastado), cls: 'num c-imp', suma: true },
-          { id: 'mdev', t: 'Margen devengado', f: (o) => pct(o.margen_devengado_pct), v: (o) => n(o.margen_devengado_pct), cls: 'num c-numero' },
-          { id: 'avisos', t: 'Avisos', f: (o) => <Avisos m={o} corto />, v: (o) => (o.mano_obra_completa === false ? 'mano de obra incompleta' : ''), cls: 'c-ancha' },
+          { id: 'avance', t: 'Avance', f: (o) => <Avance p={avanceCert(o)} />, v: avanceCert, cls: 'c-avance' },
+          { id: 'gastado', t: 'Gastado', f: (o) => eur(o.gastado), v: (o) => n(o.gastado), cls: 'num c-imp', suma: true, oculta: true },
+          { id: 'mdev', t: 'Margen devengado', f: (o) => <span class={perdidas(o) ? 'falta' : ''}>{pct(o.margen_devengado_pct)}</span>, v: (o) => n(o.margen_devengado_pct), cls: 'num c-numero' },
+          { id: 'avisos', t: 'Avisos', f: (o) => <span class="avisos"><Avisos m={o} corto /></span>, v: (o) => textoAvisos(o), cls: 'c-avisos' },
         ]} />
     </>
   );
 }
+
+// Jefe de obra: el principal asignado; si no hay, los encargados asignados a la obra.
+const jefeDeObra = (asig, empleados) => {
+  const nom = (x) => { const e = porId(empleados, x.empleado_id); return e ? e.nombre_completo || e.nombre : null; };
+  const pri = asig.filter((x) => x.principal).map(nom).filter(Boolean);
+  if (pri.length) return pri.join(', ');
+  return asig.filter((x) => (porId(empleados, x.empleado_id) || {}).rol === 'jefe').map(nom).filter(Boolean).join(', ');
+};
+// Avance económico: certificado frente a venta vigente
+const avanceCert = (o) => (n(o.venta_presupuestada) > 0 ? Math.min(100, (100 * (n(o.certificado) || 0)) / n(o.venta_presupuestada)) : null);
+const Avance = ({ p }) => (p == null ? <span class="sub">—</span> : <span class="avance" title={`Certificado ${pct(p)} de la venta`}><i><b style={{ width: p + '%' }} /></i>{pct(Math.round(p))}</span>);
 
 // Estado de obra en texto (nunca el código interno) con su color
 const ESTADO_OBRA = { planificada: ['Planificada', 'in'], en_curso: ['En curso', 'ok'], cerrada: ['Cerrada', 'gr'] };
@@ -75,17 +117,26 @@ const ESTADO_CERT = { borrador: ['Borrador', 'av'], emitida: ['Emitida', 'in'], 
 const estadoCert = (e, facturada) => (facturada && e === 'emitida' ? ['Facturada', 'ok'] : ESTADO_CERT[e] || [String(e || '—').replace(/_/g, ' '), 'gr']);
 const EstadoCert = ({ e, facturada }) => { const [t, tono] = estadoCert(e, facturada); return <Estado tono={tono}>{t}</Estado>; };
 
+// Pérdidas solo si ya hay ingreso devengado (sin certificar, el gasto aún no es pérdida)
+const perdidas = (m) => n(m.ingreso_devengado) > 0 && n(m.margen_devengado) < 0;
 const Avisos = ({ m, corto }) => (
   <>
-    {m.mano_obra_completa === false && <span class="chip chip-aviso">mano de obra incompleta{corto ? '' : ` (${num(m.horas_sin_coste, 1)} h sin coste/hora)`}</span>}
-    {Number(m.pendiente_aprobar) > 0 && <span class="chip chip-aviso">AD/PC pendiente de confirmar{corto ? '' : ` · ${eur(m.pendiente_aprobar)}`}</span>}
-    {Number(m.partidas_sin_importe) > 0 && <span class="chip chip-aviso">{m.partidas_sin_importe} partidas sin importe</span>}
+    {perdidas(m) && <span class="chip chip-ko">pérdidas{corto ? '' : ` · ${eur(m.margen_devengado)}`}</span>}
+    {n(m.dias_sin_coste) > 0 && <span class="chip chip-aviso" title={`${m.dias_sin_coste} días con horas sin coste por hora`}>sin coste/h · {m.dias_sin_coste} d</span>}
+    {m.mano_obra_completa === false && !(n(m.dias_sin_coste) > 0) && <span class="chip chip-aviso">mano de obra incompleta{corto ? '' : ` (${num(m.horas_sin_coste, 1)} h sin coste/hora)`}</span>}
+    {Number(m.pendiente_aprobar) > 0 && <span class="chip chip-aviso">AD/PC pendiente{corto ? '' : ` de confirmar · ${eur(m.pendiente_aprobar)}`}</span>}
+    {Number(m.partidas_sin_importe) > 0 && <span class="chip chip-aviso">{m.partidas_sin_importe} sin importe</span>}
   </>
 );
+const textoAvisos = (m) => [perdidas(m) && 'pérdidas', n(m.dias_sin_coste) > 0 && 'sin coste/h', m.mano_obra_completa === false && 'mano de obra incompleta', Number(m.pendiente_aprobar) > 0 && 'AD/PC pendiente', Number(m.partidas_sin_importe) > 0 && 'sin importe'].filter(Boolean).join(' ');
 
+// Cabecera de ERP de la ficha (R3): datos, avance, 6 cifras, acciones y pestañas con contador.
+const H = { count: 'exact', head: true };
+const contar = async (q) => { const { count, error } = await q; if (error) throw error; return count ?? 0; };
 export function Obra({ base, id, pestana }) {
   const tab = PESTANAS.some(([k]) => k === pestana) ? pestana : 'resumen';
   const [m, setM] = useState(null);
+  const [cab, setCab] = useState(null);   // fases, equipo y contadores de pestañas
   const [aviso, setAviso] = useState('');
   const [vuelta, setVuelta] = useState(0);   // recargar tras una acción
   const obra = porId(base.obras, id);
@@ -95,15 +146,45 @@ export function Obra({ base, id, pestana }) {
       leer(supabase.from('v_obra_margen').select('*').eq('obra_id', id).maybeSingle()),
       leer(supabase.rpc('obra_venta', { p_marca: MARCA }).eq('obra_id', id).maybeSingle()),
     ]).then(([mg, v]) => setM({ ...(mg || {}), venta: v || {} })).catch((e) => { setAviso(msg(e)); setM({ venta: {} }); });
+    Promise.all([
+      leer(supabase.from('obra_fases').select('id,pct,no_aplica,inicio,fin').eq('obra_id', id)).catch(() => []),
+      leer(supabase.from('obra_empleados').select('empleado_id,principal').eq('obra_id', id)).catch(() => []),
+      contar(supabase.from('obra_partidas').select('id', H).eq('obra_id', id)).catch(() => null),
+      contar(supabase.from('teso_gasto_lineas').select('id, gasto:teso_gastos!inner(marca)', H).eq('obra_id', id).eq('gasto.marca', MARCA)).catch(() => null),
+      contar(supabase.from('certificaciones').select('id', H).eq('obra_id', id).eq('marca', MARCA)).catch(() => null),
+      contar(supabase.from('obra_documentos').select('id', H).eq('obra_id', id)).catch(() => null),
+    ]).then(([fases, eq, np, nc, ncert, nd]) => {
+      const fs = fases.filter((f) => !f.no_aplica);
+      setCab({ fases: fs, jefe: jefeDeObra(eq, base.empleados), n: { presupuesto: np, compras: nc, certificaciones: ncert, planificacion: fs.length, documentos: nd } });
+    }).catch(() => setCab({ fases: [], jefe: '', n: {} }));
   }, [id, vuelta]);
   const recargar = () => setVuelta((x) => x + 1);
   if (!obra) return <div class="vacio">No se encuentra la obra (o no es de BENSOL). <a href="#/obra">Ver obras</a></div>;
+  const fs = (cab && cab.fases) || [];
+  const ini = fs.map((f) => f.inicio).filter(Boolean).sort()[0];
+  const fin = fs.map((f) => f.fin).filter(Boolean).sort().pop();
+  const fisico = fs.length ? fs.reduce((a, f) => a + (n(f.pct) || 0), 0) / fs.length : null;
   return (
     <div class="obra">
       <div class="ficha-cab">
-        <header class="cab cab-obra"><h1>{nombreObra(obra)}</h1><EstadoObra e={obra.estado} /></header>
-        <div class="meta">{obra.cliente && <span>Cliente <b>{obra.cliente}</b></span>}{obra.poblacion && <span>Población <b>{obra.poblacion}</b></span>}</div>
-        <nav class="pestanas pestanas-obra">{PESTANAS.map(([k, t]) => <a href={`#/obra/${id}/${k}`} class={tab === k ? 'on' : ''}>{t}</a>)}</nav>
+        <header class="cab cab-obra"><h1>{nombreObra(obra)}</h1><EstadoObra e={obra.estado} />
+          <div class="cab-acc">
+            <a class="btn btn-sec btn-peq" href={`#/tesoreria/gastos/obra=${id}`}>Gastos de la obra</a>
+            <a class="btn btn-pri btn-peq" href={`#/obra/${id}/certificaciones`}>Nueva certificación</a>
+          </div>
+        </header>
+        <div class="meta">
+          {obra.cliente && <span>Cliente <b>{obra.cliente}</b></span>}
+          {obra.poblacion && <span>Población <b>{obra.poblacion}</b></span>}
+          {cab && cab.jefe && <span>Jefe de obra <b>{cab.jefe}</b></span>}
+          {(ini || fin) && <span>Plazo <b>{fecha(ini) || '…'} → {fecha(fin) || '…'}</b></span>}
+          {fisico != null && <span>Avance físico <b>{pct(Math.round(fisico))}</b></span>}
+        </div>
+        {m ? <Cifras m={m} /> : <Esqueleto n={2} />}
+        <nav class="pestanas pestanas-obra">{PESTANAS.map(([k, t]) => {
+          const c = cab && cab.n[k];
+          return <a href={`#/obra/${id}/${k}`} class={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined}>{t}{c != null && <span class="cuenta" aria-label={`(${c})`}>{c}</span>}</a>;
+        })}</nav>
       </div>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       {!m ? <Esqueleto />
@@ -112,8 +193,33 @@ export function Obra({ base, id, pestana }) {
         : tab === 'coste' ? <Coste id={id} />
         : tab === 'mano-obra' ? <ManoObra id={id} m={m} />
         : tab === 'compras' ? <Compras id={id} base={base} />
+        : tab === 'planificacion' ? <Gantt base={base} obra={id} />
+        : tab === 'documentos' ? <Documentos id={id} />
+        : tab === 'historial' ? <Historial id={id} base={base} />
         : <Certificaciones id={id} m={m} recargar={recargar} />}
     </div>
+  );
+}
+
+// Barra de avance (certificado frente a venta) y las 6 cifras de la obra
+function Cifras({ m }) {
+  const v = m.venta || {};
+  const venta = n(v.venta_vigente) ?? n(m.venta_presupuestada) ?? 0;
+  const cert = n(m.certificado) || 0;
+  const avance = venta > 0 ? Math.min(100, (100 * cert) / venta) : 0;
+  const desv = n(m.desviacion);
+  return (
+    <>
+      <div class="barra-avance" role="img" aria-label={`Certificado ${Math.round(avance)} % de la venta`}><div style={{ width: avance + '%' }} /><span>Certificado frente a venta: {pct(avance)}</span></div>
+      <dl class="cifras">
+        <div><dt>Venta vigente</dt><dd>{eur(venta)}</dd></div>
+        <div><dt>Certificado</dt><dd>{eur(m.certificado)}</dd></div>
+        <div><dt>Pendiente de certificar</dt><dd>{eur(m.pendiente_certificar)}</dd></div>
+        <div><dt>Gastado</dt><dd>{eur(m.gastado)}</dd></div>
+        <div><dt>Margen devengado</dt><dd class={perdidas(m) ? 'falta' : ''}>{pct(m.margen_devengado_pct)} <small>{eur(m.margen_devengado)}</small></dd></div>
+        <div title="Gastado menos coste previsto de toda la obra"><dt>Gastado − coste previsto</dt><dd class={desv > 0 ? 'falta' : ''}>{desv == null ? '—' : (desv > 0 ? '+' : '') + eur(desv)}</dd></div>
+      </dl>
+    </>
   );
 }
 
@@ -126,6 +232,8 @@ function Resumen({ id, m, base }) {
   const v = m.venta || {};
   const venta = n(v.venta_vigente) ?? n(m.venta_presupuestada) ?? 0;
   const [serie, setSerie] = useState(null);
+  const [caps, setCaps] = useState(null);
+  useEffect(() => { cargarCoste(id).then(setCaps).catch(() => setCaps([])); }, [id]);
   useEffect(() => {
     Promise.all([
       leer(supabase.from('certificaciones').select('fecha,importe_actual,estado').eq('obra_id', id).eq('estado', 'emitida')),
@@ -158,33 +266,63 @@ function Resumen({ id, m, base }) {
       });
     }).catch(() => setSerie({ x: [], cert: [], gas: [], resto: 0 }));
   }, [id]);
-  const cert = n(m.certificado) || 0;
-  const avance = venta > 0 ? Math.min(100, (100 * cert) / venta) : 0;
+  const real = (c) => c.mo + c.gastos;
+  const capsVer = (caps || []).filter((c) => c.objetivo || real(c));
   return (
-    <div class="obra-cuerpo">
-      <div class="avisos-linea"><Avisos m={{ ...m, pendiente_aprobar: v.pendiente_aprobar ?? m.pendiente_aprobar, partidas_sin_importe: v.partidas_sin_importe ?? m.partidas_sin_importe }} /></div>
-      <div class="tarjetas">
-        <Kpi e="Venta vigente" v={eur(venta)} nota={`contrato ${eur(v.venta_contrato ?? m.venta_contrato)} · AD ${eur(v.adicionales ?? m.adicionales)} · PC ${eur(v.contradictorios ?? m.contradictorios)}`} />
-        <Kpi e="Certificado" v={eur(m.certificado)} nota={`${m.cert_n || 0} certificaciones · pendiente ${eur(m.pendiente_certificar)}`} />
-        <Kpi e="Facturado" v={eur(m.facturado)} nota={`anticipos ${eur(m.anticipos)}${Number(m.facturado_sin_cert) ? ` · sin certificación ${eur(m.facturado_sin_cert)}` : ''}`} />
-        <Kpi e="Gastado" v={eur(m.gastado)} nota={`mano de obra ${eur(m.coste_mano_obra_real)} · material ${eur(m.coste_material_real)}`} />
-      </div>
-      <div class="tarjetas">
-        <Kpi e="Margen previsto" v={eur(m.margen_previsto)} nota={`coste objetivo ${eur(v.coste_objetivo ?? m.coste_previsto)}${Number(v.partidas_sin_objetivo) ? ` · ${v.partidas_sin_objetivo} partidas sin objetivo` : ''}`} />
-        <Kpi e="Margen devengado" v={eur(m.margen_devengado)} falta={Number(m.margen_devengado) < 0} aviso={Number(m.margen_devengado) < 0} nota={`${pct(m.margen_devengado_pct)} sobre lo devengado (${eur(m.ingreso_devengado)})`} />
-        <Kpi e="Margen real (a hoy)" v={eur(m.margen_real)} falta={Number(m.margen_real) < 0} aviso={Number(m.margen_real) < 0} nota={`${pct(m.margen_real_pct)} · desviación ${eur(m.desviacion)}`} />
-      </div>
-      <div class="barra-avance" role="img" aria-label={`Certificado ${Math.round(avance)} % de la venta`}><div style={{ width: avance + '%' }} /><span>Certificado frente a venta: {pct(avance)}</span></div>
-      <h2>Venta, certificado y gastado acumulados</h2>
-      {!serie ? <Esqueleto n={3} /> : <Lineas titulo="Venta, certificado y gastado acumulados por mes" x={serie.x} series={[
-        { t: 'Venta vigente', cls: 'g-venta', v: serie.x.map(() => venta) },
-        { t: 'Certificado', cls: 'g-cert', v: serie.cert },
-        { t: 'Gastado', cls: 'g-gasto', v: serie.gas },
-      ]} />}
-      {serie && serie.resto >= 0.01 && <p class="sub">El gastado incluye {eur(serie.resto)} sin fecha de mes (materiales de partes, horas extra u otros apuntes): se suman al último mes de la curva.</p>}
-      {serie && serie.resto <= -0.01 && <p class="sub">Lo repartido por meses suma {eur(-serie.resto)} más que el gastado de la obra: la curva se ajusta en proporción para terminar en {eur(m.gastado)}.</p>}
+    <div class="obra-cuerpo resumen-rej">
+      <section class="resumen-izq">
+        <h2>Coste frente a objetivo, por capítulo <a class="mas" href={`#/obra/${id}/coste`}>Detalle ›</a></h2>
+        {!caps ? <Esqueleto n={3} /> : !capsVer.length ? <div class="sub">Sin coste objetivo ni gastos por capítulo.</div> : (
+          <div class="tabla-caja"><table class="tabla">
+            <thead><tr><th>Capítulo</th><th class="num c-imp">Coste objetivo</th><th class="num c-imp">Real</th><th class="c-avance">Consumido</th></tr></thead>
+            <tbody>{capsVer.map((c) => { const p = c.objetivo > 0 ? (100 * real(c)) / c.objetivo : null; return (
+              <tr><td><div class="trunc">{c.capitulo}</div></td><td class="num">{eur(c.objetivo)}</td><td class="num">{eur(real(c))}</td>
+                <td>{p == null ? <span class="sub">sin objetivo</span> : <span class={'avance' + (p > 100 ? ' pasado' : '')} title={`${pct(p)} del coste objetivo`}><i><b style={{ width: Math.min(100, p) + '%' }} /></i>{pct(Math.round(p))}</span>}</td></tr>
+            ); })}</tbody>
+          </table></div>
+        )}
+        <h2>Venta, certificado y gastado acumulados</h2>
+        {!serie ? <Esqueleto n={3} /> : <Lineas titulo="Venta, certificado y gastado acumulados por mes" x={serie.x} series={[
+          { t: 'Venta vigente', cls: 'g-venta', v: serie.x.map(() => venta) },
+          { t: 'Certificado', cls: 'g-cert', v: serie.cert },
+          { t: 'Gastado', cls: 'g-gasto', v: serie.gas },
+        ]} />}
+        {serie && serie.resto >= 0.01 && <p class="sub">El gastado incluye {eur(serie.resto)} sin fecha de mes (materiales de partes, horas extra u otros apuntes): se suman al último mes de la curva.</p>}
+        {serie && serie.resto <= -0.01 && <p class="sub">Lo repartido por meses suma {eur(-serie.resto)} más que el gastado de la obra: la curva se ajusta en proporción para terminar en {eur(m.gastado)}.</p>}
+      </section>
+      <aside class="resumen-der">
+        <h2>Alertas de la obra</h2>
+        <Alertas id={id} m={m} caps={caps} />
+        <h2>Economía</h2>
+        <table class="mini economia"><tbody>
+          <tr><td>Contrato</td><td class="num">{eur(v.venta_contrato ?? m.venta_contrato)}</td></tr>
+          <tr><td>Adicionales (AD) · contradictorios (PC)</td><td class="num">{eur(v.adicionales ?? m.adicionales)} · {eur(v.contradictorios ?? m.contradictorios)}</td></tr>
+          <tr><td>Certificaciones</td><td class="num">{m.cert_n || 0}</td></tr>
+          <tr><td>Facturado</td><td class="num">{eur(m.facturado)}{Number(m.anticipos) ? ` · anticipos ${eur(m.anticipos)}` : ''}</td></tr>
+          {Number(m.facturado_sin_cert) > 0 && <tr><td>Facturado sin certificación</td><td class="num">{eur(m.facturado_sin_cert)}</td></tr>}
+          <tr><td>Mano de obra · material</td><td class="num">{eur(m.coste_mano_obra_real)} · {eur(m.coste_material_real)}</td></tr>
+          <tr><td>Coste objetivo</td><td class="num">{eur(v.coste_objetivo ?? m.coste_previsto)}</td></tr>
+          <tr><td>Margen previsto</td><td class="num">{eur(m.margen_previsto)}</td></tr>
+          <tr><td>Margen real (a hoy)</td><td class={'num' + (Number(m.margen_real) < 0 ? ' falta' : '')}>{eur(m.margen_real)} · {pct(m.margen_real_pct)}</td></tr>
+        </tbody></table>
+      </aside>
     </div>
   );
+}
+
+// Alertas de la obra: texto + color, cada una con su enlace a dónde se arregla
+function Alertas({ id, m, caps }) {
+  const v = m.venta || {};
+  const pend = n(v.pendiente_aprobar ?? m.pendiente_aprobar);
+  const sinImp = n(v.partidas_sin_importe ?? m.partidas_sin_importe);
+  const al = [];
+  if (perdidas(m)) al.push(['ko', `Margen devengado negativo: ${eur(m.margen_devengado)}`, `${pct(m.margen_devengado_pct)} sobre lo devengado`, `#/obra/${id}/coste`]);
+  (caps || []).filter((c) => c.objetivo > 0 && c.mo + c.gastos > c.objetivo).forEach((c) => al.push(['ko', `${c.capitulo}: coste ${pct(Math.round((100 * (c.mo + c.gastos)) / c.objetivo))} del objetivo`, `desviación ${eur(c.mo + c.gastos - c.objetivo)}`, `#/obra/${id}/coste`]));
+  if (n(m.dias_sin_coste) > 0 || m.mano_obra_completa === false) al.push(['av', `Horas sin coste por hora${n(m.dias_sin_coste) > 0 ? ` en ${m.dias_sin_coste} ${Number(m.dias_sin_coste) === 1 ? 'día' : 'días'}` : ''}`, `${num(m.horas_sin_coste, 1)} h: la mano de obra real sale por debajo`, '#/personal']);
+  if (sinImp > 0) al.push(['av', `${sinImp} ${sinImp === 1 ? 'partida' : 'partidas'} sin importe`, 'no suman a la venta', `#/obra/${id}/presupuesto`]);
+  if (pend > 0) al.push(['av', 'AD/PC pendiente de confirmar', eur(pend), `#/obra/${id}/presupuesto`]);
+  if (!al.length) return <div class="sub alertas-ok">Sin alertas.</div>;
+  return <ul class="alertas">{al.map(([tono, t, s, h]) => <li class={'al-' + tono}><a href={h}>{t}</a><span class="sub">{s}</span></li>)}</ul>;
 }
 
 // ---------- Presupuesto (X5) ----------
@@ -331,23 +469,23 @@ function Versiones({ versiones, actual }) {
 }
 
 // ---------- Coste: objetivo frente a real por capítulo ----------
+async function cargarCoste(id) {
+  const [p, mo, g] = await Promise.all([
+    cargarPresupuesto(id),
+    leer(supabase.rpc('margen_obra_partidas', { p_obra: id })),
+    leer(supabase.from('teso_gasto_lineas').select('capitulo,importe, gasto:teso_gastos!inner(marca)').eq('obra_id', id).eq('gasto.marca', MARCA)),
+  ]);
+  const caps = new Map();
+  const de = (nombre) => { const k = nombre || 'Sin capítulo'; if (!caps.has(k)) caps.set(k, { id: k, capitulo: k, venta: 0, objetivo: 0, sinObj: 0, mo: 0, gastos: 0 }); return caps.get(k); };
+  p.partidas.filter(vigente).forEach((x) => { const c = de(x.capitulo); c.venta += importe(x) || 0; if (x.coste_objetivo == null) c.sinObj++; else c.objetivo += (n(x.medicion) || 0) * n(x.coste_objetivo); });
+  mo.forEach((x) => { de(x.capitulo).mo += n(x.coste_mano_obra) || 0; });
+  g.forEach((x) => { de(x.capitulo).gastos += n(x.importe) || 0; });
+  return [...caps.values()];
+}
 function Coste({ id }) {
   const [filas, setFilas] = useState(null);
   const [aviso, setAviso] = useState('');
-  useEffect(() => {
-    Promise.all([
-      cargarPresupuesto(id),
-      leer(supabase.rpc('margen_obra_partidas', { p_obra: id })),
-      leer(supabase.from('teso_gasto_lineas').select('capitulo,importe, gasto:teso_gastos!inner(marca)').eq('obra_id', id).eq('gasto.marca', MARCA)),
-    ]).then(([p, mo, g]) => {
-      const caps = new Map();
-      const de = (nombre) => { const k = nombre || 'Sin capítulo'; if (!caps.has(k)) caps.set(k, { id: k, capitulo: k, venta: 0, objetivo: 0, sinObj: 0, mo: 0, gastos: 0 }); return caps.get(k); };
-      p.partidas.filter(vigente).forEach((x) => { const c = de(x.capitulo); c.venta += importe(x) || 0; if (x.coste_objetivo == null) c.sinObj++; else c.objetivo += (n(x.medicion) || 0) * n(x.coste_objetivo); });
-      mo.forEach((x) => { de(x.capitulo).mo += n(x.coste_mano_obra) || 0; });
-      g.forEach((x) => { de(x.capitulo).gastos += n(x.importe) || 0; });
-      setFilas([...caps.values()]);
-    }).catch((e) => { setAviso(msg(e)); setFilas([]); });
-  }, [id]);
+  useEffect(() => { cargarCoste(id).then(setFilas).catch((e) => { setAviso(msg(e)); setFilas([]); }); }, [id]);
   const real = (c) => c.mo + c.gastos;
   return (
     <div class="obra-cuerpo">
@@ -670,5 +808,110 @@ export function TodasCertificaciones({ base }) {
           { id: 'estado', t: 'Estado', f: (x) => <EstadoCert e={x.estado} />, v: (x) => estadoCert(x.estado)[0], agrupar: true, cls: 'c-numero' },
         ]} />
     </>
+  );
+}
+
+// ---------- Documentos (R3): albaranes, recibos y otros de la obra (se suben desde la app) ----------
+const DOC_TIPOS = { albaran: 'Albarán', recibo: 'Recibo', factura: 'Factura', otro: 'Otro' };
+const tamano = (b) => (b == null ? '' : b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} kB` : `${num(b / 1048576, 1)} MB`);
+function Documentos({ id }) {
+  const [filas, setFilas] = useState(null);
+  const [sel, setSel] = useState(null);
+  const [aviso, setAviso] = useState('');
+  useEffect(() => {
+    Promise.all([
+      leer(supabase.from('obra_documentos').select('id,tipo,proveedor,fecha,nota,ruta,nombre,bytes,creado_en').eq('obra_id', id).order('fecha', { ascending: false })),
+      leer(supabase.from('obra_documentos_importes').select('id,importe').eq('obra_id', id)).catch(() => []),
+    ]).then(([d, imp]) => { const m = new Map(imp.map((x) => [x.id, x.importe])); setFilas(d.map((x) => ({ ...x, importe: m.get(x.id) ?? null }))); })
+      .catch((e) => { setAviso(msg(e)); setFilas([]); });
+  }, [id]);
+  const abrir = async (x) => {
+    setAviso('');
+    // La ventana se abre dentro del clic (Safari bloquea window.open tras un await)
+    const w = window.open('', '_blank');
+    const { data, error } = await supabase.storage.from('obra-docs').createSignedUrl(x.ruta, 600);
+    if (error || !data) { if (w) w.close(); setAviso(msg(error || 'No se pudo abrir el documento.')); }
+    else if (w) { w.opener = null; w.location = data.signedUrl; } else window.open(data.signedUrl, '_blank', 'noopener');
+  };
+  useTeclas({ enter: () => { const x = porId(filas, sel); if (x) abrir(x); } }, [filas, sel]);
+  return (
+    <div class="obra-cuerpo">
+      {aviso && <div class="aviso aviso-error">{aviso}</div>}
+      {filas && !filas.length ? (
+        <Vacio accion="Abrir la app" onAccion={() => { location.href = '/'; }}>Esta obra aún no tiene albaranes, recibos ni otros documentos. Se suben desde la app, en la ficha de la obra (Documentos).</Vacio>
+      ) : (
+        <TablaPro id="obra-documentos" filas={filas} sel={sel} onSel={setSel} vacio=""
+          pie={filas && <>{filas.length} documentos · <kbd>Intro</kbd> abrir el seleccionado</>}
+          cols={[
+            { id: 'fecha', t: 'Fecha', f: (x) => fecha(x.fecha || x.creado_en), v: (x) => x.fecha || x.creado_en, cls: 'c-fecha' },
+            { id: 'tipo', t: 'Tipo', f: (x) => DOC_TIPOS[x.tipo] || 'Documento', v: (x) => DOC_TIPOS[x.tipo] || 'Documento', agrupar: true, cls: 'c-numero' },
+            { id: 'doc', t: 'Documento', f: (x) => <div class="trunc">{x.nombre || x.nota || 'Sin nombre'}</div>, v: (x) => x.nombre || x.nota },
+            { id: 'prov', t: 'Proveedor', f: (x) => <div class="trunc">{x.proveedor}</div>, v: (x) => x.proveedor, agrupar: true },
+            { id: 'importe', t: 'Importe', f: (x) => eur(x.importe), v: (x) => n(x.importe), cls: 'num c-imp', suma: true },
+            { id: 'tam', t: 'Tamaño', f: (x) => tamano(x.bytes), v: (x) => x.bytes, cls: 'num c-numero', oculta: true },
+            { id: 'abrir', t: '', f: (x) => <button class="btn btn-sec btn-peq" onClick={(e) => { e.stopPropagation(); abrir(x); }}>Abrir</button>, v: () => '', cls: 'c-numero' },
+          ]} />
+      )}
+    </div>
+  );
+}
+
+// ---------- Historial (R3): auditoría X8 de la obra y de lo que cuelga de ella. Solo lectura. ----------
+const TABLAS = {
+  obras: 'Obra', obra_fases: 'Fase', obra_capitulos: 'Capítulo', obra_partidas: 'Partida', obra_empleados: 'Equipo', obra_costes: 'Coste',
+  obra_presupuesto_versiones: 'Versión de presupuesto', certificaciones: 'Certificación', certificacion_lineas: 'Línea de certificación',
+  facturas_emitidas: 'Factura emitida', facturas_recibidas: 'Factura recibida', teso_gasto_lineas: 'Gasto', planificacion: 'Planificación',
+  imputaciones: 'Horas imputadas', presupuestos: 'Presupuesto',
+};
+const ACCION = { I: ['Alta', 'ok'], U: ['Cambio', 'in'], D: ['Baja', 'ko'] };
+const CAMPOS = { pct: 'avance', numero: 'número', codigo: 'código', medicion: 'medición', importe_actual: 'importe', importe_origen: 'a origen', coste_objetivo: 'coste objetivo', hecha_en: 'hecha', no_aplica: 'no aplica', fecha_prevista: 'fecha prevista', aprobado_ref: 'referencia', base_inicio: 'inicio base', base_fin: 'fin base', resumen: 'resumen', poblacion: 'población' };
+const valorAud = (x) => (x == null ? '—' : typeof x === 'boolean' ? (x ? 'sí' : 'no') : typeof x === 'object' ? '…'
+  : /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(String(x)) ? '(referencia)' : /^\d{4}-\d{2}-\d{2}/.test(String(x)) ? fecha(x) : String(x).replace(/_/g, ' ').slice(0, 40));
+const detalleAud = (a) => Object.entries(a.cambios || {}).filter(([k]) => !/(^id$|_id$|^marca$|^orden$)/.test(k)).slice(0, 4)
+  .map(([k, v]) => `${CAMPOS[k] || k.replace(/_/g, ' ')}: ${!Array.isArray(v) ? valorAud(v) : a.accion === 'U' ? `${valorAud(v[0])} → ${valorAud(v[1])}` : valorAud(a.accion === 'D' ? v[0] : v[1])}`).join(' · ');
+const TOPE = 500;
+function Historial({ id, base }) {
+  const [filas, setFilas] = useState(null);
+  const [sel, setSel] = useState(null);
+  const [aviso, setAviso] = useState('');
+  useEffect(() => {
+    (async () => {
+      // Lo que cuelga de la obra: sus filas se auditan por su propio id
+      const [fases, caps, parts, certs, fe] = await Promise.all([
+        leer(supabase.from('obra_fases').select('id,nombre').eq('obra_id', id)),
+        leer(supabase.from('obra_capitulos').select('id,nombre').eq('obra_id', id)),
+        leer(supabase.from('obra_partidas').select('id,codigo,resumen').eq('obra_id', id)),
+        leer(supabase.from('certificaciones').select('id,numero').eq('obra_id', id).eq('marca', MARCA)),
+        leer(supabase.from('facturas_emitidas').select('id,numero').eq('obra_id', id).eq('marca', MARCA)),
+      ]);
+      const nombres = new Map([[id, ''], ...fases.map((x) => [x.id, x.nombre]), ...caps.map((x) => [x.id, x.nombre]), ...parts.map((x) => [x.id, `${x.codigo || ''} ${x.resumen || ''}`.trim()]),
+        ...certs.map((x) => [x.id, `nº ${x.numero}`]), ...fe.map((x) => [x.id, x.numero])]);
+      const ids = [...nombres.keys()];
+      const q = () => supabase.from('auditoria').select('id,tabla,registro_id,accion,cambios,usuario,en').eq('marca', MARCA).order('en', { ascending: false }).limit(TOPE);
+      const trozos = [];
+      for (let i = 0; i < ids.length; i += 120) trozos.push(ids.slice(i, i + 120));
+      // + altas y bajas de cualquier tabla con esta obra (gastos, equipo, planificación…)
+      const res = await Promise.all([...trozos.map((t) => leer(q().in('registro_id', t))), leer(q().contains('cambios', { obra_id: [id] }))]);
+      const vistos = new Set();
+      const todas = res.flat().filter((a) => !vistos.has(a.id) && vistos.add(a.id)).sort((a, b) => String(b.en).localeCompare(String(a.en))).slice(0, TOPE);
+      const us = [...new Set(todas.map((a) => a.usuario).filter(Boolean))];
+      const quien = new Map((us.length ? await leer(supabase.from('empleados').select('nombre,nombre_completo,user_id').in('user_id', us)).catch(() => []) : []).map((e) => [e.user_id, e.nombre_completo || e.nombre]));
+      setFilas(todas.map((a) => ({ ...a, quien: a.usuario ? quien.get(a.usuario) || 'Otro usuario' : 'Sistema', que: [TABLAS[a.tabla] || a.tabla.replace(/_/g, ' '), nombres.get(a.registro_id)].filter(Boolean).join(' · '), detalle: detalleAud(a) })));
+    })().catch((e) => { setAviso(msg(e)); setFilas([]); });
+  }, [id]);
+  return (
+    <div class="obra-cuerpo">
+      <p class="sub">Quién cambió qué y cuándo en la obra, su presupuesto, fases, certificaciones y equipo. Solo lectura: el registro no se puede modificar.</p>
+      {aviso && <div class="aviso aviso-error">{aviso}</div>}
+      <TablaPro id="obra-historial" filas={filas} sel={sel} onSel={setSel} vacio="Sin cambios registrados en esta obra todavía."
+        pie={filas && <>{filas.length === TOPE ? `Últimos ${TOPE} cambios` : `${filas.length} cambios`}</>}
+        cols={[
+          { id: 'en', t: 'Cuándo', f: (a) => new Date(a.en).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }), v: (a) => a.en, cls: 'c-media' },
+          { id: 'quien', t: 'Quién', f: (a) => <div class="trunc">{a.quien}</div>, v: (a) => a.quien, agrupar: true, cls: 'c-media' },
+          { id: 'accion', t: 'Acción', f: (a) => { const [t, tono] = ACCION[a.accion] || ['Cambio', 'gr']; return <Estado tono={tono}>{t}</Estado>; }, v: (a) => (ACCION[a.accion] || ['Cambio'])[0], agrupar: true, cls: 'c-numero' },
+          { id: 'que', t: 'Qué', f: (a) => <div class="trunc">{a.que}</div>, v: (a) => a.que, cls: 'c-ancha' },
+          { id: 'detalle', t: 'Detalle', f: (a) => <div class="trunc" title={a.detalle}>{a.detalle}</div>, v: (a) => a.detalle },
+        ]} />
+    </div>
   );
 }
