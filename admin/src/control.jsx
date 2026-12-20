@@ -1,4 +1,4 @@
-// Control horario · cola de revisión de fichajes (E17, G_fichajes_geovalla).
+// Control horario · cola de revisión de fichajes (E17, G_fichajes_geovalla). R7: pestaña «Fichajes por revisar» de Personal y RRHH.
 // Lo que está dentro del radio de la obra con buena precisión se valida solo en el
 // servidor; aquí llega lo dudoso. Aceptar o rechazar usa la RPC validar_fichaje
 // (solo Administración; rechazar exige comentario). En bloque: una llamada por fichaje.
@@ -77,17 +77,12 @@ export function ControlHorario({ base }) {
 
   return (
     <>
-      <header class="cab">
-        <h1>Control horario</h1>
-        <PestanasControl vista="" />
-        <span class="sub">Fichajes a revisar. Lo de dentro del radio con buen GPS se valida solo.</span>
-      </header>
       <div class="filtros">
         <div class="segmentos" role="group" aria-label="Motivo">
           <button class={!motivo ? 'on' : ''} onClick={() => setMotivo('')}>Todos · {(filas || []).length}</button>
           {Object.entries(MOTIVOS).filter(([k]) => cuenta[k]).map(([k, t]) => <button class={motivo === k ? 'on' : ''} onClick={() => setMotivo(k)}>{t} · {cuenta[k]}</button>)}
         </div>
-        <span class="ayuda"><Kbd>↑</Kbd><Kbd>↓</Kbd> mover · <Kbd>Espacio</Kbd> marcar · <Kbd>A</Kbd> aceptar · <Kbd>R</Kbd> rechazar</span>
+        <span class="ayuda">Lo de dentro del radio con buen GPS se valida solo · <Kbd>↑</Kbd><Kbd>↓</Kbd> mover · <Kbd>Espacio</Kbd> marcar · <Kbd>A</Kbd> aceptar · <Kbd>R</Kbd> rechazar</span>
       </div>
       {aviso && <div class="aviso" role="status">{aviso}</div>}
       <Dividido>
@@ -128,13 +123,6 @@ export function ControlHorario({ base }) {
     </>
   );
 }
-
-export const PestanasControl = ({ vista }) => (
-  <nav class="pestanas">
-    <a href="#/control" class={vista !== 'registro' ? 'on' : ''}>Fichajes a revisar</a>
-    <a href="#/control/registro" class={vista === 'registro' ? 'on' : ''}>Registro de jornada</a>
-  </nav>
-);
 
 function Ficha({ f, base, children }) {
   const o = porId(base.obras, f.obra_id || f.geo_obra_id);

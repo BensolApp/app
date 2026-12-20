@@ -11,7 +11,7 @@ import { EstadoObra } from './obra.jsx';
 import { cargarCobros, resumenCobros } from './facturacion.jsx';
 
 // Las rutas de v_inicio_bandeja, llevadas a las pantallas del panel
-const RUTAS = { '#/': '#/inicio', '#/tesoreria': '#/tesoreria/movimientos', '#/tesoreria/conciliar': '#/tesoreria/conciliacion', '#/tesoreria/bancos': '#/tesoreria/movimientos', '#/facturas': '#/compras/facturas', '#/personal/epi': '#/personal', '#/contabilidad': '#/facturacion/impuestos' };
+const RUTAS = { '#/': '#/inicio', '#/tesoreria': '#/tesoreria/movimientos', '#/tesoreria/conciliar': '#/tesoreria/conciliacion', '#/tesoreria/bancos': '#/tesoreria/movimientos', '#/facturas': '#/compras/facturas', '#/control': '#/personal/fichajes', '#/personal': '#/personal/documentos/pendientes', '#/personal/epi': '#/personal/epis', '#/contabilidad': '#/facturacion/impuestos' };
 export const rutaBandeja = (r) => RUTAS[r] || r || '#/inicio';
 
 export const cargarBandeja = () => leer(supabase.from('v_inicio_bandeja').select('tipo,titulo,n,desde,ruta'));

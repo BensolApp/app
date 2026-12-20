@@ -20,9 +20,9 @@ export function Bandeja({ base }) {
     .catch((e) => { setAviso('No se pudo cargar la bandeja: ' + e.message); setB([]); });
   useEffect(() => { cargar(); }, []);
 
-  // Una fila por aviso; los fichajes, uno a uno (si la cola no se pudo leer, una fila que enlaza a Control horario)
+  // Una fila por aviso; los fichajes, uno a uno (si la cola no se pudo leer, una fila que enlaza a Fichajes por revisar)
   const filas = useMemo(() => (b || []).flatMap((i) => (i.tipo === 'fichajes' && fich.length
-    ? fich.map((f) => ({ id: f.id, tipo: 'fichajes', fichaje: true, titulo: `${f.nombre || 'Sin nombre'} · ${dia(f.entrada)} ${hora(f.entrada)}–${hora(f.salida)}`, detalle: motivosDe(f).map((m) => MOTIVOS[m] || 'Por revisar').join(' · '), obra: f.obra, desde: f.entrada, ruta: '#/control' }))
+    ? fich.map((f) => ({ id: f.id, tipo: 'fichajes', fichaje: true, titulo: `${f.nombre || 'Sin nombre'} · ${dia(f.entrada)} ${hora(f.entrada)}–${hora(f.salida)}`, detalle: motivosDe(f).map((m) => MOTIVOS[m] || 'Por revisar').join(' · '), obra: f.obra, desde: f.entrada, ruta: '#/personal/fichajes' }))
     : [{ id: 'b-' + i.tipo, tipo: i.tipo, titulo: i.titulo, n: Number(i.n), desde: i.desde, ruta: rutaBandeja(i.ruta) }])), [b, fich]);
   const cuenta = useMemo(() => { const c = {}; filas.forEach((f) => { c[f.tipo] = (c[f.tipo] || 0) + (f.fichaje ? 1 : f.n); }); return c; }, [filas]);
   const total = Object.values(cuenta).reduce((a, x) => a + x, 0);
@@ -90,7 +90,7 @@ export function Bandeja({ base }) {
               ); })}
             </tbody>
           </table>
-          <div class="pie">{marcados.size ? `${marcados.size} fichajes marcados: «Aceptar» se aplica a todos` : <>Marca fichajes con la casilla o <Kbd>Espacio</Kbd> y acepta con <Kbd>A</Kbd>. Para rechazar uno, ábrelo en <a href="#/control">Control horario</a>.</>}</div>
+          <div class="pie">{marcados.size ? `${marcados.size} fichajes marcados: «Aceptar» se aplica a todos` : <>Marca fichajes con la casilla o <Kbd>Espacio</Kbd> y acepta con <Kbd>A</Kbd>. Para rechazar uno, ábrelo en <a href="#/personal/fichajes">Personal y RRHH › Fichajes por revisar</a>.</>}</div>
         </div>
       )}
     </>

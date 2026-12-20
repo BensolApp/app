@@ -2,12 +2,18 @@
 // a uno o a varios, entregar EPIs con su «Registro de entrega de EPI» firmado en la app, y el
 // recordatorio del aviso GPS. Todo lo que firma o sube pasa por la función firmas-laborales
 // (doc_subir / geo_recordar), que comprueba la sesión y el rol de Administración.
+// R7 (MEM-015): pestañas Plantilla, EPIs y Documentos laborales (esta última, solo consulta) de
+// Personal y RRHH, con los mismos datos y escrituras de antes. Se carga aparte (rrhh.jsx, import()).
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { supabase } from './datos.js';
-import { fecha } from './util.js';
-import { Campo, Esqueleto, Dividido, EnlaceDrive } from './comun.jsx';
+import { fecha, porId } from './util.js';
+import { Campo, Esqueleto, Dividido, EnlaceDrive, Estado, Dato } from './comun.jsx';
+import { TablaPro } from './tablapro.jsx';
 
 const TIPOS = { contrato: 'Contrato', nomina: 'Nómina', finiquito: 'Finiquito', otro: 'Otro documento' };
+const TIPOS_VER = { ...TIPOS, prorroga: 'Prórroga', despido: 'Despido', sancion: 'Sanción', alta_ss: 'Alta en la Seguridad Social', baja_ss: 'Baja en la Seguridad Social',
+  variacion_ss: 'Variación en la Seguridad Social', certificado_empresa: 'Certificado de empresa', rgpd: 'Protección de datos', consentimiento_imagen: 'Consentimiento de imagen',
+  consentimiento_gps: 'Consentimiento GPS', epi: 'Registro de EPI', autorizacion_equipo: 'Autorización de equipo', formacion_prl: 'Formación PRL', informacion_prl: 'Información PRL', aviso_gps: 'Aviso GPS' };
 const hoy = () => new Date().toISOString().slice(0, 10);
 const masMeses = (f, m) => { if (!m) return ''; const d = new Date(f + 'T12:00'); d.setMonth(d.getMonth() + Number(m)); return d.toISOString().slice(0, 10); };
 const ok = ({ data, error }) => { if (error) throw error; return data; };
@@ -19,7 +25,13 @@ const funcion = async (accion, body) => {
 };
 // MEM-014: firma en dos pasos. Sin columna estado (registros previos): firmado_en → acusado.
 const estadoDoc = (x) => x.estado || (x.firmado_en ? 'acusado' : 'pendiente_trabajador');
-const ESTADOS = { pendiente_trabajador: 'Pendiente del trabajador', pendiente_empresa: 'Pendiente de mi firma', firmado: 'Firmado', acusado: 'Recibido', anulado: 'Anulado' };
+const ESTADOS = { pendiente_trabajador: 'Pendiente del trabajador', pendiente_empresa: 'Pendiente de mi firma', firmado: 'Firmado', acusado: 'Recibido', entregado: 'Entregado', anulado: 'Anulado' };
+const TONO_DOC = { pendiente_trabajador: 'av', pendiente_empresa: 'in', firmado: 'ok', acusado: 'ok', entregado: 'ok', anulado: 'gr' };
+const EstadoDoc = ({ x }) => <Estado tono={TONO_DOC[estadoDoc(x)]}>{ESTADOS[estadoDoc(x)] || 'Sin estado'}</Estado>;
+// Estado de una persona y de una entrega de EPI, en texto y color (R7)
+const estadoPersona = (f) => (f.caducados ? ['ko', 'EPI caducado'] : f.pend ? ['av', 'Documentos por firmar'] : f.gps === false ? ['av', 'Falta el aviso GPS'] : ['ok', 'Al día']);
+const en15 = () => { const d = new Date(); d.setDate(d.getDate() + 15); return d.toISOString().slice(0, 10); };
+const estadoEpi = (x) => (x.devuelto_en ? ['gr', 'Devuelto'] : !x.reponer_en ? ['ok', 'Al día'] : x.reponer_en < hoy() ? ['ko', 'Caducado'] : x.reponer_en <= en15() ? ['av', 'Reponer pronto'] : ['ok', 'Al día']);
 const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 const aBase64 = (blobOArchivo) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blobOArchivo); });
 
@@ -50,12 +62,13 @@ export async function pdfRegistroEpi(trabajador, fechaEntrega, lineas) {
   return doc.output('blob');
 }
 
-// foco: id del trabajador que se abre (paleta, «@»).
-export function Personal({ foco }) {
+// foco: id del trabajador que se abre (paleta, «@»); en Documentos, «pendientes» abre los pendientes de acuse.
+// vista: '' (plantilla) | 'epis' | 'documentos'. sel / setSel: el trabajador elegido, guardado en rrhh.jsx
+// para que no se pierda al cambiar de pestaña.
+export function Personal({ foco, vista, base, sel, setSel }) {
   const [d, setD] = useState(null);
   const [aviso, setAviso] = useState('');
   const [marcados, setMarcados] = useState(new Set());
-  const [sel, setSel] = useState(null);
   const [panel, setPanel] = useState('');            // 'subir' | 'epi'
   const [busy, setBusy] = useState(false);
   const [gps, setGps] = useState(null);              // { faltan: [...] }
@@ -76,6 +89,9 @@ export function Personal({ foco }) {
     try { setGps(await funcion('geo_recordar', {})); } catch (e) { setGps({ error: e.message }); }
   };
   useEffect(() => { cargar(); }, []);
+  // «@persona» con el módulo ya abierto: se aplica una vez por foco (recargar d no deshace la elección)
+  const focoAplicado = useRef(null);
+  useEffect(() => { if (d && foco !== focoAplicado.current && d.gente.some((e) => e.id === foco)) { focoAplicado.current = foco; setSel(foco); } }, [foco, d]);
 
   const filas = useMemo(() => (d ? d.gente.map((e) => {
     const docs = d.docs.filter((x) => x.empleado_id === e.id);
@@ -87,7 +103,8 @@ export function Personal({ foco }) {
     };
   }) : []), [d, gps]);
   const destinatarios = marcados.size ? [...marcados] : sel ? [sel] : [];
-  const nombre = (id) => (d.gente.find((e) => e.id === id) || {}).nombre || '';
+  const nombre = (id) => (d.gente.find((e) => e.id === id) || porId(base.empleados, id) || {}).nombre || '';
+  const activo = d && d.gente.some((e) => e.id === sel);   // de baja o inactivo: solo consulta, sin entregar EPI
   const marcar = (id) => setMarcados((m) => { const n = new Set(m); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   const enviarGps = async () => {
@@ -102,17 +119,31 @@ export function Personal({ foco }) {
   const faltanGps = gps && gps.faltan ? gps.faltan.length : null;
   return (
     <div class="personal">
-      <div class="cab"><h1>Personal</h1><span class="sub">Documentos laborales, EPIs y aviso GPS · solo Administración</span></div>
       {aviso && <div class="aviso sin-red" role="status">{aviso}</div>}
+      {vista === 'documentos' ? <DocumentosLaborales key={foco === 'pendientes' ? 'p' : 't'} docs={d.docs} nombre={nombre} inicial={foco === 'pendientes' ? 'pendiente_trabajador' : ''} />
+        : vista === 'epis' ? <>
+          {d.reponer.length > 0 && (
+            <div class="aviso aviso-error" role="alert">
+              <b>EPIs que tocan reponer: {d.reponer.length}</b> · {d.reponer.slice(0, 6).map((r) => `${r.empleado}: ${r.epi} (${r.estado === 'caducado' ? 'caducado' : 'antes del ' + fecha(r.reponer_en)})`).join(' · ')}{d.reponer.length > 6 ? '…' : ''}
+            </div>
+          )}
+          <Dividido>
+            <EpisEntregados d={d} nombre={nombre} alElegir={(id) => { setSel(id); setPanel(''); }}>
+              <select value={sel || ''} aria-label="Trabajador" onChange={(e) => { setSel(e.target.value); setPanel(''); }}>
+                {sel && !activo && <option value={sel}>{nombre(sel) || 'Trabajador'} (de baja)</option>}{d.gente.map((e) => <option value={e.id}>{e.nombre}</option>)}</select>
+              <button class="btn btn-pri" disabled={!activo} title={sel && !activo ? 'De baja: solo consulta' : undefined} onClick={() => setPanel('epi')}>Entregar EPI</button>
+            </EpisEntregados>
+            <div class="detalle">
+              {panel === 'epi' && activo ? <EntregarEpi emp={sel} nombre={nombre(sel)} cat={d.cat} cerrar={(m) => { setPanel(''); if (m) { setAviso(m); cargar(); } }} />
+                : sel ? <FichaPersonal emp={sel} nombre={nombre(sel)} d={d} /> : <div class="vacio">Elige un trabajador.</div>}
+            </div>
+          </Dividido>
+        </> : <>
       <PendientesFirma alCambiar={cargar} />
-      {d.reponer.length > 0 && (
-        <div class="aviso aviso-error" role="alert">
-          <b>EPIs que tocan reponer: {d.reponer.length}</b> · {d.reponer.slice(0, 6).map((r) => `${r.empleado}: ${r.epi} (${r.estado === 'caducado' ? 'caducado' : 'antes del ' + fecha(r.reponer_en)})`).join(' · ')}{d.reponer.length > 6 ? '…' : ''}
-        </div>
-      )}
+      {d.reponer.length > 0 && <div class="aviso aviso-error" role="alert"><b>EPIs que tocan reponer: {d.reponer.length}</b> · <a href="#/personal/epis">Ver en EPIs ›</a></div>}
       <div class="acciones">
         <button class="btn btn-pri" disabled={!destinatarios.length} onClick={() => setPanel('subir')}>Subir PDF {destinatarios.length > 1 ? `a ${destinatarios.length}` : ''}</button>
-        <button class="btn btn-sec" disabled={!sel} onClick={() => setPanel('epi')}>Entregar EPI</button>
+        <button class="btn btn-sec" disabled={!activo} onClick={() => setPanel('epi')}>Entregar EPI</button>
         {!confirmarGps && <button class="btn btn-sec" disabled={busy || !faltanGps} onClick={enviarGps}>
           {`Enviar aviso GPS a todos los que no lo han firmado${faltanGps != null ? ` (${faltanGps})` : ''}`}
         </button>}
@@ -129,12 +160,13 @@ export function Personal({ foco }) {
         <div class="tabla-caja">
           <table class="tabla">
             <thead><tr><th class="c-check"><input type="checkbox" aria-label="Marcar todos" checked={marcados.size === filas.length && filas.length > 0} onChange={() => setMarcados((m) => (m.size === filas.length ? new Set() : new Set(filas.map((f) => f.id))))} /></th>
-              <th>Trabajador</th><th class="c-corta">Por firmar</th><th class="c-corta">Firmados</th><th class="c-corta">EPIs</th><th class="c-corta">Caducados</th><th class="c-corta">Aviso GPS</th></tr></thead>
+              <th>Trabajador</th><th class="c-media">Estado</th><th class="c-corta">Por firmar</th><th class="c-corta">Firmados</th><th class="c-corta">EPIs</th><th class="c-corta">Caducados</th><th class="c-corta">Aviso GPS</th></tr></thead>
             <tbody>
               {filas.map((f) => (
                 <tr key={f.id} class={f.id === sel ? 'sel' : ''} onClick={() => setSel(f.id)}>
                   <td class="c-check" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={'Marcar a ' + f.nombre} checked={marcados.has(f.id)} onChange={() => marcar(f.id)} /></td>
                   <td>{f.nombre}<div class="sub">{f.rol === 'jefe' ? 'Encargado' : 'Operario'}</div></td>
+                  <td class="c-media"><Estado tono={estadoPersona(f)[0]}>{estadoPersona(f)[1]}</Estado></td>
                   <td class="c-corta">{f.pend ? <span class="chip chip-aviso">{f.pend}</span> : '0'}</td>
                   <td class="c-corta">{f.firm}</td>
                   <td class="c-corta">{f.epis}</td>
@@ -147,11 +179,92 @@ export function Personal({ foco }) {
         </div>
         <div class="detalle">
           {panel === 'subir' ? <SubirPdf para={destinatarios} nombre={nombre} cerrar={(m) => { setPanel(''); if (m) { setAviso(m); setMarcados(new Set()); cargar(); } }} />
-            : panel === 'epi' && sel ? <EntregarEpi emp={sel} nombre={nombre(sel)} cat={d.cat} cerrar={(m) => { setPanel(''); if (m) { setAviso(m); cargar(); } }} />
+            : panel === 'epi' && activo ? <EntregarEpi emp={sel} nombre={nombre(sel)} cat={d.cat} cerrar={(m) => { setPanel(''); if (m) { setAviso(m); cargar(); } }} />
               : sel ? <FichaPersonal emp={sel} nombre={nombre(sel)} d={d} /> : <div class="vacio">Elige un trabajador.</div>}
         </div>
       </Dividido>
+      </>}
     </div>
+  );
+}
+
+// EPIs (R7): todas las entregas con su estado (caducado, reponer en 15 días, al día, devuelto) y su registro firmado.
+const FILTROS_EPI = [['vigentes', 'En uso'], ['reponer', 'Por reponer'], ['', 'Todas']];
+function EpisEntregados({ d, nombre, alElegir, children }) {
+  const [filtro, setFiltro] = useState('vigentes');
+  const [sel, setSel] = useState(null);
+  const cat = (id) => d.cat.find((c) => c.id === id) || {};
+  const filas = useMemo(() => d.epis.map((x) => {
+    const doc = x.documento_id && d.docs.find((y) => y.id === x.documento_id);
+    return { ...x, trabajador: nombre(x.empleado_id), equipo: cat(x.epi_id).nombre || 'Equipo retirado del catálogo', est: estadoEpi(x),
+      reg: !doc ? ['gr', 'Sin registro'] : estadoDoc(doc) === 'anulado' ? ['gr', 'Anulado'] : ['firmado', 'acusado', 'entregado'].includes(estadoDoc(doc)) ? ['ok', 'Firmado'] : ['av', 'Por firmar'] };
+  }).filter((x) => !filtro || (filtro === 'vigentes' ? !x.devuelto_en : ['ko', 'av'].includes(x.est[0])))
+    .sort((a, b) => String(b.entregado_en).localeCompare(String(a.entregado_en))), [d, filtro]);
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div class="filtros">
+        <div class="segmentos" role="group" aria-label="Qué EPIs">{FILTROS_EPI.map(([k, t]) => <button class={filtro === k ? 'on' : ''} aria-pressed={filtro === k} onClick={() => setFiltro(k)}>{t}</button>)}</div>
+        {children}
+      </div>
+      <TablaPro id="rrhh-epis" filas={filas} sel={sel} onSel={(id) => { setSel(id); const x = porId(filas, id); if (x) alElegir(x.empleado_id); }} vacio="No hay EPIs con este filtro."
+        pie={`${filas.length} ${filas.length === 1 ? 'entrega' : 'entregas'}`}
+        cols={[
+          { id: 'trabajador', t: 'Trabajador', f: (x) => x.trabajador, v: (x) => x.trabajador, cls: 'trunc', agrupar: true },
+          { id: 'equipo', t: 'Equipo', f: (x) => <div class="trunc">{x.equipo}{x.talla ? ' · ' + x.talla : ''} × {x.cantidad}</div>, v: (x) => x.equipo, agrupar: true },
+          { id: 'entregado', t: 'Entregado', f: (x) => fecha(x.entregado_en), v: (x) => x.entregado_en, cls: 'c-fecha', oculta: true },
+          { id: 'reponer', t: 'Reponer', f: (x) => (x.reponer_en ? fecha(x.reponer_en) : '—'), v: (x) => x.reponer_en, cls: 'c-fecha' },
+          { id: 'estado', t: 'Estado', f: (x) => <Estado tono={x.est[0]}>{x.est[1]}</Estado>, v: (x) => x.est[1], cls: 'c-media', agrupar: true },
+          { id: 'registro', t: 'Registro firmado', f: (x) => <Estado tono={x.reg[0]}>{x.reg[1]}</Estado>, v: (x) => x.reg[1], cls: 'c-media', agrupar: true },
+        ]} />
+    </div>
+  );
+}
+
+// Documentos laborales (R7): solo consulta. Enviar, contrafirmar y el aviso GPS siguen en Plantilla.
+const FILTROS_DOC = [['', 'Todos'], ['pendiente_trabajador', 'Pendientes de acuse'], ['pendiente_empresa', 'Pendientes de mi firma'], ['firmados', 'Firmados']];
+function DocumentosLaborales({ docs, nombre, inicial }) {
+  const [filtro, setFiltro] = useState(inicial);
+  const [sel, setSel] = useState(null);
+  const cuenta = (k) => docs.filter((x) => (k === 'firmados' ? ['firmado', 'acusado'].includes(estadoDoc(x)) : !k || estadoDoc(x) === k)).length;
+  const filas = useMemo(() => docs.filter((x) => !filtro || (filtro === 'firmados' ? ['firmado', 'acusado'].includes(estadoDoc(x)) : estadoDoc(x) === filtro))
+    .map((x) => ({ ...x, trabajador: nombre(x.empleado_id) || 'Trabajador de baja' }))
+    .sort((a, b) => String(b.enviado_en || '').localeCompare(String(a.enviado_en || ''))), [docs, filtro]);
+  const x = porId(filas, sel);
+  return (
+    <>
+      <div class="filtros">
+        <div class="segmentos" role="group" aria-label="Estado">{FILTROS_DOC.map(([k, t]) => <button class={filtro === k ? 'on' : ''} aria-pressed={filtro === k} onClick={() => setFiltro(k)}>{t} · {cuenta(k)}</button>)}</div>
+        <span class="ayuda">Solo consulta. Para enviar un documento o contrafirmar, en Plantilla.</span>
+      </div>
+      <Dividido>
+        <TablaPro id="rrhh-docs" filas={filas} sel={sel} onSel={setSel} vacio="No hay documentos con este filtro."
+          pie={`${filas.length} ${filas.length === 1 ? 'documento' : 'documentos'}`}
+          cols={[
+            { id: 'trabajador', t: 'Trabajador', f: (y) => y.trabajador, v: (y) => y.trabajador, cls: 'trunc', agrupar: true },
+            { id: 'titulo', t: 'Documento', f: (y) => <div class="trunc">{y.titulo}</div>, v: (y) => y.titulo },
+            { id: 'tipo', t: 'Tipo', f: (y) => TIPOS_VER[y.tipo] || 'Otro documento', v: (y) => TIPOS_VER[y.tipo] || 'Otro documento', cls: 'trunc', agrupar: true, oculta: true },
+            { id: 'enviado', t: 'Enviado', f: (y) => fecha(y.enviado_en), v: (y) => y.enviado_en, cls: 'c-fecha' },
+            { id: 'estado', t: 'Estado', f: (y) => <EstadoDoc x={y} />, v: (y) => ESTADOS[estadoDoc(y)], cls: 'c-media', agrupar: true },
+            { id: 'firmado', t: 'Firmado', f: (y) => (y.firmado_en ? fecha(y.firmado_en) : '—'), v: (y) => y.firmado_en, cls: 'c-fecha' },
+          ]} />
+        <aside class="detalle">{x ? (
+          <div class="ficha">
+            <span class="etq">{TIPOS_VER[x.tipo] || 'Otro documento'}{x.periodo ? ' · ' + x.periodo : ''}</span>
+            <div class="concepto">{x.titulo}</div>
+            <div><EstadoDoc x={x} /></div>
+            <div class="datos">
+              <Dato k="Trabajador">{x.trabajador}</Dato>
+              <Dato k="Enviado">{fechaHora(x.enviado_en) || '—'}</Dato>
+              <Dato k="Visto">{fechaHora(x.visto_en) || '—'}</Dato>
+              <Dato k="Firmado por el trabajador">{fechaHora(x.firmado_en) || '—'}</Dato>
+              {x.requiere_contrafirma && <Dato k="Contrafirmado">{fechaHora(x.contrafirmado_en) || '—'}</Dato>}
+              {x.anulado_en && <Dato k="Anulado">{fechaHora(x.anulado_en)}{x.anulado_motivo ? ' · ' + x.anulado_motivo : ''}</Dato>}
+            </div>
+            {x.drive_url && <EnlaceDrive url={x.drive_url}>Ver en Drive</EnlaceDrive>}
+          </div>
+        ) : <div class="vacio">Elige un documento.</div>}</aside>
+      </Dividido>
+    </>
   );
 }
 
@@ -244,7 +357,7 @@ function FichaPersonal({ emp, nombre, d }) {
     <div class="ficha">
       <h2>{nombre}</h2>
       <span class="etq">Documentos</span>
-      <table class="mini"><tbody>{docs.length ? docs.map((x) => <tr><td>{x.titulo}</td><td class="num">{ESTADOS[estadoDoc(x)] || estadoDoc(x)}</td></tr>) : <tr><td class="sub">Sin documentos.</td></tr>}</tbody></table>
+      <table class="mini"><tbody>{docs.length ? docs.map((x) => <tr><td>{x.titulo}</td><td class="num"><EstadoDoc x={x} /></td></tr>) : <tr><td class="sub">Sin documentos.</td></tr>}</tbody></table>
       <span class="etq" style="margin-top:16px">EPIs entregados</span>
       <table class="mini"><tbody>{epis.length ? epis.map((x) => <tr><td>{cat(x.epi_id).nombre}{x.talla ? ' · ' + x.talla : ''} × {x.cantidad}<div class="sub">{fecha(x.entregado_en)}{x.devuelto_en ? ' · devuelto' : ''}{x.documento_id ? '' : ' · sin registro'}</div></td>
         <td class={'num' + (x.reponer_en && x.reponer_en < hoy() && !x.devuelto_en ? ' falta' : '')}>{x.reponer_en ? 'Reponer ' + fecha(x.reponer_en) : '—'}</td></tr>) : <tr><td class="sub">Sin EPIs entregados.</td></tr>}</tbody></table>
