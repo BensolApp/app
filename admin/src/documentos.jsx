@@ -41,7 +41,8 @@ export function Documentos({ base, vista }) {
     const porTrozos = async (ids, q) => (await Promise.all(trozos(ids).map((t) => leerTodo(() => q(t))))).flat();
     const obrasMarca = async () => (await leerTodo(() => supabase.from('obras').select('id').eq('marca', MARCA).order('id'))).map((o) => o.id);
     Promise.all([
-      obrasMarca().then((ids) => porTrozos(ids, (t) => supabase.from('obra_documentos').select('id,obra_id,tipo,proveedor,fecha,nota,ruta,nombre,creado_en').in('obra_id', t).order('id'))),
+      obrasMarca().then((ids) => porTrozos(ids, (t) => supabase.from('obra_documentos').select('id,obra_id,tipo,proveedor,fecha,nota,ruta,nombre,creado_en').in('obra_id', t).order('id')))
+        .catch((e) => { setAviso('Documentos de obra: ' + msg(e)); return []; }),   // si fallan, el resto del archivo se sigue viendo
       leerTodo(() => supabase.from('certificaciones').select('id,obra_id,numero,fecha,estado,drive_url').eq('marca', MARCA).not('drive_url', 'is', null).order('id')),
       leerTodo(() => supabase.from('facturas_emitidas').select('id,obra_id,numero,fecha,cliente_nombre,estado,drive_url').eq('marca', MARCA).not('drive_url', 'is', null).order('id')),
       porTrozos([...gente.keys()], (t) => supabase.from('documentos_laborales').select('id,empleado_id,tipo,titulo,periodo,estado,firmado_en,enviado_en,drive_url,anulado_en').in('empleado_id', t).order('id')),
