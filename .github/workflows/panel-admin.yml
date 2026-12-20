@@ -22,4 +22,4 @@ jobs:
       - name: Presupuesto de tamaño (entrada ≤ 150 kB gzip)
         working-directory: admin
         run: |
-          for f in assets/*.js; do n=$(gzip -9c "$f" | wc -c); echo "$f $n bytes gzip"; [ "$n" -le 153600 ] || { echo "Se pasa de 150 kB gzip (ERP escritorio, condición 2)."; exit 1; }; done
+          for f in assets/*.js; do n=$(gzip -9c "$f" | wc -c); echo "$f $n bytes gzip"; case "$f" in assets/rejilla-*) max=266240;; *) max=153600;; esac; [ "$n" -le "$max" ] || { echo "$f se pasa de $((max/1024)) kB gzip (ERP escritorio, condición 2; rejilla diferida de AG Grid: 260 kB, MEM-015 §8)."; exit 1; }; done
