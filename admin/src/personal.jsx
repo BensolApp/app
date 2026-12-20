@@ -89,7 +89,9 @@ export function Personal({ foco, vista, base, sel, setSel }) {
     try { setGps(await funcion('geo_recordar', {})); } catch (e) { setGps({ error: e.message }); }
   };
   useEffect(() => { cargar(); }, []);
-  useEffect(() => { if (d && d.gente.some((e) => e.id === foco)) setSel(foco); }, [foco, d]);   // «@persona» con el módulo ya abierto
+  // «@persona» con el módulo ya abierto: se aplica una vez por foco (recargar d no deshace la elección)
+  const focoAplicado = useRef(null);
+  useEffect(() => { if (d && foco !== focoAplicado.current && d.gente.some((e) => e.id === foco)) { focoAplicado.current = foco; setSel(foco); } }, [foco, d]);
 
   const filas = useMemo(() => (d ? d.gente.map((e) => {
     const docs = d.docs.filter((x) => x.empleado_id === e.id);
@@ -118,7 +120,7 @@ export function Personal({ foco, vista, base, sel, setSel }) {
   return (
     <div class="personal">
       {aviso && <div class="aviso sin-red" role="status">{aviso}</div>}
-      {vista === 'documentos' ? <DocumentosLaborales docs={d.docs} nombre={nombre} inicial={foco === 'pendientes' ? 'pendiente_trabajador' : ''} />
+      {vista === 'documentos' ? <DocumentosLaborales key={foco === 'pendientes' ? 'p' : 't'} docs={d.docs} nombre={nombre} inicial={foco === 'pendientes' ? 'pendiente_trabajador' : ''} />
         : vista === 'epis' ? <>
           {d.reponer.length > 0 && (
             <div class="aviso aviso-error" role="alert">
