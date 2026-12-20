@@ -34,7 +34,8 @@ export function Planificacion({ base, vista }) {
 
 // ---------- Gantt ----------
 const ESCALAS = { dias: 22, semanas: 8, meses: 3 };
-function Gantt({ base }) {
+// Con obra: solo esa obra (pestaña Planificación de la ficha, R3), con o sin cerrar.
+export function Gantt({ base, obra }) {
   const [fases, setFases] = useState(null);
   const [todas, setTodas] = useState(false);
   const [escala, setEscala] = useState('semanas');
@@ -43,10 +44,10 @@ function Gantt({ base }) {
   const [hecho, setHecho] = useState('');
   const [fijar, setFijar] = useState(null);    // obra que se va a fijar
   const [arr, setArr] = useState(null);        // arrastre en curso { id, modo, x0, d }
-  const cargar = () => leer(supabase.from('v_gantt_fases').select('*').order('numero', { ascending: false }).order('orden'))
+  const cargar = () => leer((obra ? supabase.from('v_gantt_fases').select('*').eq('obra_id', obra) : supabase.from('v_gantt_fases').select('*')).order('numero', { ascending: false }).order('orden'))
     .then(setFases).catch((e) => { setAviso(msg(e)); setFases([]); });
   useEffect(() => { cargar(); }, []);
-  const deBensol = useMemo(() => new Set(base.obras.filter((o) => todas || ['planificada', 'en_curso'].includes(o.estado)).map((o) => o.id)), [base, todas]);
+  const deBensol = useMemo(() => new Set(base.obras.filter((o) => (obra ? o.id === obra : todas || ['planificada', 'en_curso'].includes(o.estado))).map((o) => o.id)), [base, todas, obra]);
   const ver = useMemo(() => (fases || []).filter((f) => deBensol.has(f.obra_id)), [fases, deBensol]);
   const px = ESCALAS[escala];
   const rango = useMemo(() => {
@@ -109,12 +110,13 @@ function Gantt({ base }) {
     <div class="gantt-pant">
       <div class="filtros">
         <div class="segmentos" role="group" aria-label="Escala">{Object.keys(ESCALAS).map((k) => <button class={escala === k ? 'on' : ''} onClick={() => setEscala(k)}>{k[0].toUpperCase() + k.slice(1)}</button>)}</div>
-        <label class="check"><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} /> Incluir obras cerradas</label>
+        {obra ? <a class="btn btn-ter btn-peq" href="#/planificacion/gantt">Ver todas las obras ›</a>
+          : <label class="check"><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} /> Incluir obras cerradas</label>}
         <span class="ayuda"><i class="g-ley-plan" /> plan · <i class="g-ley-base" /> línea base · <i class="g-ley-retraso" /> retrasada · arrastra la barra o sus extremos</span>
       </div>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       {hecho && <div class="aviso aviso-ok" role="status">{hecho}</div>}
-      {!fases ? <Esqueleto /> : !obras.length ? <div class="vacio">No hay fases en las obras en marcha.</div> : (
+      {!fases ? <Esqueleto /> : !obras.length ? <div class="vacio">{obra ? 'Esta obra no tiene fases. Se crean en la app, al dar de alta la obra con su categoría.' : 'No hay fases en las obras en marcha.'}</div> : (
         <div class="gantt-cuerpo">
           <div class="gantt" onPointerMove={mover} onPointerUp={soltar} onPointerCancel={() => setArr(null)}>
             <div class="gantt-fila gantt-cab">
