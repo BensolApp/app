@@ -90,7 +90,7 @@ export function Obras({ base }) {
           { id: 'cert', t: 'Certificado', f: (o) => eur(o.certificado), v: (o) => n(o.certificado), cls: 'num c-imp', suma: true },
           { id: 'avance', t: 'Avance', f: (o) => <Avance p={avanceCert(o)} />, v: avanceCert, cls: 'c-avance' },
           { id: 'gastado', t: 'Gastado', f: (o) => eur(o.gastado), v: (o) => n(o.gastado), cls: 'num c-imp', suma: true, oculta: true },
-          { id: 'mdev', t: 'Margen devengado', f: (o) => <span class={n(o.margen_devengado) < 0 ? 'falta' : ''}>{pct(o.margen_devengado_pct)}</span>, v: (o) => n(o.margen_devengado_pct), cls: 'num c-numero' },
+          { id: 'mdev', t: 'Margen devengado', f: (o) => <span class={perdidas(o) ? 'falta' : ''}>{pct(o.margen_devengado_pct)}</span>, v: (o) => n(o.margen_devengado_pct), cls: 'num c-numero' },
           { id: 'avisos', t: 'Avisos', f: (o) => <span class="avisos"><Avisos m={o} corto /></span>, v: (o) => textoAvisos(o), cls: 'c-avisos' },
         ]} />
     </>
@@ -117,16 +117,18 @@ const ESTADO_CERT = { borrador: ['Borrador', 'av'], emitida: ['Emitida', 'in'], 
 const estadoCert = (e, facturada) => (facturada && e === 'emitida' ? ['Facturada', 'ok'] : ESTADO_CERT[e] || [String(e || '—').replace(/_/g, ' '), 'gr']);
 const EstadoCert = ({ e, facturada }) => { const [t, tono] = estadoCert(e, facturada); return <Estado tono={tono}>{t}</Estado>; };
 
+// Pérdidas solo si ya hay ingreso devengado (sin certificar, el gasto aún no es pérdida)
+const perdidas = (m) => n(m.ingreso_devengado) > 0 && n(m.margen_devengado) < 0;
 const Avisos = ({ m, corto }) => (
   <>
-    {n(m.margen_devengado) < 0 && <span class="chip chip-ko">pérdidas{corto ? '' : ` · ${eur(m.margen_devengado)}`}</span>}
+    {perdidas(m) && <span class="chip chip-ko">pérdidas{corto ? '' : ` · ${eur(m.margen_devengado)}`}</span>}
     {n(m.dias_sin_coste) > 0 && <span class="chip chip-aviso" title={`${m.dias_sin_coste} días con horas sin coste por hora`}>sin coste/h · {m.dias_sin_coste} d</span>}
     {m.mano_obra_completa === false && !(n(m.dias_sin_coste) > 0) && <span class="chip chip-aviso">mano de obra incompleta{corto ? '' : ` (${num(m.horas_sin_coste, 1)} h sin coste/hora)`}</span>}
     {Number(m.pendiente_aprobar) > 0 && <span class="chip chip-aviso">AD/PC pendiente{corto ? '' : ` de confirmar · ${eur(m.pendiente_aprobar)}`}</span>}
     {Number(m.partidas_sin_importe) > 0 && <span class="chip chip-aviso">{m.partidas_sin_importe} sin importe</span>}
   </>
 );
-const textoAvisos = (m) => [n(m.margen_devengado) < 0 && 'pérdidas', n(m.dias_sin_coste) > 0 && 'sin coste/h', m.mano_obra_completa === false && 'mano de obra incompleta', Number(m.pendiente_aprobar) > 0 && 'AD/PC pendiente', Number(m.partidas_sin_importe) > 0 && 'sin importe'].filter(Boolean).join(' ');
+const textoAvisos = (m) => [perdidas(m) && 'pérdidas', n(m.dias_sin_coste) > 0 && 'sin coste/h', m.mano_obra_completa === false && 'mano de obra incompleta', Number(m.pendiente_aprobar) > 0 && 'AD/PC pendiente', Number(m.partidas_sin_importe) > 0 && 'sin importe'].filter(Boolean).join(' ');
 
 // Cabecera de ERP de la ficha (R3): datos, avance, 6 cifras, acciones y pestañas con contador.
 const H = { count: 'exact', head: true };
@@ -145,12 +147,12 @@ export function Obra({ base, id, pestana }) {
       leer(supabase.rpc('obra_venta', { p_marca: MARCA }).eq('obra_id', id).maybeSingle()),
     ]).then(([mg, v]) => setM({ ...(mg || {}), venta: v || {} })).catch((e) => { setAviso(msg(e)); setM({ venta: {} }); });
     Promise.all([
-      leer(supabase.from('obra_fases').select('id,pct,no_aplica,inicio,fin').eq('obra_id', id)),
-      leer(supabase.from('obra_empleados').select('empleado_id,principal').eq('obra_id', id)),
-      contar(supabase.from('obra_partidas').select('id', H).eq('obra_id', id)),
-      contar(supabase.from('teso_gasto_lineas').select('id, gasto:teso_gastos!inner(marca)', H).eq('obra_id', id).eq('gasto.marca', MARCA)),
-      contar(supabase.from('certificaciones').select('id', H).eq('obra_id', id).eq('marca', MARCA)),
-      contar(supabase.from('obra_documentos').select('id', H).eq('obra_id', id)),
+      leer(supabase.from('obra_fases').select('id,pct,no_aplica,inicio,fin').eq('obra_id', id)).catch(() => []),
+      leer(supabase.from('obra_empleados').select('empleado_id,principal').eq('obra_id', id)).catch(() => []),
+      contar(supabase.from('obra_partidas').select('id', H).eq('obra_id', id)).catch(() => null),
+      contar(supabase.from('teso_gasto_lineas').select('id, gasto:teso_gastos!inner(marca)', H).eq('obra_id', id).eq('gasto.marca', MARCA)).catch(() => null),
+      contar(supabase.from('certificaciones').select('id', H).eq('obra_id', id).eq('marca', MARCA)).catch(() => null),
+      contar(supabase.from('obra_documentos').select('id', H).eq('obra_id', id)).catch(() => null),
     ]).then(([fases, eq, np, nc, ncert, nd]) => {
       const fs = fases.filter((f) => !f.no_aplica);
       setCab({ fases: fs, jefe: jefeDeObra(eq, base.empleados), n: { presupuesto: np, compras: nc, certificaciones: ncert, planificacion: fs.length, documentos: nd } });
@@ -214,7 +216,7 @@ function Cifras({ m }) {
         <div><dt>Certificado</dt><dd>{eur(m.certificado)}</dd></div>
         <div><dt>Pendiente de certificar</dt><dd>{eur(m.pendiente_certificar)}</dd></div>
         <div><dt>Gastado</dt><dd>{eur(m.gastado)}</dd></div>
-        <div><dt>Margen devengado</dt><dd class={n(m.margen_devengado) < 0 ? 'falta' : ''}>{pct(m.margen_devengado_pct)} <small>{eur(m.margen_devengado)}</small></dd></div>
+        <div><dt>Margen devengado</dt><dd class={perdidas(m) ? 'falta' : ''}>{pct(m.margen_devengado_pct)} <small>{eur(m.margen_devengado)}</small></dd></div>
         <div title="Gastado menos coste previsto de toda la obra"><dt>Gastado − coste previsto</dt><dd class={desv > 0 ? 'falta' : ''}>{desv == null ? '—' : (desv > 0 ? '+' : '') + eur(desv)}</dd></div>
       </dl>
     </>
@@ -314,7 +316,7 @@ function Alertas({ id, m, caps }) {
   const pend = n(v.pendiente_aprobar ?? m.pendiente_aprobar);
   const sinImp = n(v.partidas_sin_importe ?? m.partidas_sin_importe);
   const al = [];
-  if (n(m.margen_devengado) < 0) al.push(['ko', `Margen devengado negativo: ${eur(m.margen_devengado)}`, `${pct(m.margen_devengado_pct)} sobre lo devengado`, `#/obra/${id}/coste`]);
+  if (perdidas(m)) al.push(['ko', `Margen devengado negativo: ${eur(m.margen_devengado)}`, `${pct(m.margen_devengado_pct)} sobre lo devengado`, `#/obra/${id}/coste`]);
   (caps || []).filter((c) => c.objetivo > 0 && c.mo + c.gastos > c.objetivo).forEach((c) => al.push(['ko', `${c.capitulo}: coste ${pct(Math.round((100 * (c.mo + c.gastos)) / c.objetivo))} del objetivo`, `desviación ${eur(c.mo + c.gastos - c.objetivo)}`, `#/obra/${id}/coste`]));
   if (n(m.dias_sin_coste) > 0 || m.mano_obra_completa === false) al.push(['av', `Horas sin coste por hora${n(m.dias_sin_coste) > 0 ? ` en ${m.dias_sin_coste} ${Number(m.dias_sin_coste) === 1 ? 'día' : 'días'}` : ''}`, `${num(m.horas_sin_coste, 1)} h: la mano de obra real sale por debajo`, '#/personal']);
   if (sinImp > 0) al.push(['av', `${sinImp} ${sinImp === 1 ? 'partida' : 'partidas'} sin importe`, 'no suman a la venta', `#/obra/${id}/presupuesto`]);
@@ -825,8 +827,11 @@ function Documentos({ id }) {
   }, [id]);
   const abrir = async (x) => {
     setAviso('');
+    // La ventana se abre dentro del clic (Safari bloquea window.open tras un await)
+    const w = window.open('', '_blank');
     const { data, error } = await supabase.storage.from('obra-docs').createSignedUrl(x.ruta, 600);
-    if (error || !data) setAviso(msg(error || 'No se pudo abrir el documento.')); else window.open(data.signedUrl, '_blank', 'noopener');
+    if (error || !data) { if (w) w.close(); setAviso(msg(error || 'No se pudo abrir el documento.')); }
+    else if (w) { w.opener = null; w.location = data.signedUrl; } else window.open(data.signedUrl, '_blank', 'noopener');
   };
   useTeclas({ enter: () => { const x = porId(filas, sel); if (x) abrir(x); } }, [filas, sel]);
   return (
