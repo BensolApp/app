@@ -3,14 +3,16 @@
 //  · rol de una persona: empleados.update({ rol }) (como «Guardar» de la ficha de empleado en la app; RLS es_admin()
 //    y el disparador d11 copia el rol a usuario_marcas). Antes de escribir se vuelve a leer quién es administrador:
 //    nadie se quita a sí mismo la administración y BENSOL nunca se queda sin ningún administrador.
-//  · permisos por módulo: insertar / borrar filas de usuario_permisos (RLS private.es_admin_marca).
-//  · reglas de banco: teso.borrar('reglas', id), la misma que «Quitar» en la app (RLS es_admin()).
+//  · permisos por módulo: upsert (sin duplicar al reintentar) / borrar filas de usuario_permisos (RLS private.es_admin_marca).
+//  · reglas de banco: borrar la fila de teso_reglas, como «Quitar» en la app (teso.borrar; RLS es_admin()).
+//  Los borrados piden la fila borrada: si no vuelve ninguna (RLS), es un error, no un «hecho».
+//  En la base, etapa190 (sql/) impide también quitarse la administración o dejar la marca sin administrador.
 // Auditoría y catálogos, solo lectura. Se carga aparte (import() desde app.jsx).
-import { useEffect, useMemo, useState } from 'preact/hooks';
-import { supabase, teso, MARCA, leer } from './datos.js';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { supabase, teso, MARCA, leer, leerTodo } from './datos.js';
 import { fecha, porId, nombreObra } from './util.js';
 import { Dato, Dividido, Esqueleto, Estado, Vacio } from './comun.jsx';
-import { TablaPro } from './tablapro.jsx';
+import { TablaPro, descargarCsv } from './tablapro.jsx';
 import { TABLAS, ACCION, detalleAud } from './obra.jsx';
 
 export const PESTANAS = [['usuarios', 'Usuarios y permisos'], ['auditoria', 'Auditoría'], ['reglas', 'Reglas de banco'], ['catalogos', 'Catálogos']];
@@ -75,7 +77,7 @@ function Usuarios({ yo }) {
             { id: 'extra', t: 'Permisos', f: (e) => (e.rol === 'admin' ? 'Todos' : extra(e) || '—'), v: (e) => (e.rol === 'admin' ? 'Todos' : extra(e)), cls: 'num c-numero' },
             { id: 'estado', t: 'Estado', f: (e) => { const [t, s] = estado(e); return <Estado tono={t}>{s}</Estado>; }, v: (e) => estado(e)[1], cls: 'c-media', agrupar: true },
           ]} />
-        <aside class="detalle">{p ? <FichaUsuario key={p.id} p={p} d={d} yo={yo} alGuardar={(t) => { setAviso(['ok', t]); return cargar(); }} alFallar={(t) => setAviso(['ko', t])} /> : <div class="vacio">Elige una persona.</div>}</aside>
+        <aside class="detalle">{p ? <FichaUsuario key={p.id} p={p} d={d} yo={yo} alGuardar={(t) => { setAviso(['ok', t]); return cargar(); }} alFallar={(t) => { setAviso(['ko', t]); return cargar().then(() => setAviso(['ko', t])); }} /> : <div class="vacio">Elige una persona.</div>}</aside>
       </Dividido>
     </>
   );
@@ -105,23 +107,31 @@ function FichaUsuario({ p, d, yo, alGuardar, alFallar }) {
     setBloqueo('');
     setConfirmar({ tipo: 'permisos', texto: `Permisos de ${nombre} en ${MARCA}:`, lista: [...anadir.map((k) => '+ ' + txtPermiso(k)), ...quitar.map((k) => '− ' + txtPermiso(k))] });
   };
+  const ocupado = useRef(false);   // dos clics seguidos no escriben dos veces
   const hacer = async () => {
-    const c = confirmar; setConfirmar(null); setBusy(true);
+    if (ocupado.current || !confirmar) return;
+    ocupado.current = true;
+    const c = confirmar; setBusy(true);
     try {
       if (c.tipo === 'rol') {
         // Se vuelve a comprobar con quién es administrador ahora mismo (otra pestaña u otra persona pudo cambiarlo)
         const ahora = await leer(supabase.from('empleados').select('id,rol,activo,fecha_baja,user_id').eq('marca', MARCA).eq('rol', 'admin'));
         const b = bloqueoRol({ ...p, rol: ahora.some((e) => e.id === p.id) ? 'admin' : 'otro' }, rol, ahora, yo);
-        if (b) { setBloqueo(b); setBusy(false); return; }
+        if (b) { setBloqueo(b); setConfirmar(null); setBusy(false); ocupado.current = false; return; }
         await leer(supabase.from('empleados').update({ rol }).eq('id', p.id).select('id,rol').single());
         await alGuardar(`Rol de ${nombre} cambiado a ${ROLES[rol]}.`);
       } else {
-        if (anadir.length) await leer(supabase.from('usuario_permisos').insert(anadir.map((k) => { const [modulo, accion] = k.split('|'); return { user_id: p.user_id, marca: MARCA, modulo, accion }; })));
-        for (const k of quitar) { const [modulo, accion] = k.split('|'); await leer(supabase.from('usuario_permisos').delete().eq('user_id', p.user_id).eq('marca', MARCA).eq('modulo', modulo).eq('accion', accion)); }
+        // upsert sin pisar: si un intento anterior se quedó a medias, reintentar no duplica ni falla
+        if (anadir.length) await leer(supabase.from('usuario_permisos').upsert(anadir.map((k) => { const [modulo, accion] = k.split('|'); return { user_id: p.user_id, marca: MARCA, modulo, accion }; }), { onConflict: 'user_id,marca,modulo,accion', ignoreDuplicates: true }));
+        for (const k of quitar) {
+          const [modulo, accion] = k.split('|');
+          const r = await leer(supabase.from('usuario_permisos').delete().eq('user_id', p.user_id).eq('marca', MARCA).eq('modulo', modulo).eq('accion', accion).select('user_id'));
+          if (!r || !r.length) throw new Error(`no se ha podido quitar «${txtPermiso(k)}»: sin permiso`);
+        }
         await alGuardar(`Permisos de ${nombre} guardados.`);
       }
-    } catch (e) { alFallar('No se pudo guardar: ' + msg(e)); }
-    setBusy(false);
+    } catch (e) { await alFallar('No se pudo guardar: ' + msg(e)); }
+    setConfirmar(null); setBusy(false); ocupado.current = false;
   };
   const marcar = (k) => { setConfirmar(null); setMarcas((m) => { const n = new Set(m); n.has(k) ? n.delete(k) : n.add(k); return n; }); };
 
@@ -159,7 +169,7 @@ function FichaUsuario({ p, d, yo, alGuardar, alFallar }) {
       {confirmar && <div class="aviso aviso-confirmar" role="alertdialog" aria-label="Confirmar el cambio">
         <p>{confirmar.texto}</p>
         {confirmar.lista && <ul class="lista-bajas">{confirmar.lista.map((t) => <li>{t}</li>)}</ul>}
-        <div class="acciones"><button class="btn btn-pri" onClick={hacer}>Confirmar cambio</button><button class="btn btn-sec" onClick={() => setConfirmar(null)}>Cancelar</button></div>
+        <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={hacer}>{busy ? 'Guardando…' : 'Confirmar cambio'}</button><button class="btn btn-sec" disabled={busy} onClick={() => setConfirmar(null)}>Cancelar</button></div>
       </div>}
     </div>
   );
@@ -177,15 +187,31 @@ function Auditoria() {
   const [aviso, setAviso] = useState('');
   const [sel, setSel] = useState(null);
   useEffect(() => { leer(supabase.from('empleados').select('nombre,nombre_completo,user_id').eq('marca', MARCA).not('user_id', 'is', null)).then(setGente).catch(() => {}); }, []);
-  useEffect(() => {
-    let vivo = true;
-    setR(null); setAviso('');
-    let q = supabase.from('auditoria').select('id,tabla,registro_id,accion,cambios,usuario,en', { count: 'exact' }).eq('marca', MARCA);
+  // La misma consulta para la página y para exportar todo (orden estable: fecha y id)
+  const consulta = (opciones) => {
+    let q = supabase.from('auditoria').select('id,tabla,registro_id,accion,cambios,usuario,en', opciones).eq('marca', MARCA);
     if (f.tabla) q = q.eq('tabla', f.tabla);
     if (f.usuario === 'sistema') q = q.is('usuario', null); else if (f.usuario) q = q.eq('usuario', f.usuario);
     if (f.desde) q = q.gte('en', inicioDia(f.desde));
     if (f.hasta) q = q.lt('en', finDia(f.hasta));
-    q.order('en', { ascending: false }).order('id', { ascending: false }).range(pag * POR_PAGINA, pag * POR_PAGINA + POR_PAGINA - 1)
+    return q.order('en', { ascending: false }).order('id', { ascending: false });
+  };
+  // Exportar: todas las filas que cumplen los filtros (no solo la página) y los cambios completos
+  const [exportando, setExportando] = useState(false);
+  const exportarTodo = async () => {
+    if (exportando) return;
+    setExportando(true); setAviso('');
+    try {
+      const todas = await leerTodo(() => consulta());
+      descargarCsv('auditoria', [['Cuándo', 'Quién', 'Acción', 'Qué', 'Resumen', 'Cambios completos'],
+        ...todas.map((x) => [new Date(x.en).toLocaleString('es-ES'), quien(x.usuario), (ACCION[x.accion] || ['Cambio'])[0], TABLAS[x.tabla] || x.tabla.replace(/_/g, ' '), detalleAud(x), JSON.stringify(x.cambios || {})])]);
+    } catch (e) { setAviso('No se pudo exportar: ' + msg(e)); }
+    setExportando(false);
+  };
+  useEffect(() => {
+    let vivo = true;
+    setR(null); setAviso('');
+    consulta({ count: 'exact' }).range(pag * POR_PAGINA, pag * POR_PAGINA + POR_PAGINA - 1)
       .then(({ data, error, count }) => { if (!vivo) return; if (error) { setAviso('No se pudo cargar: ' + msg(error)); setR({ filas: [], total: 0 }); } else setR({ filas: data || [], total: count ?? (data || []).length }); });
     return () => { vivo = false; };
   }, [f, pag]);
@@ -216,8 +242,8 @@ function Auditoria() {
       </div>
       {aviso && <div class="aviso aviso-error" role="alert">{aviso}</div>}
       <Dividido>
-        <TablaPro id="ajustes-auditoria" filas={filas} sel={sel} onSel={setSel} vacio="Sin cambios con estos filtros."
-          pie={r && <>Página {pag + 1} de {paginas} · solo lectura: el registro no se puede modificar</>}
+        <TablaPro id="ajustes-auditoria" alExportar={exportarTodo} filas={filas} sel={sel} onSel={setSel} vacio="Sin cambios con estos filtros."
+          pie={r && <>Página {pag + 1} de {paginas} · «Exportar CSV» descarga los {total} cambios del filtro · solo lectura</>}
           cols={[
             { id: 'en', t: 'Cuándo', f: (x) => new Date(x.en).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }), v: (x) => x.en, cls: 'c-media' },
             { id: 'quien', t: 'Quién', f: (x) => <div class="trunc">{x.quien}</div>, v: (x) => x.quien, agrupar: true, cls: 'c-media' },
@@ -251,11 +277,16 @@ function Reglas({ base, recargar }) {
   useEffect(() => { setConfirmar(false); }, [sel]);
   const tercero = (x) => (porId(base.terceros, x.tercero_id) || {}).nombre || '';
   const obra = (x) => nombreObra(porId(base.obras, x.obra_id));
+  const ocupado = useRef(false);
   const quitar = async () => {
-    setConfirmar(false); setBusy(true);
-    try { await teso.borrar(supabase, 'reglas', r.id); setAviso(['ok', `Regla «${r.patron}» quitada.`]); setSel(null); await recargar(); }
-    catch (e) { setAviso(['ko', 'No se pudo quitar: ' + msg(e)]); }
-    setBusy(false);
+    if (ocupado.current) return;
+    ocupado.current = true; setBusy(true);
+    try {
+      const b = await leer(supabase.from('teso_reglas').delete().eq('id', r.id).select('id'));
+      if (!b || !b.length) throw new Error('sin permiso');
+      setAviso(['ok', `Regla «${r.patron}» quitada.`]); setSel(null); await recargar();
+    } catch (e) { setAviso(['ko', 'No se ha podido quitar: ' + msg(e)]); }
+    setConfirmar(false); setBusy(false); ocupado.current = false;
   };
   return (
     <>
@@ -284,7 +315,7 @@ function Reglas({ base, recargar }) {
               </div>
               {confirmar ? <div class="aviso aviso-confirmar" role="alertdialog" aria-label="Confirmar">
                 <p>¿Quitar la regla «{r.patron}»? Los movimientos ya clasificados no cambian; los nuevos dejarán de proponerse con ella.</p>
-                <div class="acciones"><button class="btn btn-pri" onClick={quitar}>Confirmar: quitar</button><button class="btn btn-sec" onClick={() => setConfirmar(false)}>Cancelar</button></div>
+                <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={quitar}>{busy ? 'Quitando…' : 'Confirmar: quitar'}</button><button class="btn btn-sec" disabled={busy} onClick={() => setConfirmar(false)}>Cancelar</button></div>
               </div> : <div class="acciones"><button class="btn btn-sec" disabled={busy} onClick={() => setConfirmar(true)}>Quitar regla</button></div>}
             </div>
           ) : <div class="vacio">Elige una regla.</div>}</aside>
