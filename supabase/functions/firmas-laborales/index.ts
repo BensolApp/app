@@ -8,6 +8,8 @@
 //   doc_subir     (admin) { empleado_id, tipo, titulo, periodo?, pdf_base64, avisar_correo?,
 //                   requiere_firma? (no en nóminas y SS), requiere_contrafirma? (contrato, prórroga, finiquito),
 //                   nombre_archivo?, periodo_mes? 'AAAA-MM', origen? }
+//   doc_subir_sistema  igual que doc_subir, sin sesión: cabecera x-envio-clave = ENVIO_DOCS_CLAVE (≥ 32);
+//                   queda subido por la ficha «Administración» y solo para las marcas de las que es admin.
 //   doc_url       { id, cual: original|p1|final|acuse } → URL firmada 120 s con nombre de descarga;
 //                   cada entrega queda en doc_acuses (visto / descargado).
 //   doc_firmar    { id, firma } (el propio empleado, tras abrirlo; comprueba el hash del original)
@@ -21,7 +23,7 @@
 //   drive_reintentar (cron, cabecera x-clave = AVISOS_CLAVE) sube los firmados sin drive_id.
 //
 // Textos legales: central bensol/03-rrhh-prl/BEN-RRHH-FO-001 y BEN-RRHH-FO-002.
-// SECRETOS: RESEND_API_KEY, AVISOS_CLAVE, GOOGLE_CLIENT_ID/SECRET/REFRESH_TOKEN
+// SECRETOS: RESEND_API_KEY, AVISOS_CLAVE, ENVIO_DOCS_CLAVE, GOOGLE_CLIENT_ID/SECRET/REFRESH_TOKEN
 //           (DRIVE_CARPETA_LABORAL opcional; por defecto la carpeta de Contratos de BENSOL).
 // DESPLIEGUE: verify_jwt false (sesión, marca y rol se validan aquí).
 // =============================================================================
@@ -246,12 +248,22 @@ Deno.serve(async (req) => {
     }
     return json({ ok: true, pendientes: (docs || []).length, subidos });
   }
-  const autorizacion = req.headers.get('Authorization') || '';
-  if (!autorizacion) return json({ error: 'Falta la sesión.' }, 401);
-  const comoUsuario = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: autorizacion } } });
-  const { data: { user } } = await comoUsuario.auth.getUser();
-  if (!user) return json({ error: 'Sesión no válida.' }, 401);
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+  const ENVIO = Deno.env.get('ENVIO_DOCS_CLAVE') || '';
+  const porSistema = ENVIO.length >= 32 && mismoTexto(req.headers.get('x-envio-clave') || '', ENVIO);
+  let user: { id: string } | null = null;
+  if (porSistema) {
+    // Envío automático sin sesión: actúa como la ficha «Administración» (solo doc_subir_sistema).
+    const { data: adm } = await db.from('empleados').select('user_id').eq('nombre', 'Administración').eq('rol', 'admin').not('user_id', 'is', null).limit(2);
+    if (adm?.length !== 1) return json({ error: 'No se encuentra la ficha de Administración.' }, 500);
+    user = { id: String(adm[0].user_id) };
+  } else {
+    const autorizacion = req.headers.get('Authorization') || '';
+    if (!autorizacion) return json({ error: 'Falta la sesión.' }, 401);
+    const comoUsuario = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: autorizacion } } });
+    user = (await comoUsuario.auth.getUser()).data.user;
+    if (!user) return json({ error: 'Sesión no válida.' }, 401);
+  }
   const { data: yo } = await db.from('empleados').select('id, rol, activo, nombre, nombre_completo').eq('user_id', user.id).maybeSingle();
   if (!yo || yo.activo === false) return json({ error: 'No se encuentra tu ficha de empleado.' }, 403);
   // Admin = rol admin + admin de la marca (usuario_marcas). Se comprueba siempre contra la marca del empleado.
@@ -269,6 +281,7 @@ Deno.serve(async (req) => {
   let b: Record<string, unknown> = {};
   try { b = await req.json(); } catch { /* vacío */ }
   const accion = String(b.accion || '');
+  if ((accion === 'doc_subir_sistema') !== porSistema) return json({ error: 'Acción no permitida.' }, 403);
   const ip = ipDe(req), ua = (req.headers.get('user-agent') || '').slice(0, 400);
 
   try {
@@ -336,7 +349,7 @@ Deno.serve(async (req) => {
     }
 
     // ---------------- documentos laborales
-    if (accion === 'doc_subir') {
+    if (accion === 'doc_subir' || accion === 'doc_subir_sistema') {
       const empId = String(b.empleado_id || ''), tipo = String(b.tipo || '');
       const titulo = String(b.titulo || '').trim().slice(0, 140), periodo = String(b.periodo || '').trim().slice(0, 20) || null;
       if (!UUID.test(empId) || !TIPOS[tipo] || !titulo) return json({ error: 'Faltan datos del documento.' }, 400);
