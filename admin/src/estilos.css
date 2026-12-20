@@ -303,21 +303,17 @@ a.tarjeta:hover { border-color: var(--l3); }
 .tarjeta .etq { font: 600 var(--f-xs) var(--texto); color: var(--t2); }
 .tarjeta-n { font: 600 24px/1.2 var(--titulo); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inicio, .obra, .contab, .gantt-pant, .carga { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.inicio-cuerpo { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--e-4); flex: 1; min-height: 0; }
+.inicio-cuerpo { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--e-4); flex: 1; min-height: 0; }
 .inicio-obras { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .inicio-obras h2, .bandeja h2 { margin-top: 0; }
-.bandeja ul, .campana-menu ul { list-style: none; margin: 0; padding: 0; }
+.bandeja ul { list-style: none; margin: 0; padding: 0; }
 .bandeja li { padding: var(--e-2) 0; border-bottom: 1px solid var(--l1); }
-.bandeja li a, .campana-menu li a { display: flex; justify-content: space-between; gap: var(--e-2); align-items: center; text-decoration: none; min-height: 32px; }
-.bandeja li a:hover span, .campana-menu li a:hover span { text-decoration: underline; }
+.bandeja li a { display: flex; justify-content: space-between; gap: var(--e-2); align-items: center; text-decoration: none; min-height: 32px; }
+.bandeja li a:hover span { text-decoration: underline; }
 .contador { display: inline-block; min-width: 22px; padding: 0 6px; border-radius: var(--r-pill); background: var(--tinta); color: #fff; font: 700 var(--f-xs)/20px var(--texto); text-align: center; }
-.campana { position: relative; }
 .ico-btn { position: relative; flex: none; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 1px solid var(--l2); border-radius: var(--r-0); background: var(--papel); color: var(--tinta); cursor: pointer; }
 .ico-btn:hover { border-color: var(--tinta); }
 .ico-btn .n { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--rojo); color: #fff; font: 700 11px/18px var(--texto); text-align: center; }
-.campana-menu { position: absolute; right: 0; top: 40px; z-index: 15; width: 340px; padding: var(--e-3); background: var(--papel); border: 1px solid var(--tinta); border-radius: var(--r-0); box-shadow: 0 8px 24px rgba(0, 0, 0, .12); }
-.campana-menu li { padding: var(--e-1) 0; border-bottom: 1px solid var(--l1); }
-.campana-menu > a { display: block; margin-top: var(--e-2); }
 .enlace-obra { display: block; text-decoration: none; font-weight: 700; }
 .enlace-obra:hover { text-decoration: underline; }
 .cab-obra { align-items: flex-end; flex-wrap: wrap; }
@@ -403,7 +399,6 @@ a.tarjeta:hover { border-color: var(--l3); }
 @media (max-width: 1100px) { .inicio-cuerpo, .contab-prev, .gantt-cuerpo { grid-template-columns: 1fr; } }
 @media (max-width: 900px) {
   .tarjeta-n { font-size: var(--f-l); }
-  .campana-menu { width: min(340px, calc(100vw - 32px)); right: -8px; top: 52px; }
   .ico-btn { width: 44px; height: 44px; }
   .gantt-etq { flex-basis: 150px; width: 150px; }
   .gantt-det { display: none; }
@@ -448,3 +443,25 @@ a.tarjeta:hover { border-color: var(--l3); }
 .ficha-cab .pestanas-obra { margin: 0 calc(-1 * var(--e-4)); padding: 0 var(--e-4); border-top: 1px solid var(--l1); border-bottom: 0; flex-wrap: nowrap; overflow-x: auto; }
 .ficha-cab .pestanas-obra a { white-space: nowrap; }
 .ficha-cab .pestanas-obra a { padding: 10px 0; }
+/* R2 · Panel y Bandeja (MEM-015) */
+.cab-acc { margin-left: auto; display: flex; gap: var(--e-2); align-items: center; }
+h2 .mas { float: right; font: 500 var(--f-xs)/1.8 var(--texto); color: var(--t2); text-decoration: none; }
+h2 .mas:hover { color: var(--tinta); text-decoration: underline; }
+.inicio .tarjetas { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.bandeja li .est { margin-top: 2px; }
+.c-estado { width: 116px; }
+.c-avisos { width: 176px; }
+.avisos { display: flex; flex-wrap: wrap; gap: 2px var(--e-1); }
+.avisos .chip + .chip { margin-left: 0; }
+.tabla .c-avisos .chip { white-space: nowrap; }
+.tabla-bandeja .c-tipo { width: 132px; }
+.tabla-bandeja .c-cuantos { width: 76px; }
+.tabla-bandeja .c-urg { width: 156px; }
+.tabla-bandeja .c-accion { width: 96px; }
+.tabla-bandeja .c-accion a { font-weight: 600; text-decoration: none; }
+.tabla-bandeja .c-accion a:hover { text-decoration: underline; }
+.tabla-bandeja .c-accion .btn { height: 24px; }
+@media (max-width: 900px) {
+  .cab-acc { margin-left: 0; width: 100%; }
+  .tabla-bandeja { min-width: 920px; }
+}

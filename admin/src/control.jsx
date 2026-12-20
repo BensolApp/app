@@ -11,20 +11,30 @@ export const MOTIVOS = {
   fuera_radio: 'Fuera del radio', sin_gps: 'Sin GPS', sin_obra: 'Sin obra', sin_conexion: 'Sin conexión (diferido)',
   mala_precision: 'GPS impreciso', por_otro: 'Fichado por otro',
 };
-const hora = (t) => (t ? new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '—');
-const dia = (t) => (t ? new Date(t).toLocaleDateString('es-ES', { weekday: 'short', day: '2-digit', month: '2-digit' }) : '');
+export const hora = (t) => (t ? new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '—');
+export const dia = (t) => (t ? new Date(t).toLocaleDateString('es-ES', { weekday: 'short', day: '2-digit', month: '2-digit' }) : '');
 const metros = (m) => (m == null ? '' : m >= 1000 ? (m / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' km' : m + ' m');
-const motivosDe = (f) => [f.geo_motivo, f.salida_geo_motivo].filter(Boolean);
+export const motivosDe = (f) => [f.geo_motivo, f.salida_geo_motivo].filter(Boolean);
 
 // v_fichajes_revision (migración G). Mientras no esté aplicada, se lee de fichajes
 // con el mismo contrato para poder trabajar (estado pendiente_validar).
-async function cargarCola(base) {
+export async function cargarCola(base) {
   const v = await supabase.from('v_fichajes_revision').select('*').order('entrada', { ascending: false }).limit(500);
   // validar_fichaje solo admite estado 'pendiente_validar': lo demás no se puede decidir aquí.
   if (!v.error) return v.data.filter((f) => f.estado === 'pendiente_validar');
   const r = await supabase.from('fichajes').select('*').eq('estado', 'pendiente_validar').order('entrada', { ascending: false }).limit(500);
   if (r.error) throw r.error;
   return r.data.map((f) => ({ ...f, nombre: (porId(base.empleados, f.empleado_id) || {}).nombre || '', obra: nombreObra(porId(base.obras, f.obra_id || f.geo_obra_id)) }));
+}
+
+// Aceptar o rechazar en bloque (Control horario y Bandeja): una llamada por fichaje; devuelve el resumen.
+export async function validarFichajes(ids, validar, comentario) {
+  let ok = 0; const fallos = [];
+  for (const id of ids) {
+    const r = await supabase.rpc('validar_fichaje', { p_id: id, p_validar: validar, p_comentario: comentario || null });
+    if (r.error) fallos.push(r.error.message); else ok++;
+  }
+  return `${ok} ${validar ? 'aceptado' : 'rechazado'}${ok === 1 ? '' : 's'}.` + (fallos.length ? ` ${fallos.length} con error: ${fallos[0]}` : '');
 }
 
 export function ControlHorario({ base }) {
@@ -58,13 +68,9 @@ export function ControlHorario({ base }) {
     setConfirmar(false);
     if (!validar && !coment.trim()) { setAviso('Para rechazar hay que escribir el motivo.'); document.getElementById('ch-coment')?.focus(); return; }
     setBusy(true); setAviso('');
-    let ok = 0; const fallos = [];
-    for (const id of objetivo) {
-      const r = await supabase.rpc('validar_fichaje', { p_id: id, p_validar: validar, p_comentario: coment.trim() || null });
-      if (r.error) fallos.push(r.error.message); else ok++;
-    }
+    const txt = await validarFichajes(objetivo, validar, coment.trim());
     setBusy(false); setComent(''); setMarcados(new Set());
-    setAviso(`${ok} ${validar ? 'aceptado' : 'rechazado'}${ok === 1 ? '' : 's'}.` + (fallos.length ? ` ${fallos.length} con error: ${fallos[0]}` : ''));
+    setAviso(txt);
     await cargar();
   };
   useTeclas({ arrowdown: () => mover(1), j: () => mover(1), arrowup: () => mover(-1), k: () => mover(-1), ' ': () => sel && marcar(sel), a: () => decidir(true), r: () => decidir(false) }, [lista, sel, marcados, coment, busy, confirmar]);
