@@ -347,12 +347,6 @@ a.tarjeta:hover { border-color: var(--l3); }
 .comparador td.trunc { max-width: 380px; }
 .confirmar { margin-top: var(--e-3); padding: var(--e-3); border: 1px solid var(--tinta); border-left: 3px solid var(--acento); border-radius: var(--r-0); }
 .seg-cert { margin-top: var(--e-4); width: fit-content; }
-.cert-lineas { margin-top: var(--e-2); max-height: 42vh; overflow: auto; border: 1px solid var(--l1); }
-.cert-lineas th { position: sticky; top: 0; background: var(--gris); font: 600 var(--f-xs) var(--texto); padding: var(--e-1); text-align: left; }
-.cert-lineas td { padding: 2px var(--e-1); }
-.cert-lineas td:first-child { max-width: 0; width: 45%; }
-.in-num { width: 84px; height: 32px; text-align: right; }
-.in-pct { width: 64px; }
 .borrador-cab { margin: var(--e-2) 0; padding: var(--e-3) var(--e-4); border: 2px dashed var(--ambar-o); background: var(--ambar-cl); color: var(--ambar-o); border-radius: var(--r-0); }
 .borrador-cab b { font: 600 var(--f-m) var(--titulo); }
 .modelos { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--e-5); }
@@ -502,3 +496,58 @@ h2 .mas:hover { color: var(--tinta); text-decoration: underline; }
   .ficha-cab .cab-obra { align-items: flex-start; }
   .resumen-izq .tabla .c-imp { width: 84px; } .resumen-izq .tabla .c-avance { width: 88px; } .resumen-izq .avance i { width: 30px; }
 }
+
+/* Hoja (R4, MEM-015 §8 opción B): AG Grid con los tokens del panel. Cifras tabulares a la derecha. */
+.hoja { min-width: 0; }
+.hoja-llena { display: flex; flex-direction: column; min-height: 0; }
+.hoja-llena .hoja-rejilla { flex: 1; min-height: 320px; }
+.hoja .ag-cell, .hoja .ag-header-cell { font-variant-numeric: tabular-nums; }
+.hoja .ag-header-cell-text { white-space: normal; line-height: 1.2; }
+.hoja .hoja-edit { background: var(--acento-cl); font-weight: 600; cursor: cell; }
+.hoja .hoja-exceso { background: var(--rojo-cl); color: var(--rojo); font-weight: 700; }
+.hoja .hoja-neg { color: var(--rojo); }
+.hoja .hoja-gris { color: var(--t3); }
+.hoja .hoja-aviso { color: var(--ambar-o); font-weight: 600; }
+.hoja .ag-row.hoja-cap { background: var(--gris); font-weight: 600; }
+.hoja .ag-row.hoja-sub { font-weight: 600; color: var(--t2); }
+.hoja .ag-row.hoja-sub .ag-cell { border-top: 1px solid var(--l3); }
+.hoja .ag-grid-pinned-bottom-rows-container .ag-row { font-weight: 700; background: var(--papel); border-top: 2px solid var(--tinta); }
+.hoja-pie { display: flex; justify-content: flex-end; padding-top: var(--e-2); }
+.hoja-caja { display: flex; flex-direction: column; min-height: 0; gap: 0; }
+.hoja-caja .hoja { flex: 1; min-height: 0; }
+.hoja-sec { margin-top: var(--e-2); }
+.tpie { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--e-2); padding: var(--e-2) 0; color: var(--t2); font-size: var(--f-xs); }
+
+/* Vista previa de la certificación: papel blanco también en oscuro (se imprime) */
+.vista-previa { position: fixed; inset: 0; z-index: 1000; overflow: auto; background: rgba(20, 20, 20, .55); padding: var(--e-4); }
+.vp-barra { max-width: 1000px; margin: 0 auto var(--e-2); display: flex; justify-content: space-between; align-items: center; gap: var(--e-2); padding: var(--e-2) var(--e-3); background: var(--papel); border-radius: var(--r-1); }
+.vp-doc { max-width: 1000px; margin: 0 auto; background: #fff; color: #1a1a1a; padding: 32px 40px; border-radius: var(--r-1); }
+.vp-doc header { display: flex; align-items: center; gap: var(--e-5); padding-bottom: var(--e-3); border-bottom: 2px solid #1a1a1a; margin-bottom: var(--e-3); }
+.vp-doc header img { height: 40px; }
+.vp-doc .sub, .vp-doc .datos dt { color: #55574f; }
+.vp-tabla, .vp-resumen { width: 100%; border-collapse: collapse; margin-top: var(--e-4); font-size: 12px; }
+.vp-tabla th { text-align: left; font-weight: 600; border-bottom: 1px solid #1a1a1a; padding: 4px; }
+.vp-tabla td { padding: 3px 4px; border-bottom: 1px solid #ececea; }
+.vp-tabla .num, .vp-resumen .num { text-align: right; white-space: nowrap; }
+.vp-cap td { font-weight: 700; background: #f2f2f2; }
+.vp-sub td { font-weight: 600; }
+.vp-resumen { width: 360px; margin-left: auto; }
+.vp-resumen td { padding: 4px; border-bottom: 1px solid #ececea; }
+.vp-total td { font-weight: 700; border-bottom: 2px solid #fabf10; }
+@media (max-width: 900px) { .vista-previa { padding: var(--e-2); } .vp-doc { padding: 16px; overflow-x: auto; } .vp-resumen { width: 100%; } }
+@media print {
+  body * { visibility: hidden; }
+  .vista-previa, .vista-previa * { visibility: visible; }
+  .vista-previa { position: absolute; inset: 0; background: #fff; padding: 0; overflow: visible; }
+  .vp-doc { padding: 0; max-width: none; }
+  .no-imprimir { display: none; }
+}
+/* Con hoja debajo la página crece y baja con la rueda; la lista y la ficha, a una altura fija */
+.obra-cuerpo.con-hoja { flex: none; }
+.con-hoja > .dividido { flex: none; height: max(460px, calc(100vh - 380px)); }
+.con-hoja-cert > .dividido { height: clamp(380px, 52vh, 560px); }
+.hoja-barra { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--e-2) var(--e-4); margin: var(--e-5) 0 var(--e-2); border-bottom: 1px solid var(--tinta); padding-bottom: var(--e-2); }
+.hoja-barra h2 { margin: 0; padding: 0; border: 0; }
+.hoja-barra .acciones { margin: 0; }
+.hoja-barra .confirmar { flex-basis: 100%; }
+.principal:has(.con-hoja) { overflow: auto; }

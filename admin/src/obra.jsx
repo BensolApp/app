@@ -2,12 +2,14 @@
 // certificaciones (X5, MEM-009). Ruta: #/obra/<id>/<pestaña>. Solo Administración (RLS).
 // Lo emitido no se edita nunca (regla 7): se regulariza en la certificación siguiente.
 import { useEffect, useMemo, useState } from 'preact/hooks';
+import { createPortal } from 'preact/compat';
 import { supabase, leer, MARCA } from './datos.js';
 import { eur, fecha, pct, num, nombreObra, porId, hoyIso, mesTxt, trimestre } from './util.js';
 import { Dato, Campo, Esqueleto, Dividido, Visor, urlVisor, EnlaceDrive, useTeclas, Kpi, Estado, Vacio } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
 import { Lineas } from './grafico.jsx';
 import { Gantt } from './planificacion.jsx';
+import { Hoja, numEs } from './hoja.jsx';
 
 export const PESTANAS = [['resumen', 'Resumen'], ['presupuesto', 'Presupuesto'], ['coste', 'Coste'], ['mano-obra', 'Mano de obra'], ['compras', 'Compras y gastos'], ['certificaciones', 'Certificaciones'], ['planificacion', 'Planificación'], ['documentos', 'Documentos'], ['historial', 'Historial']];
 const CLASE = { adicional: 'AD', contradictorio: 'PC' };
@@ -16,6 +18,80 @@ const vigente = (p) => p.clase === 'contrato' || (p.aprobado && (p.clase === 'ad
 const pendiente = (p) => p.clase !== 'contrato' && !p.aprobado;
 const importe = (p) => (n(p.medicion) != null && n(p.precio) != null ? Math.round(n(p.medicion) * n(p.precio) * 100) / 100 : null);
 const msg = (e) => (e && e.message) || String(e);
+const r2 = (x) => Math.round(x * 100) / 100;
+
+// ---------- Hojas (R4, MEM-015): filas por capítulo con subtotal y fila de total ----------
+const f3 = (p) => (p.value == null ? '' : num(p.value, 3));
+const fe = (p) => (p.value == null ? '' : eur(p.value));
+const fp = (p) => (p.value == null ? '' : pct(Math.round(p.value * 10) / 10));
+// a la derecha sin el tipo «rightAligned» (traería el editor numérico, que no admite la coma)
+const NUM = { width: 96, der: true };
+const porCapitulo = (partidas, fila, sumas) => {
+  const filas = [];
+  const total = { id: 'total', _total: true, resumen: 'Total' };
+  sumas.forEach((k) => (total[k] = 0));
+  let sub = null;
+  for (const p of partidas) {
+    if (!sub || sub.cap !== p.capitulo) {
+      sub = { id: 's:' + p.capitulo, _tipo: 'sub', cap: p.capitulo, resumen: 'Total ' + p.capitulo };
+      sumas.forEach((k) => (sub[k] = 0));
+      filas.push({ id: 'c:' + p.capitulo, _tipo: 'cap', resumen: p.capitulo }, sub);
+    }
+    const r = fila(p);
+    sumas.forEach((k) => { sub[k] = r2(sub[k] + (r[k] || 0)); total[k] = r2(total[k] + (r[k] || 0)); });
+    filas.splice(filas.length - 1, 0, r);
+  }
+  return { filas, total };
+};
+
+// Presupuesto (solo lectura): importe solo de lo vigente; AD/PC sin aprobar en gris
+const COLS_PRES = [
+  { field: 'codigo', headerName: 'Código', width: 80 },
+  { field: 'resumen', headerName: 'Resumen', flex: 1, minWidth: 170, tooltipField: 'resumen', colSpan: (p) => (p.data._tipo ? 5 : 1) },
+  { field: 'clase_txt', headerName: 'Clase', width: 120, cellClass: (p) => (p.data.pendiente ? 'hoja-aviso' : '') },
+  { field: 'unidad', headerName: 'Ud', width: 52 },
+  { field: 'medicion', headerName: 'Medición', ...NUM, valueFormatter: f3 },
+  { field: 'precio', headerName: 'Precio', ...NUM, valueFormatter: fe },
+  { field: 'importe', headerName: 'Importe', ...NUM, width: 120, valueFormatter: fe, cellClass: (p) => (p.data.vigente === false ? 'hoja-gris' : '') },
+  { field: 'objetivo', headerName: 'Coste objetivo', ...NUM, width: 120, valueFormatter: fe },
+  { field: 'margen', headerName: 'Margen', ...NUM, width: 86, valueFormatter: fp },
+];
+const filasPres = (partidas) => porCapitulo(partidas, (x) => ({
+  id: x.id, codigo: x.codigo, resumen: x.resumen, unidad: x.unidad, medicion: n(x.medicion), precio: n(x.precio),
+  clase_txt: x.clase === 'contrato' ? 'Contrato' : `${CLASE[x.clase]} · ${x.aprobado ? 'aprobado' : 'pendiente'}`, pendiente: pendiente(x), vigente: vigente(x),
+  importe: vigente(x) ? importe(x) : null, objetivo: vigente(x) && x.coste_objetivo != null ? r2((n(x.medicion) || 0) * n(x.coste_objetivo)) : null,
+  margen: n(x.precio) && x.coste_objetivo != null ? (100 * (n(x.precio) - n(x.coste_objetivo))) / n(x.precio) : null,
+}), ['importe', 'objetivo']);
+
+// Certificación: cantidad (o %) a origen por partida, frente a la certificación anterior
+const colsCert = (editable) => [
+  { field: 'codigo', headerName: 'Código', width: 72, pinned: 'left' },
+  { field: 'resumen', headerName: 'Partida', flex: 1, minWidth: 160, tooltipField: 'resumen', colSpan: (p) => (p.data._tipo ? 5 : 1) },
+  { field: 'unidad', headerName: 'Ud', width: 48 },
+  { field: 'medicion', headerName: 'Medición', ...NUM, valueFormatter: f3 },
+  { field: 'precio', headerName: 'Precio', ...NUM, valueFormatter: fe },
+  { field: 'ant', headerName: 'Anterior', ...NUM, valueFormatter: f3 },
+  { field: 'cant', headerName: 'A origen', ...NUM, valueFormatter: f3, editable, cellClass: (p) => (p.data.exceso ? 'hoja-exceso' : '') },
+  { field: 'pct', headerName: '% a origen', ...NUM, valueFormatter: fp, editable: editable && ((p) => !!p.data.medicion), cellClass: (p) => (p.data.exceso ? 'hoja-exceso' : '') },
+  { field: 'mes', headerName: 'Este mes', ...NUM, valueFormatter: f3, cellClass: (p) => (p.value < 0 ? 'hoja-neg' : '') },
+  { field: 'imp_mes', headerName: 'Importe mes', ...NUM, width: 112, valueFormatter: fe, cellClass: (p) => (p.value < 0 ? 'hoja-neg' : '') },
+  { field: 'imp_origen', headerName: 'Importe a origen', ...NUM, width: 120, valueFormatter: fe },
+];
+// cant / antes: Map partida → cantidad a origen (esta y la anterior); precio: el de la línea si ya existe
+const filasCert = (partidas, cant, antes, precioDe = (p) => n(p.precio)) => porCapitulo(partidas, (p) => {
+  const q = cant.has(p.id) ? cant.get(p.id) : null;
+  const a = antes.has(p.id) ? antes.get(p.id) : null;
+  const pr = precioDe(p) || 0;
+  const med = n(p.medicion);
+  const io = q == null ? 0 : r2(q * pr), ia = a == null ? 0 : r2(a * pr);
+  return {
+    id: p.id, codigo: p.codigo, resumen: p.resumen, unidad: p.unidad, medicion: med, precio: precioDe(p), ant: a, cant: q,
+    pct: med && q != null ? (100 * q) / med : null, mes: q == null && a == null ? null : (q || 0) - (a || 0),
+    imp_mes: r2(io - ia), imp_origen: io, exceso: med != null && q != null && q > med + 1e-9,
+  };
+}, ['imp_mes', 'imp_origen']);
+const COLS_CERT_ED = colsCert(true), COLS_CERT_LEC = colsCert(false);
+const mapaCant = (lineas) => new Map(lineas.map((l) => [l.partida_id, n(l.cantidad_origen)]));
 
 // Presupuesto de la obra: capítulos, partidas (sin precio) y precios (vista solo para quien ve costes)
 async function cargarPresupuesto(obra) {
@@ -343,6 +419,7 @@ function Presupuesto({ id, m, recargar }) {
   useEffect(() => { if (filas && !filas.some((p) => p.id === sel)) setSel((filas[0] || {}).id || null); }, [filas]);
   const p = porId(filas, sel);
   const total = (filas || []).filter(vigente).reduce((a, x) => a + (importe(x) || 0), 0);
+  const hojaP = useMemo(() => filasPres(filas || []), [filas]);
   const hacer = async (fn, ok) => {
     setBusy(true); setAviso(''); setHecho('');
     try { const r = await fn(); setHecho(ok(r)); await cargar(); recargar(); } catch (e) { setAviso(msg(e)); }
@@ -351,7 +428,7 @@ function Presupuesto({ id, m, recargar }) {
   const doCongelar = (e) => { e.preventDefault(); if (!congelar.trim()) return; hacer(() => leer(supabase.rpc('obra_presupuesto_congelar', { p_obra: id, p_motivo: congelar.trim() })), (v) => { setCongelar(null); return `Versión R${String(v).padStart(2, '0')} congelada.`; }); };
 
   return (
-    <div class="obra-cuerpo">
+    <div class="obra-cuerpo con-hoja">
       <div class="filtros">
         <span><b>Venta vigente {eur(total)}</b> <span class="sub">· {(filas || []).length} partidas{Number(m.venta && m.venta.pendiente_aprobar) ? ` · AD/PC pendiente de confirmar ${eur(m.venta.pendiente_aprobar)}` : ''}</span></span>
         <div class="acciones">
@@ -367,19 +444,11 @@ function Presupuesto({ id, m, recargar }) {
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       {hecho && <div class="aviso aviso-ok" role="status">{hecho}</div>}
       <Dividido>
-        <TablaPro id="obra-presupuesto" filas={filas} sel={sel} onSel={setSel} vacio="La obra no tiene presupuesto cargado (se carga desde la app: Obra › Presupuesto)."
-          pie={<>{(filas || []).length} partidas · venta vigente <b>{eur(total)}</b> · coste objetivo {eur((filas || []).filter(vigente).reduce((a, x) => a + (n(x.medicion) || 0) * (n(x.coste_objetivo) || 0), 0))}</>}
-          cols={[
-            { id: 'capitulo', t: 'Capítulo', f: (x) => <div class="trunc">{x.capitulo}</div>, v: (x) => x.capitulo, agrupar: true, oculta: true },
-            { id: 'codigo', t: 'Código', f: (x) => <div class="trunc">{x.codigo}</div>, v: (x) => x.codigo, cls: 'c-numero' },
-            { id: 'resumen', t: 'Resumen', f: (x) => <div class="trunc">{CLASE[x.clase] && <span class={'chip insignia' + (pendiente(x) ? ' chip-aviso' : '')} title={pendiente(x) ? 'Pendiente de confirmar' : `Aprobado · ${x.aprobado_ref || ''}`}>{CLASE[x.clase]}{pendiente(x) ? ' · pendiente de confirmar' : ''}</span>} {x.resumen}</div>, v: (x) => x.resumen },
-            { id: 'ud', t: 'Ud', f: (x) => x.unidad, v: (x) => x.unidad, cls: 'c-corta' },
-            { id: 'medicion', t: 'Medición', f: (x) => num(x.medicion, 3), v: (x) => n(x.medicion), cls: 'num c-numero' },
-            { id: 'precio', t: 'Precio', f: (x) => eur(x.precio), v: (x) => n(x.precio), cls: 'num c-imp' },
-            { id: 'importe', t: 'Importe', f: (x) => <span class={vigente(x) ? '' : 'sub'}>{eur(importe(x))}</span>, v: (x) => (vigente(x) ? importe(x) : 0), cls: 'num c-imp', suma: true },
-            { id: 'objetivo', t: 'Coste objetivo', f: (x) => (x.coste_objetivo == null ? <span class="sub">—</span> : eur(x.coste_objetivo)), v: (x) => n(x.coste_objetivo), cls: 'num c-imp' },
-            { id: 'margen', t: 'Margen', f: (x) => (n(x.precio) && x.coste_objetivo != null ? pct((100 * (n(x.precio) - n(x.coste_objetivo))) / n(x.precio)) : '—'), v: (x) => (n(x.precio) && x.coste_objetivo != null ? (n(x.precio) - n(x.coste_objetivo)) / n(x.precio) : null), cls: 'num c-numero' },
-          ]} />
+        <div class="hoja-caja">
+          <Hoja etiqueta="Presupuesto de la obra (solo lectura)" cols={COLS_PRES} filas={hojaP.filas} total={hojaP.total} alSel={setSel} alto csv="presupuesto.csv" />
+          {filas && !filas.length && <div class="vacio">La obra no tiene presupuesto cargado (se carga desde la app: Obra › Presupuesto).</div>}
+          <div class="pie">{(filas || []).length} partidas · venta vigente <b>{eur(total)}</b> · coste objetivo {eur((filas || []).filter(vigente).reduce((a, x) => a + (n(x.medicion) || 0) * (n(x.coste_objetivo) || 0), 0))}</div>
+        </div>
         <aside class="detalle">{p ? <FichaPartida key={p.id} p={p} busy={busy} hacer={hacer} /> : <div class="vacio">Elige una partida.</div>}</aside>
       </Dividido>
       <Versiones versiones={versiones} actual={filas || []} />
@@ -619,8 +688,56 @@ function Certificaciones({ id, m, recargar }) {
   }, () => 'Certificación en borrador creada.');
   const facDe = (c) => (d ? d.facturas.find((f) => f.certificacion_id === c.id && f.estado === 'emitida') : null);
   const c = porId(certs, sel);
+  // Hoja del borrador (R4): cantidades a origen en memoria; solo se escriben con «Guardar borrador»
+  const [cant, setCant] = useState({});
+  const [porLineas, setPorLineas] = useState(true);
+  const [avisoHoja, setAvisoHoja] = useState('');
+  const [destino, setDestino] = useState(null);   // la hoja del borrador se pinta aquí, a todo el ancho
+  const esBorrador = !!(c && c.estado === 'borrador' && d);
+  const guardadas = esBorrador ? d.lineas.filter((l) => l.certificacion_id === c.id) : [];
+  const antes = useMemo(() => (ultima && d ? mapaCant(d.lineas.filter((l) => l.certificacion_id === ultima.id)) : new Map()), [d, ultima]);
+  useEffect(() => {
+    if (!esBorrador) return;
+    setCant(Object.fromEntries(guardadas.map((l) => [l.partida_id, String(l.cantidad_origen)])));
+    setPorLineas(guardadas.length > 0 || antes.size > 0 || !Number(c.importe_origen)); setAvisoHoja('');
+  }, [c && c.id, d]);
+  const cantMap = new Map(Object.entries(cant).filter(([, v]) => String(v).trim() !== '').map(([k, v]) => [k, Number(String(v).replace(',', '.'))]));
+  const hojaB = useMemo(() => (esBorrador ? filasCert(d.partidas.filter(vigente), cantMap, antes) : null), [esBorrador, d, cant, antes]);
+  const exceso = hojaB ? hojaB.filas.filter((r) => r.exceso).length : 0;
+  const sucio = esBorrador && porLineas && (cantMap.size !== guardadas.length || guardadas.some((l) => cantMap.get(l.partida_id) !== n(l.cantidad_origen)));
+  const editar = (cambios) => {
+    const nuevo = { ...cant };
+    const avisos = [];
+    for (const { id: pid, campo, texto } of cambios) {
+      const p = d.partidas.find((x) => x.id === pid);
+      if (!p) continue;
+      const v = numEs(texto);
+      if (v === '') { delete nuevo[pid]; continue; }
+      if (Number.isNaN(v)) { avisos.push(`${p.codigo}: «${texto}» no es un número`); continue; }
+      const q = campo === 'pct' ? Math.round(((n(p.medicion) || 0) * v) / 100 * 1000) / 1000 : v;
+      if (q < 0) { avisos.push(`${p.codigo}: la cantidad a origen no puede ser negativa`); continue; }
+      nuevo[pid] = String(q);
+    }
+    setCant(nuevo); setAvisoHoja(avisos.join(' · '));
+  };
+  const copiar = () => {
+    const nuevo = { ...cant };
+    let k = 0;
+    d.partidas.filter(vigente).forEach((p) => { if (antes.has(p.id) && String(nuevo[p.id] ?? '').trim() === '') { nuevo[p.id] = String(antes.get(p.id)); k++; } });
+    setCant(nuevo); setPorLineas(true); setAvisoHoja('');
+    setHecho(k ? `${k} partidas copiadas de la certificación nº ${ultima.numero}: ajusta lo de este mes y pulsa «Guardar borrador».` : 'Nada que copiar: no hay partidas vacías con cantidad anterior.');
+  };
+  // Emitida o facturada: la misma hoja, solo lectura (regla 7), con sus precios y la anterior emitida
+  const hojaE = useMemo(() => {
+    if (!d || !c || c.estado === 'borrador') return null;
+    const lin = d.lineas.filter((l) => l.certificacion_id === c.id);
+    const prev = d.certs.filter((x) => x.estado === 'emitida' && x.numero < c.numero).slice(-1)[0];
+    const linP = prev ? d.lineas.filter((l) => l.certificacion_id === prev.id) : [];
+    const pr = new Map([...linP, ...lin].map((l) => [l.partida_id, n(l.precio)]));
+    return filasCert(d.partidas.filter((p) => pr.has(p.id)), mapaCant(lin), mapaCant(linP), (p) => pr.get(p.id));
+  }, [d, c]);
   return (
-    <div class="obra-cuerpo">
+    <div class={'obra-cuerpo' + (c ? ' con-hoja con-hoja-cert' : '')}>
       <div class="filtros">
         <span class="sub">Certificado {eur(m.certificado)} de {eur(m.venta && m.venta.venta_vigente)} · lo emitido no se cambia: se regulariza en la siguiente.</span>
         <div class="acciones"><button class="btn btn-pri btn-peq" disabled={busy || !d || !!borrador} title={borrador ? 'Ya hay una en borrador' : ''} onClick={nueva}>Nueva certificación</button></div>
@@ -638,20 +755,30 @@ function Certificaciones({ id, m, recargar }) {
             { id: 'factura', t: 'Factura', f: (x) => { const f = facDe(x); return f ? `${f.serie || ''}${f.numero}` : x.estado === 'emitida' ? <span class="falta">Sin facturar</span> : ''; }, v: (x) => (facDe(x) || {}).numero, cls: 'c-numero' },
           ]} />
         <aside class="detalle">{!c ? <div class="vacio">Elige una certificación.</div>
-          : c.estado === 'borrador' ? <Borrador key={c.id + (d ? d.lineas.length : 0)} c={c} d={d} ultima={ultima} busy={busy} hacer={hacer} />
+          : c.estado === 'borrador' ? <Borrador key={c.id + (d ? d.lineas.length : 0)} c={c} d={d} m={m} ultima={ultima} busy={busy} hacer={hacer}
+            cant={cant} porLineas={porLineas} setPorLineas={setPorLineas} hoja={hojaB} exceso={exceso} sucio={sucio} copiar={antes.size ? copiar : null}
+            destino={destino} editar={editar} avisoHoja={avisoHoja} />
           : <Emitida key={c.id} c={c} d={d} factura={facDe(c)} busy={busy} hacer={hacer} />}</aside>
       </Dividido>
+      <div ref={setDestino} />
+      {hojaE && hojaE.filas.length > 0 && (
+        <section class="hoja-sec">
+          <h2>Partidas · solo lectura</h2>
+          <Hoja key={'e' + c.id} etiqueta={`Certificación nº ${c.numero} emitida (solo lectura)`} editable={false} cols={COLS_CERT_LEC} filas={hojaE.filas} total={hojaE.total} csv={`certificacion-${c.numero}.csv`} />
+        </section>
+      )}
     </div>
   );
 }
 
-function Borrador({ c, d, ultima, busy, hacer }) {
+function Borrador({ c, d, m, ultima, busy, hacer, cant, porLineas, setPorLineas, hoja, exceso, sucio, copiar, destino, editar, avisoHoja }) {
   const [f, setF] = useState({ fecha: c.fecha, periodo_desde: c.periodo_desde || '', periodo_hasta: c.periodo_hasta || '', importe_origen: c.importe_origen, coef_adjudicacion: c.coef_adjudicacion, retencion_pct: c.retencion_pct, nota: c.nota || '' });
   const mias = d.lineas.filter((l) => l.certificacion_id === c.id);
-  const antes = ultima ? new Map(d.lineas.filter((l) => l.certificacion_id === ultima.id).map((l) => [l.partida_id, n(l.cantidad_origen)])) : new Map();
-  const [cant, setCant] = useState(() => Object.fromEntries(mias.map((l) => [l.partida_id, String(l.cantidad_origen)])));
-  const [porLineas, setPorLineas] = useState(mias.length > 0 || !Number(c.importe_origen));
   const [confirmar, setConfirmar] = useState(false);
+  const [okExceso, setOkExceso] = useState(false);   // «guardar igualmente» con partidas por encima del 100 %
+  const [previa, setPrevia] = useState(false);
+  useEffect(() => setOkExceso(false), [cant]);
+  const enHoja = porLineas && hoja && destino;
   const partidas = d.partidas.filter(vigente);
   const sumaLin = partidas.reduce((a, p) => a + (cant[p.id] ? Math.round(Number(String(cant[p.id]).replace(',', '.')) * (n(p.precio) || 0) * 100) / 100 : 0), 0);
   const origen = porLineas ? sumaLin : Number(String(f.importe_origen).replace(',', '.')) || 0;
@@ -674,6 +801,32 @@ function Borrador({ c, d, ultima, busy, hacer }) {
   }, () => 'Borrador guardado.');
   const emitir = () => hacer(() => leer(supabase.rpc('certificacion_emitir', { p_cert: c.id })), (r) => `Certificación nº ${r.numero} emitida: ${eur(r.importe_actual)}.`);
   const borrar = () => hacer(() => leer(supabase.from('certificaciones').delete().eq('id', c.id).eq('estado', 'borrador')), () => 'Borrador borrado.');
+  const acciones = (
+    <>
+      <div class="acciones">
+        <button class="btn btn-sec" disabled={busy} onClick={() => (porLineas && exceso && !okExceso ? setOkExceso(null) : guardar())}>Guardar borrador</button>
+        {porLineas && copiar && <button class="btn btn-sec" disabled={busy} onClick={copiar} title={`Rellena las partidas vacías con lo certificado a origen en la nº ${ultima.numero}`}>Copiar del mes anterior</button>}
+        <button class="btn btn-sec" disabled={busy} onClick={() => setPrevia(true)}>Vista previa</button>
+        {!confirmar ? <button class="btn btn-pri" disabled={busy || sucio} title={sucio ? 'Guarda antes de emitir' : ''} onClick={() => setConfirmar(true)}>Emitir…</button> : null}
+        <button class="btn btn-sec" disabled={busy} onClick={borrar}>Borrar borrador</button>
+      </div>
+      {okExceso === null && (
+        <div class="confirmar" role="alertdialog" aria-label="Confirmar exceso de medición">
+          <b>{exceso === 1 ? '1 partida supera' : `${exceso} partidas superan`} la medición (más del 100 %). ¿Guardar igualmente?</b>
+          <p class="sub">Solo si se ha ejecutado más de lo medido (exceso de medición justificado). Las celdas en rojo son las que superan.</p>
+          <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={() => { setOkExceso(true); guardar(); }}>Sí, guardar</button><button class="btn btn-sec" onClick={() => setOkExceso(false)}>Revisar</button></div>
+        </div>
+      )}
+      {previa && <VistaPrevia c={c} f={f} m={m} hoja={porLineas ? hoja : null} origen={origen} anterior={anterior} actual={actual} cerrar={() => setPrevia(false)} />}
+      {confirmar && (
+        <div class="confirmar" role="alertdialog" aria-label="Confirmar emisión">
+          <b>¿Emitir la certificación nº {c.numero} por {eur(actual)}?</b>
+          <p class="sub">Guarda antes los cambios. Una vez emitida no se puede modificar: cualquier corrección va en la siguiente.</p>
+          <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={emitir}>Sí, emitir</button><button class="btn btn-sec" onClick={() => setConfirmar(false)}>Cancelar</button></div>
+        </div>
+      )}
+    </>
+  );
   return (
     <div class="ficha">
       <div class="etq">Certificación nº {c.numero} · borrador</div>
@@ -691,40 +844,63 @@ function Borrador({ c, d, ultima, busy, hacer }) {
         <button class={!porLineas ? 'on' : ''} onClick={() => setPorLineas(false)}>Importe global</button>
       </div>
       {!porLineas ? <Campo k="Importe a origen (€)"><input inputMode="decimal" value={f.importe_origen} onInput={set('importe_origen')} /></Campo> : (
-        <div class="cert-lineas">
-          <table class="mini">
-            <thead><tr><th>Partida</th><th class="num">Medición</th><th class="num">Anterior</th><th class="num">A origen</th><th class="num">%</th></tr></thead>
-            <tbody>{partidas.map((p) => {
-              const v = cant[p.id] ?? '';
-              const q = Number(String(v).replace(',', '.'));
-              return (
-                <tr>
-                  <td><div class="trunc" title={p.resumen}>{p.codigo} · {p.resumen}</div></td>
-                  <td class="num">{num(p.medicion, 3)}</td>
-                  <td class="num">{antes.has(p.id) ? num(antes.get(p.id), 3) : '—'}</td>
-                  <td class="num"><input class="in-num" inputMode="decimal" aria-label={`Cantidad a origen de ${p.codigo}`} value={v} onInput={(e) => setCant({ ...cant, [p.id]: e.target.value })} /></td>
-                  <td class="num"><input class="in-num in-pct" inputMode="decimal" aria-label={`Porcentaje de ${p.codigo}`} value={v !== '' && n(p.medicion) ? Math.round((1000 * q) / n(p.medicion)) / 10 : ''}
-                    onChange={(e) => { const x = Number(String(e.target.value).replace(',', '.')); setCant({ ...cant, [p.id]: e.target.value === '' ? '' : String(Math.round(((n(p.medicion) || 0) * x) / 100 * 1000) / 1000) }); }} /></td>
-                </tr>
-              );
-            })}</tbody>
-          </table>
-          {!partidas.length && <div class="sub">Sin partidas vigentes: usa el importe global.</div>}
-        </div>
+        <p class="sub">{partidas.length ? 'Las cantidades se editan en la hoja de partidas, debajo.' : 'Sin partidas vigentes: usa el importe global.'}</p>
       )}
       <Campo k="Nota"><input value={f.nota} maxLength={500} onInput={set('nota')} /></Campo>
-      <div class="acciones">
-        <button class="btn btn-sec" disabled={busy} onClick={guardar}>Guardar borrador</button>
-        {!confirmar ? <button class="btn btn-pri" disabled={busy} onClick={() => setConfirmar(true)}>Emitir…</button> : null}
-        <button class="btn btn-sec" disabled={busy} onClick={borrar}>Borrar borrador</button>
+      {!enHoja && acciones}
+      {enHoja && <p class="sub">Guardar, vista previa y emitir: en la barra de la hoja.</p>}
+      {enHoja && createPortal(
+        <section class="hoja-sec">
+          <div class="hoja-barra">
+            <h2>Partidas · cantidad o % a origen{sucio ? <span class="sub"> · cambios sin guardar</span> : null}</h2>
+            {acciones}
+          </div>
+          {exceso > 0 && <div class="aviso sin-red" role="status">{exceso === 1 ? '1 partida supera' : `${exceso} partidas superan`} la medición (más del 100 %): al guardar se pide confirmación.</div>}
+          {avisoHoja && <div class="aviso aviso-error" role="alert">{avisoHoja}</div>}
+          <Hoja key={'b' + c.id} etiqueta={`Certificación nº ${c.numero} en borrador`} editable cols={COLS_CERT_ED} filas={hoja.filas} total={hoja.total} alEditar={editar} />
+          <div class="tpie"><span><kbd>Intro</kbd> editar y bajar · <kbd>Tab</kbd> siguiente · <kbd>Esc</kbd> deshacer celda · <kbd>Ctrl</kbd>+<kbd>V</kbd> pega una columna de Excel en «A origen» o «% a origen»</span><span>Nada se guarda hasta pulsar «Guardar borrador»</span></div>
+        </section>, destino)}
+    </div>
+  );
+}
+
+// Vista previa de impresión (R4) antes de emitir: lo que hay en pantalla, guardado o no.
+// «Imprimir o PDF» usa el diálogo del navegador (Guardar como PDF); no escribe nada.
+function VistaPrevia({ c, f, m, hoja, origen, anterior, actual, cerrar }) {
+  useEffect(() => { const k = (e) => e.key === 'Escape' && cerrar(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
+  const ret = (actual * (Number(String(f.retencion_pct).replace(',', '.')) || 0)) / 100;
+  return (
+    <div class="vista-previa" role="dialog" aria-modal="true" aria-label={`Vista previa de la certificación nº ${c.numero}`}>
+      <div class="vp-barra no-imprimir">
+        <b>Vista previa · borrador sin emitir</b>
+        <div class="acciones"><button class="btn btn-pri" onClick={() => print()}>Imprimir o PDF</button><button class="btn btn-sec" onClick={cerrar}>Cerrar</button></div>
       </div>
-      {confirmar && (
-        <div class="confirmar" role="alertdialog" aria-label="Confirmar emisión">
-          <b>¿Emitir la certificación nº {c.numero} por {eur(actual)}?</b>
-          <p class="sub">Guarda antes los cambios. Una vez emitida no se puede modificar: cualquier corrección va en la siguiente.</p>
-          <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={emitir}>Sí, emitir</button><button class="btn btn-sec" onClick={() => setConfirmar(false)}>Cancelar</button></div>
+      <article class="vp-doc">
+        <header><img src="/logo.png?v=5" alt="BENSOL" /><div><h1>Certificación nº {c.numero}</h1><div class="sub">Borrador · no válida hasta su emisión</div></div></header>
+        <div class="datos">
+          <Dato k="Obra">{m.codigo} · {m.nombre}</Dato>
+          <Dato k="Cliente">{m.cliente || '—'}</Dato>
+          <Dato k="Fecha">{fecha(f.fecha)}</Dato>
+          <Dato k="Periodo">{f.periodo_desde || f.periodo_hasta ? `${fecha(f.periodo_desde)} – ${fecha(f.periodo_hasta)}` : '—'}</Dato>
         </div>
-      )}
+        {hoja && (
+          <table class="vp-tabla">
+            <thead><tr><th>Código</th><th>Partida</th><th>Ud</th><th class="num">Medición</th><th class="num">Precio</th><th class="num">Anterior</th><th class="num">A origen</th><th class="num">Este mes</th><th class="num">Importe mes</th></tr></thead>
+            <tbody>{hoja.filas.map((r) => (r._tipo === 'cap' ? <tr class="vp-cap"><td colSpan={9}>{r.resumen}</td></tr>
+              : r._tipo === 'sub' ? <tr class="vp-sub"><td colSpan={8}>{r.resumen}</td><td class="num">{eur(r.imp_mes)}</td></tr>
+              : <tr><td>{r.codigo}</td><td>{r.resumen}</td><td>{r.unidad}</td><td class="num">{num(r.medicion, 3)}</td><td class="num">{eur(r.precio)}</td><td class="num">{r.ant == null ? '—' : num(r.ant, 3)}</td><td class="num">{r.cant == null ? '—' : num(r.cant, 3)}</td><td class="num">{r.mes == null ? '—' : num(r.mes, 3)}</td><td class="num">{eur(r.imp_mes)}</td></tr>))}</tbody>
+          </table>
+        )}
+        <table class="vp-resumen">
+          <tbody>
+            <tr><td>Importe a origen</td><td class="num">{eur(origen)}</td></tr>
+            <tr><td>Certificado anterior</td><td class="num">{eur(anterior)}</td></tr>
+            <tr class="vp-total"><td>Esta certificación</td><td class="num">{eur(actual)}</td></tr>
+            {ret ? <tr><td>Retención en garantía ({pct(f.retencion_pct)})</td><td class="num">{eur(ret)}</td></tr> : null}
+          </tbody>
+        </table>
+        {f.nota && <p class="nota">{f.nota}</p>}
+      </article>
     </div>
   );
 }
