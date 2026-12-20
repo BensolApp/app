@@ -8,7 +8,7 @@
 //   doc_subir     (admin) { empleado_id, tipo, titulo, periodo?, pdf_base64, avisar_correo?,
 //                   requiere_firma? (no en nóminas y SS), requiere_contrafirma? (contrato, prórroga, finiquito),
 //                   nombre_archivo?, periodo_mes? 'AAAA-MM', origen? }
-//   doc_subir_sistema  igual que doc_subir, sin sesión: cabecera x-envio-clave = ENVIO_DOCS_CLAVE (≥ 32);
+//   doc_subir_sistema  igual que doc_subir, sin sesión: cabecera x-envio-key (admite «Bearer ») = ENVIO_DOCS_KEY (≥ 32);
 //                   queda subido por la ficha «Administración» y solo para las marcas de las que es admin.
 //   doc_url       { id, cual: original|p1|final|acuse } → URL firmada 120 s con nombre de descarga;
 //                   cada entrega queda en doc_acuses (visto / descargado).
@@ -23,7 +23,7 @@
 //   drive_reintentar (cron, cabecera x-clave = AVISOS_CLAVE) sube los firmados sin drive_id.
 //
 // Textos legales: central bensol/03-rrhh-prl/BEN-RRHH-FO-001 y BEN-RRHH-FO-002.
-// SECRETOS: RESEND_API_KEY, AVISOS_CLAVE, ENVIO_DOCS_CLAVE, GOOGLE_CLIENT_ID/SECRET/REFRESH_TOKEN
+// SECRETOS: RESEND_API_KEY, AVISOS_CLAVE, ENVIO_DOCS_KEY, GOOGLE_CLIENT_ID/SECRET/REFRESH_TOKEN
 //           (DRIVE_CARPETA_LABORAL opcional; por defecto la carpeta de Contratos de BENSOL).
 // DESPLIEGUE: verify_jwt false (sesión, marca y rol se validan aquí).
 // =============================================================================
@@ -249,8 +249,8 @@ Deno.serve(async (req) => {
     return json({ ok: true, pendientes: (docs || []).length, subidos });
   }
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-  const ENVIO = Deno.env.get('ENVIO_DOCS_CLAVE') || '';
-  const porSistema = ENVIO.length >= 32 && mismoTexto(req.headers.get('x-envio-clave') || '', ENVIO);
+  const ENVIO = Deno.env.get('ENVIO_DOCS_KEY') ?? Deno.env.get('ENVIO_DOCS_CLAVE') ?? '';
+  const porSistema = ENVIO.length >= 32 && mismoTexto((req.headers.get('x-envio-key') || '').replace(/^Bearer\s+/i, ''), ENVIO);
   let user: { id: string } | null = null;
   if (porSistema) {
     // Envío automático sin sesión: actúa como la ficha «Administración» (solo doc_subir_sistema).
