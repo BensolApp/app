@@ -50,6 +50,27 @@ function Migas({ ruta, base }) {
     </nav>
   );
 }
+// Tema claro / oscuro (R1, MEM-015): sigue al sistema hasta que se elige con el botón; se recuerda en este navegador.
+const TEMA = 'bensol-panel-tema';
+try { const t = localStorage.getItem(TEMA); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { /* sin almacenamiento */ }
+const esOscuro = () => (document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
+function BotonTema() {
+  const [oscuro, setOscuro] = useState(esOscuro);
+  const cambiar = () => {
+    const t = oscuro ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem(TEMA, t); } catch { /* sin almacenamiento */ }
+    setOscuro(!oscuro);
+  };
+  const t = oscuro ? 'Tema claro' : 'Tema oscuro';
+  return (
+    <button class="ico-btn" onClick={cambiar} aria-label={t} title={t}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d={oscuro ? 'M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z' : 'M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z'} />
+      </svg>
+    </button>
+  );
+}
 // «G» y una letra: ir a un módulo (X2). En Movimientos la G guarda (como siempre): ahí, Ctrl K.
 const IR = { ...Object.fromEntries(MENU.map((m) => [m.g, m.h])), g: '#/tesoreria/gastos', j: '#/control/registro' };
 // Pantallas para la paleta («/»)
@@ -76,7 +97,7 @@ const PANTALLAS = [
 // Atajos (pantalla «?»). Cada uno tiene también su botón o su enlace.
 const ATAJOS = [
   ['Todo el panel', [['Ctrl K', 'Buscar: / pantallas · > acciones · # obras · @ personas'], ['G y letra', 'Ir a: I Inicio · O Obras · L Planificación · N Contabilidad · S Semana · T Tesorería · G Gastos · F Facturas · C Control · J Registro de jornada · P Personal'], ['Alt S', 'Semana'], ['?', 'Esta ayuda'], ['Esc', 'Cerrar (ayuda, búsqueda, PDF al lado)']]],
-  ['Listas', [['↑ ↓ / J K', 'Moverse por la lista'], ['Clic en el título', 'Ordenar (otra vez: al revés; otra: sin orden)'], ['Asa entre lista y detalle', 'Arrastrar o ← → para el ancho; doble clic, ancho normal']]],
+  ['Listas', [['↑ ↓ / J K', 'Moverse por la lista'], ['Clic en el título', 'Ordenar (otra vez: al revés; otra: sin orden)'], ['Espacio', 'Marcar la fila (Obras y Certificaciones): suma y exporta solo lo marcado'], ['Asa entre lista y detalle', 'Arrastrar o ← → para el ancho; doble clic, ancho normal']]],
   ['Tesorería · Movimientos', [['Intro', 'Ir al tipo'], ['G / S / Ctrl S', 'Guardar'], ['P', 'Provisional'], ['D', 'Descartar'], ['Ctrl Intro', 'Guardar desde un campo'], ['Esc', 'Salir del campo']]],
   ['Control horario', [['Espacio', 'Marcar'], ['A', 'Aceptar'], ['R', 'Rechazar']]],
   ['Semana', [['← →', 'Semana anterior / siguiente'], ['H', 'Esta semana'], ['C', 'Copiar la semana anterior']]],
@@ -141,6 +162,7 @@ export function App() {
           <button class="buscador" onClick={() => setPaleta(true)} title="Buscar (Ctrl K)"><span>Buscar facturas, gastos, obras, personas o acciones</span><Kbd>Ctrl K</Kbd></button>
           <button class="btn btn-sec btn-peq solo-escritorio" onClick={() => setAyuda(true)} title="Atajos de teclado (?)">Atajos <Kbd>?</Kbd></button>
           {acc.estado === 'ok' && <Campana ruta={ruta} />}
+          <BotonTema />
           <span class="usuario" role="img" title={acc.emp.nombre} aria-label={`Usuario: ${acc.emp.nombre}`}>{(acc.emp.nombre || '?')[0].toUpperCase()}</span>
         </header>
         {!enLinea && <div class="aviso sin-red" role="status">Sin conexión: puedes consultar lo cargado; los cambios no se guardarán hasta que vuelva la red.</div>}

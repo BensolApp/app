@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { supabase, leer, MARCA } from './datos.js';
 import { eur, fecha, hoyIso } from './util.js';
-import { Campo, Esqueleto, Dato } from './comun.jsx';
+import { Campo, Esqueleto, Dato, Kpi } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
 import { Lineas } from './grafico.jsx';
 
@@ -70,10 +70,10 @@ function Prevision() {
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       {!p ? <Esqueleto n={3} /> : (
         <div class="tarjetas">
-          <div class="tarjeta"><span class="etq">Saldo hoy</span><b class="tarjeta-n">{eur(hoy)}</b><span class="sub">Bancos de BENSOL</span></div>
+          <Kpi e="Saldo hoy" v={eur(hoy)} nota="Bancos de BENSOL" />
           {p.map((x) => (
-            <div class={'tarjeta' + (Number(x.saldo_previsto) < 0 ? ' t-aviso' : '')}><span class="etq">A {x.dias} días</span><b class={'tarjeta-n' + (Number(x.saldo_previsto) < 0 ? ' falta' : '')}>{eur(x.saldo_previsto)}</b>
-              <span class="sub">entra {eur(x.entradas)} · sale {eur(x.salidas)}{Number(x.de_ello_vencido) ? ` · de ello vencido ${eur(x.de_ello_vencido)}` : ''}</span></div>
+            <Kpi e={`A ${x.dias} días`} v={eur(x.saldo_previsto)} aviso={Number(x.saldo_previsto) < 0} falta={Number(x.saldo_previsto) < 0}
+              nota={`entra ${eur(x.entradas)} · sale ${eur(x.salidas)}${Number(x.de_ello_vencido) ? ` · de ello vencido ${eur(x.de_ello_vencido)}` : ''}`} />
           ))}
         </div>
       )}

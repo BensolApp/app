@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { supabase, leer, MARCA } from './datos.js';
 import { eur, fecha, pct, num, nombreObra, porId, hoyIso, mesTxt, trimestre } from './util.js';
-import { Dato, Campo, Esqueleto, Dividido, Visor, urlVisor, EnlaceDrive, useTeclas } from './comun.jsx';
+import { Dato, Campo, Esqueleto, Dividido, Visor, urlVisor, EnlaceDrive, useTeclas, Kpi, Estado } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
 import { Lineas } from './grafico.jsx';
 
@@ -50,11 +50,12 @@ export function Obras({ base }) {
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       <div class="filtros"><div class="segmentos">{[['marcha', 'En marcha'], ['cerrada', 'Cerradas'], ['', 'Todas']].map(([k, t]) => <button class={estado === k ? 'on' : ''} onClick={() => setEstado(k)}>{t}</button>)}</div></div>
       <TablaPro id="obras" filas={ver} sel={sel} onSel={setSel} vacio="No hay obras con este filtro." filtros={{ estado }} ponFiltros={(x) => setEstado(x.estado ?? 'marcha')}
+        marcar chips={estado ? [{ t: `Estado: ${estado === 'marcha' ? 'en marcha' : estadoObra(estado)[0].toLowerCase()}`, quitar: () => setEstado('') }] : []}
         pie={<>{(ver || []).length} obras · <kbd>Intro</kbd> abrir la ficha</>}
         cols={[
           { id: 'obra', t: 'Obra', f: (o) => <a class="trunc enlace-obra" href={`#/obra/${o.obra_id}`}>{o.codigo} · {o.nombre}</a>, v: (o) => o.codigo, cls: 'c-ancha' },
           { id: 'cliente', t: 'Cliente', f: (o) => <div class="trunc">{o.cliente}</div>, v: (o) => o.cliente, oculta: true },
-          { id: 'estado', t: 'Estado', f: (o) => o.estado, v: (o) => o.estado, cls: 'c-numero', agrupar: true },
+          { id: 'estado', t: 'Estado', f: (o) => <EstadoObra e={o.estado} />, v: (o) => estadoObra(o.estado)[0], cls: 'c-numero', agrupar: true },
           { id: 'venta', t: 'Venta vigente', f: (o) => eur(o.venta_presupuestada), v: (o) => n(o.venta_presupuestada), cls: 'num c-imp', suma: true },
           { id: 'cert', t: 'Certificado', f: (o) => eur(o.certificado), v: (o) => n(o.certificado), cls: 'num c-imp', suma: true },
           { id: 'gastado', t: 'Gastado', f: (o) => eur(o.gastado), v: (o) => n(o.gastado), cls: 'num c-imp', suma: true },
@@ -64,6 +65,11 @@ export function Obras({ base }) {
     </>
   );
 }
+
+// Estado de obra en texto (nunca el código interno) con su color
+const ESTADO_OBRA = { planificada: ['Planificada', 'in'], en_curso: ['En curso', 'ok'], cerrada: ['Cerrada', 'gr'] };
+const estadoObra = (e) => ESTADO_OBRA[e] || [String(e || '—').replace(/_/g, ' '), 'gr'];
+const EstadoObra = ({ e }) => { const [t, tono] = estadoObra(e); return <Estado tono={tono}>{t}</Estado>; };
 
 const Avisos = ({ m, corto }) => (
   <>
@@ -90,11 +96,11 @@ export function Obra({ base, id, pestana }) {
   if (!obra) return <div class="vacio">No se encuentra la obra (o no es de BENSOL). <a href="#/obra">Ver obras</a></div>;
   return (
     <div class="obra">
-      <header class="cab cab-obra">
-        <div><div class="sub"><a href="#/obra">Obras</a> ›</div><h1>{nombreObra(obra)}</h1></div>
-        <span class="sub">{[obra.cliente, obra.poblacion, (obra.estado || '').replace('_', ' ')].filter(Boolean).join(' · ')}</span>
-      </header>
-      <nav class="pestanas pestanas-obra">{PESTANAS.map(([k, t]) => <a href={`#/obra/${id}/${k}`} class={tab === k ? 'on' : ''}>{t}</a>)}</nav>
+      <div class="ficha-cab">
+        <header class="cab cab-obra"><h1>{nombreObra(obra)}</h1><EstadoObra e={obra.estado} /></header>
+        <div class="meta">{obra.cliente && <span>Cliente <b>{obra.cliente}</b></span>}{obra.poblacion && <span>Población <b>{obra.poblacion}</b></span>}</div>
+        <nav class="pestanas pestanas-obra">{PESTANAS.map(([k, t]) => <a href={`#/obra/${id}/${k}`} class={tab === k ? 'on' : ''}>{t}</a>)}</nav>
+      </div>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       {!m ? <Esqueleto />
         : tab === 'resumen' ? <Resumen id={id} m={m} base={base} />
@@ -154,15 +160,15 @@ function Resumen({ id, m, base }) {
     <div class="obra-cuerpo">
       <div class="avisos-linea"><Avisos m={{ ...m, pendiente_aprobar: v.pendiente_aprobar ?? m.pendiente_aprobar, partidas_sin_importe: v.partidas_sin_importe ?? m.partidas_sin_importe }} /></div>
       <div class="tarjetas">
-        <div class="tarjeta"><span class="etq">Venta vigente</span><b class="tarjeta-n">{eur(venta)}</b><span class="sub">contrato {eur(v.venta_contrato ?? m.venta_contrato)} · AD {eur(v.adicionales ?? m.adicionales)} · PC {eur(v.contradictorios ?? m.contradictorios)}</span></div>
-        <div class="tarjeta"><span class="etq">Certificado</span><b class="tarjeta-n">{eur(m.certificado)}</b><span class="sub">{m.cert_n || 0} certificaciones · pendiente {eur(m.pendiente_certificar)}</span></div>
-        <div class="tarjeta"><span class="etq">Facturado</span><b class="tarjeta-n">{eur(m.facturado)}</b><span class="sub">anticipos {eur(m.anticipos)}{Number(m.facturado_sin_cert) ? ` · sin certificación ${eur(m.facturado_sin_cert)}` : ''}</span></div>
-        <div class="tarjeta"><span class="etq">Gastado</span><b class="tarjeta-n">{eur(m.gastado)}</b><span class="sub">mano de obra {eur(m.coste_mano_obra_real)} · material {eur(m.coste_material_real)}</span></div>
+        <Kpi e="Venta vigente" v={eur(venta)} nota={`contrato ${eur(v.venta_contrato ?? m.venta_contrato)} · AD ${eur(v.adicionales ?? m.adicionales)} · PC ${eur(v.contradictorios ?? m.contradictorios)}`} />
+        <Kpi e="Certificado" v={eur(m.certificado)} nota={`${m.cert_n || 0} certificaciones · pendiente ${eur(m.pendiente_certificar)}`} />
+        <Kpi e="Facturado" v={eur(m.facturado)} nota={`anticipos ${eur(m.anticipos)}${Number(m.facturado_sin_cert) ? ` · sin certificación ${eur(m.facturado_sin_cert)}` : ''}`} />
+        <Kpi e="Gastado" v={eur(m.gastado)} nota={`mano de obra ${eur(m.coste_mano_obra_real)} · material ${eur(m.coste_material_real)}`} />
       </div>
       <div class="tarjetas">
-        <div class="tarjeta"><span class="etq">Margen previsto</span><b class="tarjeta-n">{eur(m.margen_previsto)}</b><span class="sub">coste objetivo {eur(v.coste_objetivo ?? m.coste_previsto)}{Number(v.partidas_sin_objetivo) ? ` · ${v.partidas_sin_objetivo} partidas sin objetivo` : ''}</span></div>
-        <div class="tarjeta"><span class="etq">Margen devengado</span><b class={'tarjeta-n' + (Number(m.margen_devengado) < 0 ? ' falta' : '')}>{eur(m.margen_devengado)}</b><span class="sub">{pct(m.margen_devengado_pct)} sobre lo devengado ({eur(m.ingreso_devengado)})</span></div>
-        <div class="tarjeta"><span class="etq">Margen real (a hoy)</span><b class={'tarjeta-n' + (Number(m.margen_real) < 0 ? ' falta' : '')}>{eur(m.margen_real)}</b><span class="sub">{pct(m.margen_real_pct)} · desviación {eur(m.desviacion)}</span></div>
+        <Kpi e="Margen previsto" v={eur(m.margen_previsto)} nota={`coste objetivo ${eur(v.coste_objetivo ?? m.coste_previsto)}${Number(v.partidas_sin_objetivo) ? ` · ${v.partidas_sin_objetivo} partidas sin objetivo` : ''}`} />
+        <Kpi e="Margen devengado" v={eur(m.margen_devengado)} falta={Number(m.margen_devengado) < 0} aviso={Number(m.margen_devengado) < 0} nota={`${pct(m.margen_devengado_pct)} sobre lo devengado (${eur(m.ingreso_devengado)})`} />
+        <Kpi e="Margen real (a hoy)" v={eur(m.margen_real)} falta={Number(m.margen_real) < 0} aviso={Number(m.margen_real) < 0} nota={`${pct(m.margen_real_pct)} · desviación ${eur(m.desviacion)}`} />
       </div>
       <div class="barra-avance" role="img" aria-label={`Certificado ${Math.round(avance)} % de la venta`}><div style={{ width: avance + '%' }} /><span>Certificado frente a venta: {pct(avance)}</span></div>
       <h2>Venta, certificado y gastado acumulados</h2>
@@ -651,7 +657,7 @@ export function TodasCertificaciones({ base }) {
     <>
       <header class="cab"><h1>Certificaciones</h1><span class="sub">De todas las obras. Se hacen y se emiten desde la ficha de la obra.</span></header>
       <TablaPro id="certificaciones" filas={filas} sel={sel} onSel={(i) => (i === sel ? ir(porId(filas, i)) : setSel(i))} vacio="No hay certificaciones."
-        pie={<>Clic de nuevo o <kbd>Intro</kbd>: abrir en su obra</>}
+        marcar pie={<>Clic de nuevo o <kbd>Intro</kbd>: abrir en su obra</>}
         cols={[
           { id: 'obra', t: 'Obra', f: (x) => <a class="trunc enlace-obra" href={`#/obra/${x.obra_id}/certificaciones`}>{obra(x)}</a>, v: obra, agrupar: true, cls: 'c-ancha' },
           { id: 'numero', t: 'Nº', f: (x) => x.numero, v: (x) => x.numero, cls: 'c-corta' },
