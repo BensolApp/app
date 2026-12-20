@@ -1,19 +1,33 @@
-// Inicio (X3, BEN-SIS-MEM-007): tarjetas (caja, sin clasificar, cobros y pagos vencidos),
-// obras en marcha con su margen devengado y la bandeja de tareas. Solo BENSOL.
-// v_inicio_obras tarda (~330 ms la primera vez): se pide después del primer pintado.
+// Panel (#/inicio, R2 · BEN-SIS-MEM-015 §3): saludo, KPIs de empresa, obras en marcha y la
+// bandeja resumida (la completa, en #/bandeja). Solo BENSOL. Sin cambios de base de datos:
+// v_inicio_caja, v_prevision_tesoreria, v_emitida_cobro, v_obra_margen y v_inicio_bandeja.
+// v_obra_margen tarda (~330 ms la primera vez): se pide después del primer pintado.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { supabase, leer, MARCA } from './datos.js';
 import { eur, fecha, pct } from './util.js';
-import { Esqueleto, useTeclas, Kpi } from './comun.jsx';
+import { Esqueleto, useTeclas, Kpi, Estado } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
+import { EstadoObra } from './obra.jsx';
 
 // Las rutas de v_inicio_bandeja, llevadas a las pantallas del panel
-const RUTAS = { '#/tesoreria': '#/tesoreria/movimientos', '#/tesoreria/conciliar': '#/tesoreria/conciliacion', '#/tesoreria/bancos': '#/tesoreria/movimientos', '#/personal/epi': '#/personal' };
+const RUTAS = { '#/': '#/inicio', '#/tesoreria': '#/tesoreria/movimientos', '#/tesoreria/conciliar': '#/tesoreria/conciliacion', '#/tesoreria/bancos': '#/tesoreria/movimientos', '#/personal/epi': '#/personal' };
 export const rutaBandeja = (r) => RUTAS[r] || r || '#/inicio';
 
 export const cargarBandeja = () => leer(supabase.from('v_inicio_bandeja').select('tipo,titulo,n,desde,ruta'));
 
-export function Inicio() {
+// Tipos de v_inicio_bandeja, en palabras (chips de la bandeja)
+export const TIPOS = { fichajes: 'Fichajes', movimientos: 'Banco', facturas: 'Facturas', conciliacion: 'Conciliar', acuses: 'Documentos', caducidades: 'EPIs', banco: 'Consentimiento del banco', certificaciones: 'Certificaciones', marca: 'Control de marca' };
+export const tipoTxt = (t) => TIPOS[t] || 'Otros';
+// Urgencia por antigüedad: más de 30 días, rojo; más de 7 o con fecha que vence, ámbar; el resto, informativo.
+export const urgencia = (desde) => {
+  if (!desde) return ['in', 'sin fecha'];
+  const d = Math.floor((Date.now() - new Date(String(desde).slice(0, 10) + 'T00:00:00')) / 864e5);
+  return d < 0 ? ['av', `vence ${fecha(desde)}`] : [d > 30 ? 'ko' : d > 7 ? 'av' : 'in', `desde ${fecha(desde)}`];
+};
+const saludo = () => { const h = new Date().getHours(); return h < 14 ? 'Buenos días' : h < 21 ? 'Buenas tardes' : 'Buenas noches'; };
+const n = (x) => Number(x) || 0;
+
+export function Inicio({ nombre }) {
   const [t, setT] = useState(null);
   const [obras, setObras] = useState(null);
   const [aviso, setAviso] = useState('');
@@ -23,64 +37,86 @@ export function Inicio() {
     let vivo = true;
     Promise.all([
       leer(supabase.from('v_inicio_caja').select('*').eq('marca', MARCA)),
-      leer(supabase.from('v_inicio_vencidos').select('*').eq('marca', MARCA)),
+      leer(supabase.from('v_prevision_tesoreria').select('dias,entradas,salidas,saldo_previsto').eq('marca', MARCA).eq('dias', 30)),
+      leer(supabase.from('v_emitida_cobro').select('pendiente,vencimiento').eq('marca', MARCA).gt('pendiente', 0.01)),
       cargarBandeja(),
       leer(supabase.from('ajustes').select('valor').eq('clave', 'inicio_cobros_cargados').maybeSingle()),
-    ]).then(([caja, venc, bandeja, aj]) => vivo && setT({ caja, venc, bandeja, cobrosCargados: aj && aj.valor === 'si' }))
-      .catch((e) => vivo && setAviso('No se pudo cargar el inicio: ' + e.message));
+    ]).then(([caja, prev, cobros, bandeja, aj]) => vivo && setT({ caja, prev: prev[0], cobros, bandeja, cobrosCargados: aj && aj.valor === 'si' }))
+      .catch((e) => vivo && setAviso('No se pudo cargar el panel: ' + e.message));
     // Obras: después del primer pintado (la vista es la más lenta)
     const id = setTimeout(() => requestAnimationFrame(() => {
-      leer(supabase.from('v_inicio_obras').select('*').order('numero', { ascending: false }))
+      leer(supabase.from('v_obra_margen').select('obra_id,numero,codigo,nombre,estado,venta_presupuestada,certificado,pendiente_certificar,ingreso_devengado,gastado,margen_devengado,margen_devengado_pct,dias_sin_coste,partidas_sin_importe')
+        .eq('marca', MARCA).in('estado', ['planificada', 'en_curso']).order('numero', { ascending: false }))
         .then((o) => vivo && setObras(o)).catch((e) => vivo && (setObras([]), setAviso('Obras: ' + e.message)));
     }), 0);
     return () => { vivo = false; clearTimeout(id); };
   }, []);
   useTeclas({ enter: () => sel && (location.hash = `#/obra/${sel}`) }, [sel]);
 
-  const filas = useMemo(() => (obras || []).map((o) => ({ ...o, id: o.obra_id })), [obras]);
-  const v = (s) => (t ? t.venc.find((x) => x.sentido === s) : null);
-  const caja = t ? t.caja.reduce((a, c) => a + (Number(c.saldo) || 0), 0) : 0;
-  const pend = t ? t.caja.reduce((a, c) => a + (Number(c.pendientes_n) || 0), 0) : 0;
-  const pendImp = t ? t.caja.reduce((a, c) => a + (Number(c.pendientes_importe) || 0), 0) : 0;
-  const cobro = v('cobro'), pago = v('pago');
-  const bandeja = t ? t.bandeja.filter((b) => Number(b.n) > 0) : [];
+  const filas = useMemo(() => (obras || []).map((o) => ({ ...o, id: o.obra_id, venta: o.venta_presupuestada })), [obras]);
+  const enCurso = filas.filter((o) => o.estado === 'en_curso');
+  const caja = t ? t.caja.reduce((a, c) => a + n(c.saldo), 0) : 0;
+  const hoy = new Date().toISOString().slice(0, 10);
+  const cobro = t ? t.cobros.reduce((a, c) => a + n(c.pendiente), 0) : 0;
+  const vencidas = t ? t.cobros.filter((c) => c.vencimiento && c.vencimiento < hoy) : [];
+  const vencido = vencidas.reduce((a, c) => a + n(c.pendiente), 0);
+  const porCert = enCurso.reduce((a, o) => a + n(o.pendiente_certificar), 0);
+  const ingreso = enCurso.reduce((a, o) => a + n(o.ingreso_devengado), 0);
+  const margen = ingreso ? enCurso.reduce((a, o) => a + n(o.margen_devengado), 0) / ingreso * 100 : null;
+  const perdidas = enCurso.filter((o) => n(o.margen_devengado) < 0).length;
+  const bandeja = t ? t.bandeja.filter((b) => n(b.n) > 0) : [];
+  const pend = bandeja.reduce((a, b) => a + n(b.n), 0);
+  const borradores = n((bandeja.find((b) => b.tipo === 'certificaciones') || {}).n);
 
   return (
     <div class="inicio">
-      <header class="cab"><h1>Inicio</h1><span class="sub">BENSOL · {new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</span></header>
+      <header class="cab">
+        <div><h1>{saludo()}{nombre ? `, ${nombre}` : ''}</h1>
+          <span class="sub">BENSOL · {new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}{obras ? ` · ${filas.length} ${filas.length === 1 ? 'obra' : 'obras'} en marcha` : ''}</span></div>
+        <div class="cab-acc">
+          <a class="btn btn-sec btn-peq" href="#/contabilidad/prevision">Previsión de tesorería</a>
+          <a class="btn btn-pri btn-peq" href="#/bandeja">Abrir la bandeja{pend ? ` · ${pend}` : ''}</a>
+        </div>
+      </header>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       {!t ? <Esqueleto n={3} /> : (
         <div class="tarjetas">
           <Kpi href="#/tesoreria/movimientos" e="Caja hoy" v={eur(caja)}
             nota={`${t.caja.length} ${t.caja.length === 1 ? 'cuenta' : 'cuentas'}${t.caja[0] && t.caja[0].saldo_fecha ? ` · saldo a ${fecha(t.caja.map((c) => c.saldo_fecha).filter(Boolean).sort()[0])}` : ''}`} />
-          <Kpi href="#/tesoreria/movimientos" e="Movimientos sin clasificar" v={pend} nota={eur(pendImp)} />
-          <Kpi href="#/contabilidad/prevision" e="Cobros vencidos" aviso={!!(cobro && cobro.n)}
-            v={t.cobrosCargados ? (cobro ? eur(cobro.importe) : eur(0)) : <span class="sub">—</span>}
-            nota={!t.cobrosCargados ? 'Pendiente de cargar cobros' : cobro ? `${cobro.n} · el más antiguo ${fecha(cobro.mas_antiguo)}` : 'Ninguno'} />
-          <Kpi href="#/facturas" e="Pagos vencidos" aviso={!!(pago && pago.n)} v={pago ? eur(pago.importe) : eur(0)}
-            nota={pago ? `${pago.n} · el más antiguo ${fecha(pago.mas_antiguo)}` : 'Ninguno'} />
+          <Kpi href="#/contabilidad/prevision" e="Previsión a 30 días" aviso={!!(t.prev && n(t.prev.saldo_previsto) < 0)} falta={!!(t.prev && n(t.prev.saldo_previsto) < 0)}
+            v={t.prev ? eur(t.prev.saldo_previsto) : <span class="sub">—</span>}
+            nota={t.prev ? `entran ${eur(t.prev.entradas)} · salen ${eur(t.prev.salidas)}` : 'Sin previsión'} />
+          <Kpi href="#/contabilidad/prevision" e="Pendiente de cobro" aviso={vencido > 0}
+            v={t.cobrosCargados ? eur(cobro) : <span class="sub">—</span>}
+            nota={!t.cobrosCargados ? 'Pendiente de cargar cobros' : vencido > 0 ? `${eur(vencido)} vencido · ${vencidas.length} ${vencidas.length === 1 ? 'factura' : 'facturas'}` : `${t.cobros.length} ${t.cobros.length === 1 ? 'factura' : 'facturas'} · nada vencido`} />
+          <Kpi href="#/certificaciones" e="Pendiente de certificar" v={obras ? eur(porCert) : <span class="sub">…</span>}
+            nota={`${enCurso.length} ${enCurso.length === 1 ? 'obra' : 'obras'} en curso${borradores ? ` · ${borradores} en borrador` : ''}`} />
+          <Kpi href="#/obra" e="Margen medio en curso" falta={margen != null && margen < 0} v={!obras ? <span class="sub">…</span> : margen == null ? <span class="sub">—</span> : pct(margen)}
+            nota={!obras ? '' : perdidas ? `${perdidas} ${perdidas === 1 ? 'obra' : 'obras'} con pérdidas` : 'ninguna obra con pérdidas'} />
         </div>
       )}
       <div class="inicio-cuerpo">
         <section class="inicio-obras">
-          <h2>Obras en marcha</h2>
+          <h2>Obras en marcha <a class="mas" href="#/obra">Ver todas ›</a></h2>
           <TablaPro id="inicio-obras" filas={obras ? filas : null} sel={sel} onSel={setSel} vacio="No hay obras planificadas ni en curso."
-            pie={<>{filas.length} obras · venta {eur(filas.reduce((a, o) => a + (Number(o.venta) || 0), 0))} · gastado {eur(filas.reduce((a, o) => a + (Number(o.gastado) || 0), 0))} · <kbd>Intro</kbd> abrir la ficha</>}
+            pie={<>{filas.length} obras · venta {eur(filas.reduce((a, o) => a + n(o.venta), 0))} · gastado {eur(filas.reduce((a, o) => a + n(o.gastado), 0))} · <kbd>Intro</kbd> abrir la ficha</>}
             cols={[
-              { id: 'obra', t: 'Obra', f: (o) => <a class="trunc enlace-obra" href={`#/obra/${o.obra_id}`}>{o.codigo} · {o.nombre}</a>, v: (o) => o.codigo, cls: 'c-ancha' },
-              { id: 'venta', t: 'Venta', f: (o) => eur(o.venta), v: (o) => Number(o.venta), cls: 'num c-imp', suma: true },
-              { id: 'ingreso', t: 'Ingreso devengado', f: (o) => eur(o.ingreso_devengado), v: (o) => Number(o.ingreso_devengado), cls: 'num c-imp', suma: true },
-              { id: 'gastado', t: 'Gastado', f: (o) => eur(o.gastado), v: (o) => Number(o.gastado), cls: 'num c-imp', suma: true },
-              { id: 'margen', t: 'Margen devengado', f: (o) => <span class={Number(o.margen_devengado) < 0 ? 'falta' : ''}>{pct(o.margen_devengado_pct)}</span>, v: (o) => Number(o.margen_devengado_pct), cls: 'num c-numero' },
-              { id: 'avisos', t: 'Avisos', f: (o) => <>{Number(o.dias_sin_coste) > 0 && <span class="chip chip-aviso">sin coste/h ({o.dias_sin_coste} d)</span>}{Number(o.partidas_sin_importe) > 0 && <span class="chip chip-aviso">{o.partidas_sin_importe} partidas sin importe</span>}</>, v: (o) => (Number(o.dias_sin_coste) > 0 ? 'sin coste/h ' : '') + (Number(o.partidas_sin_importe) > 0 ? 'partidas sin importe' : ''), cls: 'c-ancha' },
+              { id: 'obra', t: 'Obra', f: (o) => <a class="trunc enlace-obra" href={`#/obra/${o.obra_id}`} title={`${o.codigo} · ${o.nombre}`}>{o.codigo} · {o.nombre}</a>, v: (o) => o.codigo },
+              { id: 'estado', t: 'Estado', f: (o) => <EstadoObra e={o.estado} />, v: (o) => o.estado, cls: 'c-estado' },
+              { id: 'venta', t: 'Venta', f: (o) => eur(o.venta), v: (o) => n(o.venta), cls: 'num c-imp', suma: true },
+              { id: 'certificado', t: 'Certificado', f: (o) => eur(o.certificado), v: (o) => n(o.certificado), cls: 'num c-imp', suma: true },
+              { id: 'ingreso', t: 'Ingreso devengado', f: (o) => eur(o.ingreso_devengado), v: (o) => n(o.ingreso_devengado), cls: 'num c-imp', suma: true, oculta: true },
+              { id: 'gastado', t: 'Gastado', f: (o) => eur(o.gastado), v: (o) => n(o.gastado), cls: 'num c-imp', suma: true, oculta: true },
+              { id: 'margen', t: 'Margen devengado', f: (o) => <span class={n(o.margen_devengado) < 0 ? 'falta' : ''}>{pct(o.margen_devengado_pct)}</span>, v: (o) => n(o.margen_devengado_pct), cls: 'num c-numero' },
+              { id: 'avisos', t: 'Avisos', f: (o) => <span class="avisos">{n(o.dias_sin_coste) > 0 && <span class="chip chip-aviso" title={`${o.dias_sin_coste} días con horas sin coste por hora`}>sin coste/h · {o.dias_sin_coste} d</span>}{n(o.partidas_sin_importe) > 0 && <span class="chip chip-aviso" title={`${o.partidas_sin_importe} partidas sin importe`}>{o.partidas_sin_importe} sin importe</span>}</span>, v: (o) => (n(o.dias_sin_coste) > 0 ? 'sin coste/h ' : '') + (n(o.partidas_sin_importe) > 0 ? 'partidas sin importe' : ''), cls: 'c-avisos' },
             ]} />
         </section>
         <aside class="bandeja">
-          <h2>Bandeja</h2>
+          <h2>Bandeja <a class="mas" href="#/bandeja">Abrir ›</a></h2>
           {!t ? <Esqueleto n={4} /> : !bandeja.length ? <div class="vacio">Nada pendiente.</div> : (
-            <ul>{bandeja.map((b) => (
-              <li><a href={rutaBandeja(b.ruta)}><span>{b.titulo}</span><b class="contador">{b.n}</b></a>{b.desde && <span class="sub">desde {fecha(b.desde)}</span>}</li>
-            ))}</ul>
+            <ul>{bandeja.map((b) => { const [tono, txt] = urgencia(b.desde); return (
+              <li><a href={rutaBandeja(b.ruta)}><span>{b.titulo}</span><b class="contador">{b.n}</b></a><Estado tono={tono}>{txt}</Estado></li>
+            ); })}</ul>
           )}
         </aside>
       </div>
@@ -88,32 +124,21 @@ export function Inicio() {
   );
 }
 
-// Campana de la barra superior: Σ bandeja (fichajes incluidos: sustituye a la franja roja, R0) y la misma lista en un desplegable.
+// Campana de la barra superior: Σ bandeja (fichajes incluidos) y enlace a la bandeja completa (R2).
 export function Campana({ ruta }) {
   const [b, setB] = useState(null);
-  const [abierta, setAbierta] = useState(false);
   useEffect(() => {
     let vivo = true;
-    const mirar = () => cargarBandeja().then((x) => vivo && setB(x.filter((i) => Number(i.n) > 0))).catch(() => {});
+    const mirar = () => cargarBandeja().then((x) => vivo && setB(x)).catch(() => {});
     mirar();
     const id = setInterval(mirar, 120000);
     return () => { vivo = false; clearInterval(id); };
   }, [ruta.mod]);
-  useEffect(() => { setAbierta(false); }, [ruta.mod, ruta.vista, ruta.foco]);
-  const n = (b || []).reduce((a, i) => a + Number(i.n), 0);
+  const total = (b || []).reduce((a, i) => a + n(i.n), 0);
   return (
-    <div class="campana">
-      <button class="ico-btn" aria-expanded={abierta} aria-label={`Bandeja: ${n} pendientes`} title="Bandeja: tareas pendientes (también los fichajes fuera de sitio)" onClick={() => setAbierta(!abierta)}>
-        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5-6.71V3a2 2 0 1 0-4 0v1.29A7 7 0 0 0 5 11v5l-2 2v1h18v-1Z" /></svg>
-        {n > 0 && <b class="n" aria-hidden="true">{n}</b>}
-      </button>
-      {abierta && (
-        <div class="campana-menu" role="dialog" aria-label="Tareas pendientes" onKeyDown={(e) => e.key === 'Escape' && setAbierta(false)}>
-          {!(b || []).length ? <div class="sub">Nada pendiente.</div>
-            : <ul>{b.map((i) => <li><a href={rutaBandeja(i.ruta)}><span>{i.titulo}</span><b class="contador">{i.n}</b></a></li>)}</ul>}
-          <a class="sub" href="#/inicio">Ver el inicio</a>
-        </div>
-      )}
-    </div>
+    <a class="ico-btn campana" href="#/bandeja" aria-current={ruta.mod === 'bandeja' ? 'page' : undefined} aria-label={`Bandeja: ${total} pendientes`} title="Bandeja: todo lo pendiente (también los fichajes fuera de sitio)">
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5-6.71V3a2 2 0 1 0-4 0v1.29A7 7 0 0 0 5 11v5l-2 2v1h18v-1Z" /></svg>
+      {total > 0 && <b class="n" aria-hidden="true">{total}</b>}
+    </a>
   );
 }

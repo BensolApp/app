@@ -9,6 +9,7 @@ import { RegistroJornada } from './registro.jsx';
 import { Semana, hayPlanSemana } from './semana.jsx';
 import { Personal } from './personal.jsx';
 import { Inicio, Campana } from './inicio.jsx';
+import { Bandeja } from './bandeja.jsx';
 import { Obras, Obra, TodasCertificaciones, PESTANAS } from './obra.jsx';
 import { Contabilidad } from './contabilidad.jsx';
 import { Planificacion } from './planificacion.jsx';
@@ -20,7 +21,8 @@ const leerRuta = () => {
 };
 // Menú lateral agrupado por áreas (R0, BEN-SIS-MEM-015 §3). Mismos módulos y rutas que antes.
 const MENU = [
-  { grupo: 'General', h: '#/inicio', t: 'Inicio', mod: 'inicio', g: 'i', ico: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z' },
+  { grupo: 'General', h: '#/inicio', t: 'Panel', mod: 'inicio', g: 'i', ico: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z' },
+  { h: '#/bandeja', t: 'Bandeja', mod: 'bandeja', g: 'b', ico: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9' },
   { grupo: 'Producción', h: '#/obra', t: 'Obras', mod: 'obra', g: 'o', ico: 'M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6' },
   { h: '#/semana', t: 'Semana', mod: 'semana', g: 's', ico: 'M4 5h16v16H4zM4 10h16M9 3v4M15 3v4' },
   { h: '#/planificacion/gantt', t: 'Planificación', mod: 'planificacion', g: 'l', ico: 'M4 6h10M8 12h12M4 18h8' },
@@ -75,7 +77,8 @@ function BotonTema() {
 const IR = { ...Object.fromEntries(MENU.map((m) => [m.g, m.h])), g: '#/tesoreria/gastos', j: '#/control/registro' };
 // Pantallas para la paleta («/»)
 const PANTALLAS = [
-  { t: 'Inicio · caja, vencidos, obras y bandeja', h: '#/inicio', k: 'G I' },
+  { t: 'Panel · caja, previsión, cobros, obras en marcha', h: '#/inicio', k: 'G I' },
+  { t: 'Bandeja · todo lo pendiente (aceptar fichajes en bloque)', h: '#/bandeja', k: 'G B' },
   { t: 'Obras · venta, coste y margen', h: '#/obra', k: 'G O' },
   { t: 'Certificaciones de todas las obras', h: '#/certificaciones' },
   { t: 'Planificación · Gantt con línea base', h: '#/planificacion/gantt', k: 'G L' },
@@ -96,9 +99,10 @@ const PANTALLAS = [
 ];
 // Atajos (pantalla «?»). Cada uno tiene también su botón o su enlace.
 const ATAJOS = [
-  ['Todo el panel', [['Ctrl K', 'Buscar: / pantallas · > acciones · # obras · @ personas'], ['G y letra', 'Ir a: I Inicio · O Obras · L Planificación · N Contabilidad · S Semana · T Tesorería · G Gastos · F Facturas · C Control · J Registro de jornada · P Personal'], ['Alt S', 'Semana'], ['?', 'Esta ayuda'], ['Esc', 'Cerrar (ayuda, búsqueda, PDF al lado)']]],
+  ['Todo el panel', [['Ctrl K', 'Buscar: / pantallas · > acciones · # obras · @ personas'], ['G y letra', 'Ir a: I Panel · B Bandeja · O Obras · L Planificación · N Contabilidad · S Semana · T Tesorería · G Gastos · F Facturas · C Control · J Registro de jornada · P Personal'], ['Alt S', 'Semana'], ['?', 'Esta ayuda'], ['Esc', 'Cerrar (ayuda, búsqueda, PDF al lado)']]],
   ['Listas', [['↑ ↓ / J K', 'Moverse por la lista'], ['Clic en el título', 'Ordenar (otra vez: al revés; otra: sin orden)'], ['Espacio', 'Marcar la fila (Obras y Certificaciones): suma y exporta solo lo marcado'], ['Asa entre lista y detalle', 'Arrastrar o ← → para el ancho; doble clic, ancho normal']]],
   ['Tesorería · Movimientos', [['Intro', 'Ir al tipo'], ['G / S / Ctrl S', 'Guardar'], ['P', 'Provisional'], ['D', 'Descartar'], ['Ctrl Intro', 'Guardar desde un campo'], ['Esc', 'Salir del campo']]],
+  ['Bandeja', [['Espacio', 'Marcar el fichaje'], ['A', 'Aceptar los fichajes marcados (varios: pide confirmar)'], ['Intro', 'Abrir su pantalla']]],
   ['Control horario', [['Espacio', 'Marcar'], ['A', 'Aceptar'], ['R', 'Rechazar']]],
   ['Semana', [['← →', 'Semana anterior / siguiente'], ['H', 'Esta semana'], ['C', 'Copiar la semana anterior']]],
 ];
@@ -168,7 +172,8 @@ export function App() {
         {!enLinea && <div class="aviso sin-red" role="status">Sin conexión: puedes consultar lo cargado; los cambios no se guardarán hasta que vuelva la red.</div>}
         {error && <div class="aviso aviso-error">{error}</div>}
         {!base ? <Esqueleto n={12} />
-          : ruta.mod === 'inicio' ? <Inicio />
+          : ruta.mod === 'inicio' ? <Inicio nombre={(acc.emp.nombre || '').split(' ')[0]} />
+          : ruta.mod === 'bandeja' ? <Bandeja base={base} />
           : ruta.mod === 'obra' && ruta.vista ? <Obra key={ruta.vista} base={base} id={ruta.vista} pestana={ruta.foco} />
           : ruta.mod === 'obra' ? <Obras base={base} />
           : ruta.mod === 'certificaciones' ? <TodasCertificaciones base={base} />

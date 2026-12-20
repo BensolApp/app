@@ -69,7 +69,11 @@ export function Obras({ base }) {
 // Estado de obra en texto (nunca el código interno) con su color
 const ESTADO_OBRA = { planificada: ['Planificada', 'in'], en_curso: ['En curso', 'ok'], cerrada: ['Cerrada', 'gr'] };
 const estadoObra = (e) => ESTADO_OBRA[e] || [String(e || '—').replace(/_/g, ' '), 'gr'];
-const EstadoObra = ({ e }) => { const [t, tono] = estadoObra(e); return <Estado tono={tono}>{t}</Estado>; };
+export const EstadoObra = ({ e }) => { const [t, tono] = estadoObra(e); return <Estado tono={tono}>{t}</Estado>; };
+// Certificación: estado en texto (nunca el código interno). Emitida con factura: «Facturada».
+const ESTADO_CERT = { borrador: ['Borrador', 'av'], emitida: ['Emitida', 'in'], anulada: ['Anulada', 'gr'] };
+const estadoCert = (e, facturada) => (facturada && e === 'emitida' ? ['Facturada', 'ok'] : ESTADO_CERT[e] || [String(e || '—').replace(/_/g, ' '), 'gr']);
+const EstadoCert = ({ e, facturada }) => { const [t, tono] = estadoCert(e, facturada); return <Estado tono={tono}>{t}</Estado>; };
 
 const Avisos = ({ m, corto }) => (
   <>
@@ -492,7 +496,7 @@ function Certificaciones({ id, m, recargar }) {
             { id: 'fecha', t: 'Fecha', f: (x) => fecha(x.fecha), v: (x) => x.fecha, cls: 'c-fecha' },
             { id: 'origen', t: 'A origen', f: (x) => eur(x.importe_origen), v: (x) => n(x.importe_origen), cls: 'num c-imp' },
             { id: 'actual', t: 'Actual', f: (x) => (x.estado === 'emitida' ? eur(x.importe_actual) : <span class="sub">al emitir</span>), v: (x) => n(x.importe_actual), cls: 'num c-imp', suma: true },
-            { id: 'estado', t: 'Estado', f: (x) => <span class={'chip' + (x.estado === 'borrador' ? ' chip-aviso' : '')}>{x.estado}</span>, v: (x) => x.estado, cls: 'c-numero', agrupar: true },
+            { id: 'estado', t: 'Estado', f: (x) => <EstadoCert e={x.estado} facturada={!!facDe(x)} />, v: (x) => estadoCert(x.estado, !!facDe(x))[0], cls: 'c-numero', agrupar: true },
             { id: 'factura', t: 'Factura', f: (x) => { const f = facDe(x); return f ? `${f.serie || ''}${f.numero}` : x.estado === 'emitida' ? <span class="falta">Sin facturar</span> : ''; }, v: (x) => (facDe(x) || {}).numero, cls: 'c-numero' },
           ]} />
         <aside class="detalle">{!c ? <div class="vacio">Elige una certificación.</div>
@@ -663,7 +667,7 @@ export function TodasCertificaciones({ base }) {
           { id: 'numero', t: 'Nº', f: (x) => x.numero, v: (x) => x.numero, cls: 'c-corta' },
           { id: 'fecha', t: 'Fecha', f: (x) => fecha(x.fecha), v: (x) => x.fecha, cls: 'c-fecha' },
           { id: 'actual', t: 'Actual', f: (x) => eur(x.importe_actual), v: (x) => n(x.importe_actual), cls: 'num c-imp', suma: true },
-          { id: 'estado', t: 'Estado', f: (x) => <span class={'chip' + (x.estado === 'borrador' ? ' chip-aviso' : '')}>{x.estado}</span>, v: (x) => x.estado, agrupar: true, cls: 'c-numero' },
+          { id: 'estado', t: 'Estado', f: (x) => <EstadoCert e={x.estado} />, v: (x) => estadoCert(x.estado)[0], agrupar: true, cls: 'c-numero' },
         ]} />
     </>
   );
