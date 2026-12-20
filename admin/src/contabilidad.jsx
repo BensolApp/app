@@ -1,5 +1,6 @@
 // Contabilidad (X6, BEN-SIS-MEM-010): borradores de los modelos 303, 111 y 115. La previsión de
-// tesorería a 30/60/90 días pasa en R5 a Tesorería y bancos (Prevision se exporta para allí). Los borradores NO se presentan desde aquí: los revisa y
+// tesorería a 30/60/90 días pasa en R5 a Tesorería y bancos (Prevision se exporta para allí) y los impuestos,
+// en R6 a Facturación › Impuestos. Los borradores NO se presentan desde aquí: los revisa y
 // presenta la gestoría. Solo BENSOL (cada empresa lleva su propia contabilidad).
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { supabase, leer, MARCA } from './datos.js';
@@ -11,15 +12,6 @@ import { Lineas } from './grafico.jsx';
 const REPETIR = { no: 'Una vez', mensual: 'Cada mes', trimestral: 'Cada trimestre' };
 const msg = (e) => (e && e.message) || String(e);
 const n = (x) => (x == null || x === '' ? null : Number(x));
-
-export function Contabilidad() {
-  return (
-    <>
-      <header class="cab"><div><h1>Contabilidad</h1><span class="sub">Impuestos en borrador para la gestoría · la previsión de tesorería está en <a href="#/tesoreria/prevision">Tesorería y bancos</a></span></div></header>
-      <Impuestos />
-    </>
-  );
-}
 
 // p: filas de v_prevision_tesoreria (las carga Tesorería, que pinta las cifras arriba); recargarP las vuelve a pedir.
 export function Prevision({ p, recargarP }) {
@@ -104,7 +96,7 @@ const C303 = [
 ];
 const CRET = [['perceptores', 'Perceptores', false], ['base', 'Base de retenciones', true], ['retenciones', 'Retenciones', true]];
 
-function Impuestos() {
+export function Impuestos() {
   const [d, setD] = useState(null);
   const [per, setPer] = useState('');
   const [aviso, setAviso] = useState('');

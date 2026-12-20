@@ -562,3 +562,6 @@ h2 .mas:hover { color: var(--tinta); text-decoration: underline; }
 .imputar-ficha select { min-width: 0; max-width: 100%; }
 @media (max-width: 760px) { .lote-btn { width: 100%; justify-content: center; } }
 @media (max-width: 760px) { .tarjetas-2 { grid-template-columns: 1fr 1fr; } .tarjetas-2 .tarjeta-n { font-size: 18px; } }
+/* R6 · Facturación › Vencidos: dos tablas seguidas; la pantalla se desplaza entera */
+.fact-venc { overflow: auto; }
+.fact-venc .tabla-pro { flex: none; }

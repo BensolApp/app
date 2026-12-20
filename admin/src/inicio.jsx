@@ -1,16 +1,17 @@
 // Panel (#/inicio, R2 · BEN-SIS-MEM-015 §3): saludo, KPIs de empresa, obras en marcha y la
 // bandeja resumida (la completa, en #/bandeja). Solo BENSOL. Sin cambios de base de datos:
-// v_inicio_caja, v_prevision_tesoreria, v_emitida_cobro, v_obra_margen y v_inicio_bandeja.
+// v_inicio_caja, v_prevision_tesoreria, v_emitida_cobro (+ facturas_emitidas, R6), v_obra_margen y v_inicio_bandeja.
 // v_obra_margen tarda (~330 ms la primera vez): se pide después del primer pintado.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { supabase, leer, MARCA } from './datos.js';
-import { eur, fecha, pct, hoyIso } from './util.js';
+import { eur, fecha, pct } from './util.js';
 import { Esqueleto, useTeclas, Kpi, Estado } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
 import { EstadoObra } from './obra.jsx';
+import { cargarCobros, resumenCobros } from './facturacion.jsx';
 
 // Las rutas de v_inicio_bandeja, llevadas a las pantallas del panel
-const RUTAS = { '#/': '#/inicio', '#/tesoreria': '#/tesoreria/movimientos', '#/tesoreria/conciliar': '#/tesoreria/conciliacion', '#/tesoreria/bancos': '#/tesoreria/movimientos', '#/facturas': '#/compras/facturas', '#/personal/epi': '#/personal' };
+const RUTAS = { '#/': '#/inicio', '#/tesoreria': '#/tesoreria/movimientos', '#/tesoreria/conciliar': '#/tesoreria/conciliacion', '#/tesoreria/bancos': '#/tesoreria/movimientos', '#/facturas': '#/compras/facturas', '#/personal/epi': '#/personal', '#/contabilidad': '#/facturacion/impuestos' };
 export const rutaBandeja = (r) => RUTAS[r] || r || '#/inicio';
 
 export const cargarBandeja = () => leer(supabase.from('v_inicio_bandeja').select('tipo,titulo,n,desde,ruta'));
@@ -38,7 +39,7 @@ export function Inicio({ nombre }) {
     Promise.all([
       leer(supabase.from('v_inicio_caja').select('*').eq('marca', MARCA)),
       leer(supabase.from('v_prevision_tesoreria').select('dias,entradas,salidas,saldo_previsto').eq('marca', MARCA).eq('dias', 30)),
-      leer(supabase.from('v_emitida_cobro').select('pendiente,vencimiento').eq('marca', MARCA).gt('pendiente', 0.01)),
+      cargarCobros(),   // R6: mismas cifras que Facturación (rectificativas restan; garantía aparte)
       cargarBandeja(),
       leer(supabase.from('v_inicio_vencidos').select('sentido,n,importe').eq('marca', MARCA).eq('sentido', 'pago')),
       leer(supabase.from('ajustes').select('valor').eq('clave', 'inicio_cobros_cargados').maybeSingle()),
@@ -57,11 +58,9 @@ export function Inicio({ nombre }) {
   const filas = useMemo(() => (obras || []).map((o) => ({ ...o, id: o.obra_id, venta: o.venta_presupuestada })), [obras]);
   const enCurso = filas.filter((o) => o.estado === 'en_curso');
   const caja = t ? t.caja.reduce((a, c) => a + n(c.saldo), 0) : 0;
-  const hoy = hoyIso();
   const pagoVenc = t && t.pago && n(t.pago.n) ? t.pago : null;
-  const cobro = t ? t.cobros.reduce((a, c) => a + n(c.pendiente), 0) : 0;
-  const vencidas = t ? t.cobros.filter((c) => c.vencimiento && c.vencimiento < hoy) : [];
-  const vencido = vencidas.reduce((a, c) => a + n(c.pendiente), 0);
+  const rc = t ? resumenCobros(t.cobros) : { pendiente: 0, n: 0, vencido: 0, nVenc: 0 };
+  const cobro = rc.pendiente, vencido = rc.vencido;
   const porCert = enCurso.reduce((a, o) => a + n(o.pendiente_certificar), 0);
   const ingreso = enCurso.reduce((a, o) => a + n(o.ingreso_devengado), 0);
   const margen = ingreso ? enCurso.reduce((a, o) => a + n(o.margen_devengado), 0) / ingreso * 100 : null;
@@ -88,9 +87,9 @@ export function Inicio({ nombre }) {
           <Kpi href="#/tesoreria/prevision" e="Previsión a 30 días" aviso={!!(t.prev && n(t.prev.saldo_previsto) < 0) || !!pagoVenc} falta={!!(t.prev && n(t.prev.saldo_previsto) < 0)}
             v={t.prev ? eur(t.prev.saldo_previsto) : <span class="sub">—</span>}
             nota={(t.prev ? `entran ${eur(t.prev.entradas)} · salen ${eur(t.prev.salidas)}` : 'Sin previsión') + (pagoVenc ? ` · ${eur(pagoVenc.importe)} en pagos vencidos` : '')} />
-          <Kpi href="#/tesoreria/prevision" e="Pendiente de cobro" aviso={vencido > 0}
+          <Kpi href={vencido > 0 ? '#/facturacion/vencidos' : '#/facturacion/emitidas'} e="Pendiente de cobro" aviso={vencido > 0}
             v={t.cobrosCargados ? eur(cobro) : <span class="sub">—</span>}
-            nota={!t.cobrosCargados ? 'Pendiente de cargar cobros' : vencido > 0 ? `${eur(vencido)} vencido · ${vencidas.length} ${vencidas.length === 1 ? 'factura' : 'facturas'}` : `${t.cobros.length} ${t.cobros.length === 1 ? 'factura' : 'facturas'} · nada vencido`} />
+            nota={!t.cobrosCargados ? 'Pendiente de cargar cobros' : vencido > 0 ? `${eur(vencido)} vencido · ${rc.nVenc} ${rc.nVenc === 1 ? 'factura' : 'facturas'}` : `${rc.n} ${rc.n === 1 ? 'factura' : 'facturas'} · nada vencido`} />
           <Kpi href="#/certificaciones" e="Pendiente de certificar" v={obras ? eur(porCert) : <span class="sub">…</span>}
             nota={`${enCurso.length} ${enCurso.length === 1 ? 'obra' : 'obras'} en curso${borradores ? ` · ${borradores} en borrador` : ''}`} />
           <Kpi href="#/obra" e="Margen medio en curso" falta={margen != null && margen < 0} v={!obras ? <span class="sub">…</span> : margen == null ? <span class="sub">—</span> : pct(margen)}
