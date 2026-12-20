@@ -62,12 +62,13 @@ export async function pdfRegistroEpi(trabajador, fechaEntrega, lineas) {
   return doc.output('blob');
 }
 
-// foco: id del trabajador que se abre (paleta, «@»). vista: '' (plantilla) | 'epis' | 'documentos'.
-export function Personal({ foco, vista, base }) {
+// foco: id del trabajador que se abre (paleta, «@»); en Documentos, «pendientes» abre los pendientes de acuse.
+// vista: '' (plantilla) | 'epis' | 'documentos'. sel / setSel: el trabajador elegido, guardado en rrhh.jsx
+// para que no se pierda al cambiar de pestaña.
+export function Personal({ foco, vista, base, sel, setSel }) {
   const [d, setD] = useState(null);
   const [aviso, setAviso] = useState('');
   const [marcados, setMarcados] = useState(new Set());
-  const [sel, setSel] = useState(null);
   const [panel, setPanel] = useState('');            // 'subir' | 'epi'
   const [busy, setBusy] = useState(false);
   const [gps, setGps] = useState(null);              // { faltan: [...] }
@@ -88,6 +89,7 @@ export function Personal({ foco, vista, base }) {
     try { setGps(await funcion('geo_recordar', {})); } catch (e) { setGps({ error: e.message }); }
   };
   useEffect(() => { cargar(); }, []);
+  useEffect(() => { if (d && d.gente.some((e) => e.id === foco)) setSel(foco); }, [foco, d]);   // «@persona» con el módulo ya abierto
 
   const filas = useMemo(() => (d ? d.gente.map((e) => {
     const docs = d.docs.filter((x) => x.empleado_id === e.id);
@@ -100,6 +102,7 @@ export function Personal({ foco, vista, base }) {
   }) : []), [d, gps]);
   const destinatarios = marcados.size ? [...marcados] : sel ? [sel] : [];
   const nombre = (id) => (d.gente.find((e) => e.id === id) || porId(base.empleados, id) || {}).nombre || '';
+  const activo = d && d.gente.some((e) => e.id === sel);   // de baja o inactivo: solo consulta, sin entregar EPI
   const marcar = (id) => setMarcados((m) => { const n = new Set(m); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   const enviarGps = async () => {
@@ -115,7 +118,7 @@ export function Personal({ foco, vista, base }) {
   return (
     <div class="personal">
       {aviso && <div class="aviso sin-red" role="status">{aviso}</div>}
-      {vista === 'documentos' ? <DocumentosLaborales docs={d.docs} nombre={nombre} />
+      {vista === 'documentos' ? <DocumentosLaborales docs={d.docs} nombre={nombre} inicial={foco === 'pendientes' ? 'pendiente_trabajador' : ''} />
         : vista === 'epis' ? <>
           {d.reponer.length > 0 && (
             <div class="aviso aviso-error" role="alert">
@@ -124,19 +127,21 @@ export function Personal({ foco, vista, base }) {
           )}
           <Dividido>
             <EpisEntregados d={d} nombre={nombre} alElegir={(id) => { setSel(id); setPanel(''); }}>
-              <select value={sel || ''} aria-label="Trabajador" onChange={(e) => { setSel(e.target.value); setPanel(''); }}>{d.gente.map((e) => <option value={e.id}>{e.nombre}</option>)}</select>
-              <button class="btn btn-pri" disabled={!sel} onClick={() => setPanel('epi')}>Entregar EPI</button>
+              <select value={sel || ''} aria-label="Trabajador" onChange={(e) => { setSel(e.target.value); setPanel(''); }}>
+                {sel && !activo && <option value={sel}>{nombre(sel) || 'Trabajador'} (de baja)</option>}{d.gente.map((e) => <option value={e.id}>{e.nombre}</option>)}</select>
+              <button class="btn btn-pri" disabled={!activo} title={sel && !activo ? 'De baja: solo consulta' : undefined} onClick={() => setPanel('epi')}>Entregar EPI</button>
             </EpisEntregados>
             <div class="detalle">
-              {panel === 'epi' && sel ? <EntregarEpi emp={sel} nombre={nombre(sel)} cat={d.cat} cerrar={(m) => { setPanel(''); if (m) { setAviso(m); cargar(); } }} />
+              {panel === 'epi' && activo ? <EntregarEpi emp={sel} nombre={nombre(sel)} cat={d.cat} cerrar={(m) => { setPanel(''); if (m) { setAviso(m); cargar(); } }} />
                 : sel ? <FichaPersonal emp={sel} nombre={nombre(sel)} d={d} /> : <div class="vacio">Elige un trabajador.</div>}
             </div>
           </Dividido>
         </> : <>
       <PendientesFirma alCambiar={cargar} />
+      {d.reponer.length > 0 && <div class="aviso aviso-error" role="alert"><b>EPIs que tocan reponer: {d.reponer.length}</b> · <a href="#/personal/epis">Ver en EPIs ›</a></div>}
       <div class="acciones">
         <button class="btn btn-pri" disabled={!destinatarios.length} onClick={() => setPanel('subir')}>Subir PDF {destinatarios.length > 1 ? `a ${destinatarios.length}` : ''}</button>
-        <button class="btn btn-sec" disabled={!sel} onClick={() => setPanel('epi')}>Entregar EPI</button>
+        <button class="btn btn-sec" disabled={!activo} onClick={() => setPanel('epi')}>Entregar EPI</button>
         {!confirmarGps && <button class="btn btn-sec" disabled={busy || !faltanGps} onClick={enviarGps}>
           {`Enviar aviso GPS a todos los que no lo han firmado${faltanGps != null ? ` (${faltanGps})` : ''}`}
         </button>}
@@ -172,7 +177,7 @@ export function Personal({ foco, vista, base }) {
         </div>
         <div class="detalle">
           {panel === 'subir' ? <SubirPdf para={destinatarios} nombre={nombre} cerrar={(m) => { setPanel(''); if (m) { setAviso(m); setMarcados(new Set()); cargar(); } }} />
-            : panel === 'epi' && sel ? <EntregarEpi emp={sel} nombre={nombre(sel)} cat={d.cat} cerrar={(m) => { setPanel(''); if (m) { setAviso(m); cargar(); } }} />
+            : panel === 'epi' && activo ? <EntregarEpi emp={sel} nombre={nombre(sel)} cat={d.cat} cerrar={(m) => { setPanel(''); if (m) { setAviso(m); cargar(); } }} />
               : sel ? <FichaPersonal emp={sel} nombre={nombre(sel)} d={d} /> : <div class="vacio">Elige un trabajador.</div>}
         </div>
       </Dividido>
@@ -215,8 +220,8 @@ function EpisEntregados({ d, nombre, alElegir, children }) {
 
 // Documentos laborales (R7): solo consulta. Enviar, contrafirmar y el aviso GPS siguen en Plantilla.
 const FILTROS_DOC = [['', 'Todos'], ['pendiente_trabajador', 'Pendientes de acuse'], ['pendiente_empresa', 'Pendientes de mi firma'], ['firmados', 'Firmados']];
-function DocumentosLaborales({ docs, nombre }) {
-  const [filtro, setFiltro] = useState('');
+function DocumentosLaborales({ docs, nombre, inicial }) {
+  const [filtro, setFiltro] = useState(inicial);
   const [sel, setSel] = useState(null);
   const cuenta = (k) => docs.filter((x) => (k === 'firmados' ? ['firmado', 'acusado'].includes(estadoDoc(x)) : !k || estadoDoc(x) === k)).length;
   const filas = useMemo(() => docs.filter((x) => !filtro || (filtro === 'firmados' ? ['firmado', 'acusado'].includes(estadoDoc(x)) : estadoDoc(x) === filtro))
