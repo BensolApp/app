@@ -18,8 +18,10 @@ update public.visitas v
    set marca = coalesce(private.marca_cliente(v.cliente_id), private.marca_empleado_user(v.tecnico_id), 'BENSOL')
  where marca is distinct from coalesce(private.marca_cliente(v.cliente_id), private.marca_empleado_user(v.tecnico_id), 'BENSOL');
 update public.citas c
-   set marca = coalesce(private.marca_cliente(c.cliente_id), (select v.marca from public.visitas v where v.id = c.visita_id), 'BENSOL')
- where marca is distinct from coalesce(private.marca_cliente(c.cliente_id), (select v.marca from public.visitas v where v.id = c.visita_id), 'BENSOL');
+   set marca = coalesce(private.marca_cliente(c.cliente_id), (select v.marca from public.visitas v where v.id = c.visita_id),
+                   (select v.marca from public.visitas v where v.cita_id = c.id limit 1), 'BENSOL')
+ where marca is distinct from coalesce(private.marca_cliente(c.cliente_id), (select v.marca from public.visitas v where v.id = c.visita_id),
+                   (select v.marca from public.visitas v where v.cita_id = c.id limit 1), 'BENSOL');
 
 comment on column public.visitas.marca is 'Empresa de la visita (D11, etapa198). Las fichas, adjuntos y cola la heredan.';
 comment on column public.citas.marca is 'Empresa de la cita (D11, etapa198).';

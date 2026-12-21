@@ -3,7 +3,7 @@
 -- (del cliente o del técnico); pasa a ser columna propia, como en D11 (etapa170-171) y el CRM (etapa193-197).
 --  1) visitas.marca y citas.marca: text NOT NULL default 'BENSOL' con check D11. Relleno:
 --     visitas = marca del cliente, si no la del técnico, si no 'BENSOL' (la misma regla que usaba la RLS);
---     citas   = marca del cliente, si no la de su visita, si no 'BENSOL'.
+--     citas   = marca del cliente, si no la de su visita (visita_id o visitas.cita_id), si no 'BENSOL'.
 --  2) Las hijas sin marca (visita_fichas, visita_adjuntos, sync_cola) la heredan de la visita:
 --     private.marca_visita() pasa a leer visitas.marca (sus políticas d11_marca no cambian).
 --     Nueva private.marca_cita() para comprobar visitas.cita_id.
@@ -25,8 +25,10 @@ update public.visitas v
    set marca = coalesce(private.marca_cliente(v.cliente_id), private.marca_empleado_user(v.tecnico_id), 'BENSOL')
  where marca is distinct from coalesce(private.marca_cliente(v.cliente_id), private.marca_empleado_user(v.tecnico_id), 'BENSOL');
 update public.citas c
-   set marca = coalesce(private.marca_cliente(c.cliente_id), (select v.marca from public.visitas v where v.id = c.visita_id), 'BENSOL')
- where marca is distinct from coalesce(private.marca_cliente(c.cliente_id), (select v.marca from public.visitas v where v.id = c.visita_id), 'BENSOL');
+   set marca = coalesce(private.marca_cliente(c.cliente_id), (select v.marca from public.visitas v where v.id = c.visita_id),
+                   (select v.marca from public.visitas v where v.cita_id = c.id limit 1), 'BENSOL')
+ where marca is distinct from coalesce(private.marca_cliente(c.cliente_id), (select v.marca from public.visitas v where v.id = c.visita_id),
+                   (select v.marca from public.visitas v where v.cita_id = c.id limit 1), 'BENSOL');
 
 comment on column public.visitas.marca is 'Empresa de la visita (D11, etapa198). Las fichas, adjuntos y cola la heredan.';
 comment on column public.citas.marca is 'Empresa de la cita (D11, etapa198).';
