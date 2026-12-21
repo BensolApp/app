@@ -484,7 +484,7 @@ begin
 
   -- 2.2 Dedupe: mismo teléfono con otro formato y mismo email sin teléfono → actividad, no oportunidad nueva
   insert into public.web_contactos (nombre, telefono, marca) values ('Prueba CRM', '600 112 233', 'MARES');
-  insert into public.web_contactos (nombre, email, marca) values ('Prueba CRM', ' prueba@ejemplo.ES ', 'MARES');
+  insert into public.web_contactos (nombre, telefono, email, marca) values ('Prueba CRM', '699 000 000', ' prueba@ejemplo.ES ', 'MARES');  -- otro teléfono, mismo email
   select count(*) into v_n from public.crm_oportunidades;
   if v_n <> 1 then raise exception 'FALLO 2: dedupe no funciona (% oportunidades)', v_n; end if;
   if (select count(*) from public.crm_actividades where oportunidad_id = v_op) <> 3 then
