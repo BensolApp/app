@@ -37,7 +37,7 @@ export function sesionFalsa(emp = EMP) {
 // (req) => respuesta|null que se consultan antes de atender: la primera que
 // devuelva algo manda (y se puede quitar sola si es de un solo uso).
 export function crearSim() {
-  const db = { fichajes: [], empleados: EMPS.map((e) => ({ ...e })), parte_adjuntos: [], partes: [], storage: [] };
+  const db = { fichajes: [], empleados: EMPS.map((e) => ({ ...e })), parte_adjuntos: [], partes: [], storage: [], obras: [] };
   const sim = { db, fallos: [], retardo: {}, log: [], refrescos: 0 };
   sim.falloUnaVez = (pred, resp) => { const f = (r) => (pred(r) ? (sim.fallos.splice(sim.fallos.indexOf(f), 1), resp) : null); sim.fallos.push(f); };
   sim.instalar = async (ctx) => {
@@ -96,7 +96,11 @@ function atender(sim, r) {
   if (r.ruta === '/auth/v1/token') { sim.refrescos++; return { body: sesionFalsa(sim.emp || EMP) }; }
   if (r.ruta.startsWith('/auth/v1/')) return { body: {} };
   if (r.ruta.startsWith('/storage/v1/object/')) {
-    if (r.metodo === 'POST' || r.metodo === 'PUT') { const ruta = r.ruta.replace(/^\/storage\/v1\/object\/[^/]+\//, ''); db.storage.push(ruta); return { body: { Key: ruta, Id: ruta } }; }
+    if (r.metodo === 'POST' || r.metodo === 'PUT') {
+      const ruta = r.ruta.replace(/^\/storage\/v1\/object\/[^/]+\//, '');
+      if (db.storage.includes(ruta)) return { status: 400, body: { statusCode: '409', error: 'Duplicate', message: 'The resource already exists' } };
+      db.storage.push(ruta); return { body: { Key: ruta, Id: ruta } };
+    }
     if (r.metodo === 'DELETE') return { body: [] };
     return { body: {} };
   }
@@ -122,6 +126,7 @@ function atender(sim, r) {
     const nuevas = [];
     for (const c of [].concat(cuerpo)) {
       const fila = { id: crypto.randomUUID(), creado_en: new Date().toISOString(), ...c };
+      if (tabla === 'parte_adjuntos' && filas.some((f) => f.ruta === fila.ruta)) return { status: 409, body: { code: '23505', message: 'duplicate key value violates unique constraint "parte_adjuntos_ruta_key"' } };
       if (tabla === 'fichajes') {
         if (filas.some((f) => f.id === fila.id)) return { status: 409, body: { code: '23505', message: 'duplicate key value violates unique constraint "fichajes_pkey"' } };
         if (filas.some((f) => f.empleado_id === fila.empleado_id && !f.salida)) return { status: 409, body: { code: '23505', message: 'duplicate key value violates unique constraint "fichajes_un_abierto_por_empleado"' } };

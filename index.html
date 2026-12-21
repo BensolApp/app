@@ -3737,7 +3737,28 @@ A.colaDescartarFichaje = (id) => {
    rojo para reintentar o descartar. --- */
 V.colaPartes = [];
 async function refrescarColaPartes() { V.colaPartes = (await sinRed.partesEnCola()).filter((x) => V.user && x.userId === V.user.id); }
+// Cada foto lleva un id propio (S8): la ruta en el almacén es fija y reintentar no duplica.
+const ponerUidFotos = (adjs) => { for (const a of adjs || []) if (!a.uid) a.uid = crypto.randomUUID(); };
+// Fotos que no subieron con red (S8): a la cola del móvil, con el parte ya creado
+// (creado: true). La cola las reintenta solas y no se pierden. true si quedaron guardadas.
+async function encolarFotosParte(parteId, d, fallidas, enviar) {
+  if (!fallidas.length) return true;
+  try {
+    // Si ya había fotos de este parte en la cola, se suman (la cola guarda una entrada por parte).
+    const previo = (await sinRed.partesEnCola()).find((x) => x.id === parteId);
+    const draft = Object.assign(JSON.parse(JSON.stringify(Object.assign({}, d, { adjuntos: [] }))),
+      { adjuntos: ((previo && previo.draft.adjuntos) || []).concat(JSON.parse(JSON.stringify(fallidas))) });
+    await sinRed.encolarParte({ id: parteId, userId: V.user.id, t: Date.now(), draft, enviar: !!enviar || !!(previo && previo.enviar), estado: 'pendiente', error: null, creado: true, soloFotos: true });
+    await refrescarColaPartes(); programarPartes(intentosPartes = 1);
+    return true;
+  } catch (e) { registrarError('encolarFotosParte', e); return false; }
+}
+let reintentoPartes = null, intentosPartes = 0;
+function programarPartes(n) { clearTimeout(reintentoPartes); reintentoPartes = setTimeout(() => { reintentoPartes = null; enviarColaPartes(); }, Math.min(3000 * 2 ** Math.max(0, n - 1), 5 * 60000)); }
+// Fallo pasajero (reintentar solo, sin poner en rojo): sin red, plazo agotado, 401, 408, 429 o 5xx.
+const falloPasajero = (e) => sinRed.esFalloDeRed(e) || (e && e.status != null && (e.status === 0 || e.status === 401 || e.status === 408 || e.status === 429 || e.status >= 500));
 async function encolarParteSinRed(d, enviar) {
+  ponerUidFotos(d.adjuntos);
   try {
     await sinRed.encolarParte({ id: d.idCliente, userId: V.user.id, t: Date.now(), draft: JSON.parse(JSON.stringify(d)), enviar: !!enviar, estado: 'pendiente', error: null });
   } catch (e) {
@@ -3756,7 +3777,7 @@ async function enviarColaPartes() {
   await refrescarColaPartes();
   if (!navigator.onLine || !V.colaPartes.length) return;
   enviandoPartes = true; render();
-  let hecho = 0;
+  let hecho = 0, pasajero = false;
   try {
     if (!Object.keys(empIdPorNombre).length) await cargarMapaEmpleados();
     for (const it of V.colaPartes.filter((x) => x.estado !== 'error')) {
@@ -3772,14 +3793,17 @@ async function enviarColaPartes() {
           if (!r || !r.parte) throw new Error('Falta una actualización del servidor (crear_parte). Avisa a Administración.');
           it.creado = true; await sinRed.marcarParte(it.id, { creado: true });
         }
+        let renovada = false;
         while ((d.adjuntos || []).length) {
-          await Bensol.db.subirAdjunto(it.id, d.adjuntos[0]);
+          if (!d.adjuntos[0].uid) { d.adjuntos[0].uid = crypto.randomUUID(); await sinRed.marcarParte(it.id, { draft: d }); }
+          try { await Bensol.db.subirAdjunto(it.id, d.adjuntos[0]); }
+          catch (eF) { if (eF && eF.status === 401 && !renovada) { renovada = true; if (await Bensol.db.renovarSesion()) continue; } throw eF; }
           d.adjuntos.shift(); await sinRed.marcarParte(it.id, { draft: d });
         }
         await sinRed.quitarParte(it.id); hecho++;
         try { await sincronizarPartes(); } catch (_) {}
         const p = S.partes.find((x) => x.id === it.id);
-        if (p) subirParteDrive(p);
+        if (p) subirParteDrive(p, !!it.soloFotos);   // con fotos que llegaron tarde, la copia de Drive se rehace
         if (it.enviar && p) {
           const para = correosDe(p.email || d.email).filter(esCorreo);
           if (para.length) {
@@ -3788,7 +3812,11 @@ async function enviarColaPartes() {
           }
         }
       } catch (e) {
-        if (sinRed.esFalloDeRed(e)) break;
+        // Nunca se borra. Sin red: se para y se reintenta con espera creciente. Servidor
+        // (5xx, 401…): se reintenta igual, pero tras 8 intentos queda en rojo (Reintentar /
+        // Descartar) y no frena a los demás.
+        if (sinRed.esFalloDeRed(e) || (e && e.status === 0)) { pasajero = true; break; }
+        if (falloPasajero(e) && (it.intentos || 0) < 8) { pasajero = true; await sinRed.marcarParte(it.id, { intentos: (it.intentos || 0) + 1 }); continue; }
         registrarError('enviarColaPartes', e);
         await sinRed.marcarParte(it.id, { estado: 'error', error: (e && e.message) || 'error' });
       }
@@ -3796,12 +3824,13 @@ async function enviarColaPartes() {
   } finally {
     enviandoPartes = false;
     await refrescarColaPartes();
+    if (pasajero) programarPartes(++intentosPartes); else intentosPartes = 0;
     if (hecho) toast(hecho === 1 ? 'Parte pendiente enviado.' : hecho + ' partes pendientes enviados.');
     render();
   }
 }
 A.colaReintentar = async () => {
-  for (const it of V.colaPartes) if (it.estado === 'error') await sinRed.marcarParte(it.id, { estado: 'pendiente', error: null });
+  for (const it of V.colaPartes) if (it.estado === 'error') await sinRed.marcarParte(it.id, { estado: 'pendiente', error: null, intentos: 0 });
   guardarColaFichajes(colaFichajes().map((x) => (x.estado === 'error' ? Object.assign(x, { estado: 'pendiente', error: null }) : x)));
   intentosCola = 0; enviarColaFichajes();
   return enviarColaPartes();
@@ -5882,13 +5911,20 @@ A.guardarEnviar = async (enviar) => {
     // Las fotos van a Supabase Storage. Si alguna falla no se tira el parte
     // entero a la basura: se guarda igual y se dice cuántas no subieron, que
     // es mejor que perder el trabajo escrito por una foto.
-    const fallos = [];
+    const fallos = [], fallidas = [];
     let motivo = '';
+    ponerUidFotos(d.adjuntos);
     for (const adj of (d.adjuntos || [])) {
       try { await Bensol.db.subirAdjunto(nuevo.id, adj); }
-      catch (err) { fallos.push(adj.nombre || 'archivo'); motivo = motivo || (err && err.message) || ''; }
+      catch (err) { if (falloPasajero(err)) fallidas.push(adj); else { fallos.push(adj.nombre || 'archivo'); motivo = motivo || (err && err.message) || ''; } }
     }
     try { await sincronizarPartes(); } catch (_) {}
+    // Fotos que fallaron por la red o el servidor: a la cola del móvil. El correo
+    // al cliente y la copia de Drive esperan a que suban (los manda la cola).
+    const fotosEnCola = fallidas.length && await encolarFotosParte(nuevo.id, d, fallidas, enviar);
+    if (fotosEnCola) {
+      avisar('El parte se guardó, pero ' + (fallidas.length === 1 ? '1 foto no subió' : fallidas.length + ' fotos no subieron') + ': queda guardada en el móvil y se enviará sola' + (enviar ? '; el informe al cliente sale cuando suba' : '') + ' (ver «Pendiente de enviar»).');
+    } else if (fallidas.length) { fallos.push(...fallidas.map((a) => a.nombre || 'archivo')); motivo = motivo || 'sin conexión'; }
     if (fallos.length) {
       // Decir POR QUÉ. Y no prometer "vuelve a adjuntarla desde el parte": en un
       // parte ya guardado todavía no se pueden añadir fotos.
@@ -5910,6 +5946,7 @@ A.guardarEnviar = async (enviar) => {
     }
     V.parteBusy = false;
     V.view = 'ok'; render(); okPintado = true;
+    if (fotosEnCola) return;   // Drive y correo, desde la cola cuando suban las fotos
     if (p) subirParteDrive(p);
     if (!enviar || !p) return;
 
@@ -6380,11 +6417,16 @@ A.guardarEdicionParte = async () => {
   // Las fotos, como al crear: si alguna falla, la corrección queda guardada igual.
   const fallos = []; let motivo = '';
   for (const a of quitadas) { try { await Bensol.db.borrarAdjunto(a.id, a.ruta); } catch (err) { fallos.push(a.nombre); motivo = motivo || msgError(err); } }
-  for (const a of d.adjuntos) { try { await Bensol.db.subirAdjunto(ed.id, a); } catch (err) { fallos.push(a.nombre); motivo = motivo || msgError(err); } }
+  const fallidas = [];
+  ponerUidFotos(d.adjuntos);
+  for (const a of d.adjuntos) { try { await Bensol.db.subirAdjunto(ed.id, a); } catch (err) { if (falloPasajero(err)) fallidas.push(a); else { fallos.push(a.nombre); motivo = motivo || msgError(err); } } }
+  const fotosEnCola = fallidas.length && await encolarFotosParte(ed.id, d, fallidas, false);
+  if (fallidas.length && !fotosEnCola) { fallos.push(...fallidas.map((a) => a.nombre)); motivo = motivo || 'sin conexión'; }
   V.parteBusy = false; V.draft = null;
   try { await sincronizarPartes(); } catch (_) {}
   V.view = ed.volver || 'partes'; render();
-  if (fallos.length) avisar('Parte corregido, pero ' + fallos.length + (fallos.length === 1 ? ' foto no se pudo cambiar' : ' fotos no se pudieron cambiar') + (motivo ? ': ' + motivo : '.'));
+  if (fotosEnCola) avisar('Parte corregido, pero ' + (fallidas.length === 1 ? '1 foto no subió' : fallidas.length + ' fotos no subieron') + ': queda guardada en el móvil y se enviará sola.' + (fallos.length ? ' Otras ' + fallos.length + ' no se pudieron cambiar' + (motivo ? ': ' + motivo : '.') : ''));
+  else if (fallos.length) avisar('Parte corregido, pero ' + fallos.length + (fallos.length === 1 ? ' foto no se pudo cambiar' : ' fotos no se pudieron cambiar') + (motivo ? ': ' + motivo : '.'));
   else toast('Parte corregido. Actualizando la copia de Drive…');
   // La copia de Drive se rehace con el parte corregido y sustituye a la anterior.
   const pc = S.partes.find((x) => x.id === ed.id);
