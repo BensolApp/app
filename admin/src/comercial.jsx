@@ -1,12 +1,12 @@
-// Comercial · CRM de Marès Fachadas (MAR-SIS-MEM-001 §2, iteración I2): bandeja de entradas, embudo,
-// ficha de oportunidad y administradores. Solo se abre con la marca activa MARES (app.jsx).
+// Comercial · CRM de Marès Fachadas (MAR-SIS-MEM-001 §2, iteraciones I2-I3): bandeja de entradas, embudo,
+// ficha de oportunidad, administradores, agenda de visitas e indicadores. Solo se abre con la marca activa MARES (app.jsx).
 // Datos: tablas crm_* de etapa193. RLS manda (d11_marca + private.puede('comercial', acción, marca));
 // aquí, además, toda lectura filtra por la marca activa y toda alta la lleva explícita.
 // Lo que hace la base sola (no se repite aquí): código MAR-OP-AA-NNN, sellos por etapa, plazo de presupuesto
 // (visita + 5 días laborables) y la actividad «cambio_etapa» al cambiar de etapa.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { supabase, leer, leerTodo, marcaActiva, puede } from './datos.js';
-import { eur, fecha, hoyIso } from './util.js';
+import { eur, fecha, hoyIso, num, pct } from './util.js';
 import { Dato, Dividido, Esqueleto, Estado, Kpi } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
 
@@ -53,12 +53,19 @@ async function actualizar(tabla, id, cambios) {
   const r = await leer(supabase.from(tabla).update(cambios).eq('id', id).eq('marca', marcaActiva()).select('id'));
   if (!r.length) throw new Error('No se guardó: sin permiso o el registro ya no existe.');
 }
+// Contacto recién creado que no se pudo enlazar: se borra (sin contactos sueltos). Devuelve un aviso si no se pudo.
+async function deshacerContacto(id) {
+  const r = await supabase.from('crm_contactos').delete().eq('id', id).eq('marca', marcaActiva()).select('id');
+  return !r.error && r.data && r.data.length ? '' : ' El contacto quedó creado sin oportunidad: avisa a Administración para borrarlo.';
+}
 const moverEtapa = (o, etapa, extra = {}) => actualizar('crm_oportunidades', o.id, { etapa, ...extra });
 
 export function Comercial({ vista, foco }) {
   return vista === 'embudo' ? <Embudo />
     : vista === 'oportunidad' ? <Ficha key={foco} id={foco} />
     : vista === 'administradores' ? <Administradores foco={foco} />
+    : vista === 'agenda' ? <Agenda />
+    : vista === 'indicadores' ? <Indicadores />
     : <Bandeja />;
 }
 
@@ -157,8 +164,7 @@ function NuevaOportunidad({ cerrar }) {
       location.hash = `#/comercial/oportunidad/${op.id}`;
       cerrar();
     } catch (x) {
-      if (contacto) await supabase.from('crm_contactos').delete().eq('id', contacto.id).eq('marca', marca);   // sin contactos sueltos
-      setError(msg(x)); setBusy(false);
+      setError(msg(x) + (contacto ? await deshacerContacto(contacto.id) : '')); setBusy(false);
     }
   };
   return (
@@ -338,14 +344,21 @@ function Ficha({ id }) {
   const [aviso, setAviso] = useState('');
   const [busy, setBusy] = useState(false);
   const [dialogo, setDialogo] = useState(null);
+  const previa = useRef(null);   // última oportunidad leída: al recargar se respeta lo que el usuario cambió y no guardó
   const cargar = async () => {
     try {
       const [op] = await leer(supabase.from('crm_oportunidades').select('*, empresa:crm_empresas(id,nombre,telefono,email), contacto:crm_contactos(id,nombre,cargo,telefono,email,telefono_norm,email_norm,baja_at)')
         .eq('id', id).eq('marca', marcaActiva()));
       if (!op) { setError('Esta oportunidad no existe o no tienes permiso para verla.'); setO(false); return; }
+      const vieja = previa.current; previa.current = op;
       setO(op);
-      setF(Object.fromEntries(EDITABLES.map((k) => [k, op[k] ?? ''])));
-      setC({ nombre: (op.contacto && op.contacto.nombre) || '', telefono: (op.contacto && op.contacto.telefono) || '', email: (op.contacto && op.contacto.email) || '' });
+      const baseF = (x) => Object.fromEntries(EDITABLES.map((k) => [k, (x && x[k]) ?? '']));
+      const baseC = (x) => Object.fromEntries(['nombre', 'telefono', 'email'].map((k) => [k, (x && x.contacto && x.contacto[k]) || '']));
+      // Campo sin tocar (igual que en la lectura anterior) → valor nuevo de la base; tocado y sin guardar → se queda.
+      const mezclar = (base) => (prev) => { const nb = base(op); if (!vieja) return nb; const vb = base(vieja);
+        return Object.fromEntries(Object.keys(nb).map((k) => [k, String(prev[k] ?? '') !== String(vb[k]) ? prev[k] : nb[k]])); };
+      setF(mezclar(baseF));
+      setC(mezclar(baseC));
       setActs(await leer(supabase.from('crm_actividades').select('id,tipo,texto,at,por').eq('oportunidad_id', id).eq('marca', marcaActiva()).order('at', { ascending: false })));
     } catch (e) { setError(msg(e)); }
   };
@@ -368,7 +381,8 @@ function Ficha({ id }) {
   const guardarContacto = () => hacer(async () => {
     if (ct) return actualizar('crm_contactos', ct.id, cambiosC);
     const [n] = await leer(supabase.from('crm_contactos').insert({ marca: marcaActiva(), empresa_id: o.empresa_id, nombre: c.nombre.trim() || null, telefono: c.telefono.trim() || null, email: c.email.trim() || null }).select('id'));
-    await actualizar('crm_oportunidades', o.id, { contacto_id: n.id });
+    try { await actualizar('crm_oportunidades', o.id, { contacto_id: n.id }); }
+    catch (x) { throw new Error(msg(x) + await deshacerContacto(n.id)); }
   }, 'Contacto guardado.');
   const bajaRgpd = () => hacer(async () => {
     await leer(supabase.from('crm_exclusiones').insert({ marca: marcaActiva(), email_norm: ct.email_norm || null, telefono_norm: ct.telefono_norm || null, empresa: o.empresa ? o.empresa.nombre : null, motivo: 'baja', canal: 'erp' }).select('id'));
@@ -423,12 +437,12 @@ function Ficha({ id }) {
         <section class="detalle">
           <h2>Contacto</h2>
           {ct && ct.baja_at && <div class="aviso aviso-error">Baja RGPD el {fecha(ct.baja_at)}: no enviar comunicaciones comerciales.</div>}
-          <fieldset disabled={busy || (ct ? !edita : !crea)} class="sin-borde">
+          <fieldset disabled={busy || (ct ? !edita : !(crea && edita))} class="sin-borde">
             <label class="campo"><span class="etq">Nombre</span><input value={c.nombre} onInput={pc('nombre')} /></label>
             <div class="dos"><label class="campo"><span class="etq">Teléfono</span><input type="tel" value={c.telefono} onInput={pc('telefono')} /></label>
               <label class="campo"><span class="etq">Correo</span><input type="email" value={c.email} onInput={pc('email')} /></label></div>
             <div class="acciones">
-              {(ct ? edita : crea) && <button class="btn btn-sec" disabled={ct ? !Object.keys(cambiosC).length : !(c.nombre.trim() || c.telefono.trim() || c.email.trim())} onClick={guardarContacto}>{ct ? 'Guardar contacto' : 'Añadir contacto'}</button>}
+              {(ct ? edita : crea && edita) && <button class="btn btn-sec" disabled={ct ? !Object.keys(cambiosC).length : !(c.nombre.trim() || c.telefono.trim() || c.email.trim())} onClick={guardarContacto}>{ct ? 'Guardar contacto' : 'Añadir contacto'}</button>}
               {ct && ct.telefono && <a class="btn btn-sec" href={`tel:${ct.telefono.replace(/\s/g, '')}`}>Llamar</a>}
               {ct && !ct.baja_at && crea && edita && <button class="btn btn-ter" disabled={!ct.email_norm && !ct.telefono_norm} title={!ct.email_norm && !ct.telefono_norm ? 'Sin teléfono ni correo que excluir' : 'Excluir de comunicaciones (RGPD)'} onClick={() => setDialogo({ baja: true })}>Baja RGPD</button>}
             </div>
@@ -536,5 +550,251 @@ function Administradores({ foco }) {
         </aside>
       </Dividido>
     </>
+  );
+}
+
+// ---------- 4. Agenda de visitas ----------
+// Semana de lunes a viernes. Huecos de visita: martes y jueves de 9:00 a 17:00, franjas de 60 min (§2.4).
+// Se puede agendar fuera de esos huecos, con aviso. Agendar = etapa «visita agendada» + visita_at (la base pone el
+// plazo de presupuesto y la actividad). Google Calendar: enlace prellenado, como en la ficha.
+const HORAS = [9, 10, 11, 12, 13, 14, 15, 16];
+const DIAS_VISITA = [2, 4];   // martes y jueves (getDay)
+export const enHorarioVisitas = (d) => DIAS_VISITA.includes(d.getDay()) && d.getHours() >= 9 && (d.getHours() < 16 || (d.getHours() === 16 && d.getMinutes() === 0));
+const lunesDe = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+const masDias = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const diaTxt = (d) => d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
+
+function Agenda() {
+  const [ops, setOps] = useState(null);
+  const [lunes, setLunes] = useState(() => lunesDe(new Date()));
+  const [error, setError] = useState('');
+  const [aviso, setAviso] = useState(null);   // { texto, op }
+  const [dialogo, setDialogo] = useState(null);   // Date del hueco elegido
+  const cargar = () => cargarOps().then(setOps).catch((e) => setError(msg(e)));
+  useEffect(() => { cargar(); }, []);
+  const edita = puede('comercial', 'editar');
+  const dias = [0, 1, 2, 3, 4].map((i) => masDias(lunes, i));
+  const finSemana = masDias(lunes, 7);
+  const visitas = useMemo(() => (ops || []).filter((o) => o.visita_at && o.etapa !== 'perdido')
+    .map((o) => ({ o, d: new Date(o.visita_at) })).filter(({ d }) => d >= lunes && d < finSemana).sort((a, b) => a.d - b.d), [ops, lunes]);
+  const enHueco = (dia, h) => visitas.filter(({ d }) => d.toDateString() === dia.toDateString() && d.getHours() === h);
+  const fuera = visitas.filter(({ d }) => d.getDay() === 0 || d.getDay() === 6 || !HORAS.includes(d.getHours()));
+  const libres = dias.reduce((n, dia) => n + (DIAS_VISITA.includes(dia.getDay()) ? HORAS.filter((h) => !enHueco(dia, h).length && masDias(dia, 0).setHours(h) > Date.now()).length : 0), 0);
+  const hoy = new Date().toDateString();
+  if (!ops) return error ? <div class="aviso aviso-error" role="alert">{error}</div> : <Esqueleto n={10} />;
+  return (
+    <>
+      <header class="cab"><div><h1>Agenda de visitas</h1><span class="sub">Huecos de visita: martes y jueves de 9:00 a 17:00 · {libres} libres esta semana</span></div></header>
+      <div class="filtros">
+        <button class="btn btn-sec btn-peq" onClick={() => setLunes(masDias(lunes, -7))} aria-label="Semana anterior">‹ Anterior</button>
+        <button class="btn btn-sec btn-peq" onClick={() => setLunes(lunesDe(new Date()))}>Esta semana</button>
+        <button class="btn btn-sec btn-peq" onClick={() => setLunes(masDias(lunes, 7))} aria-label="Semana siguiente">Siguiente ›</button>
+        <b>{diaTxt(dias[0])} – {diaTxt(dias[4])}</b>
+        <span class="ayuda"><i class="ag-muestra" aria-hidden="true" /> hueco disponible{edita ? ' · pulsa un hueco para agendar' : ''}</span>
+      </div>
+      {error && <div class="aviso aviso-error" role="alert">{error}</div>}
+      {aviso && <div class="aviso aviso-ok" role="status">{aviso.texto} {aviso.op && <a href={urlCalendar(aviso.op)} target="_blank" rel="noopener">Añadir a Google Calendar</a>}</div>}
+      <div class="agenda">
+        {dias.map((dia) => {
+          const deVisita = DIAS_VISITA.includes(dia.getDay());
+          return (
+            <section class={'ag-dia' + (deVisita ? ' ag-visita' : '') + (dia.toDateString() === hoy ? ' ag-hoy' : '')} aria-label={diaTxt(dia)}>
+              <h2 class="ag-cab">{diaTxt(dia)}{deVisita && <span class="sub"> · visitas</span>}</h2>
+              {HORAS.map((h) => {
+                const vs = enHueco(dia, h);
+                const cuando = new Date(dia); cuando.setHours(h, 0, 0, 0);
+                const pasado = cuando.getTime() < Date.now();
+                if (vs.length) return (
+                  <div class="ag-hueco ocupado">
+                    <span class="ag-hora">{h}:00</span>
+                    {vs.map(({ o, d }) => <div class="ag-visita-op">
+                      <a class="kanban-tit" href={`#/comercial/oportunidad/${o.id}`}>{nombreOp(o)}</a>
+                      <span class="sub">{d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })} · {o.codigo}{o.municipio ? ' · ' + o.municipio : ''}</span>
+                      <span class="ag-pie"><Estado tono={TONO[o.etapa]}>{ETAPA[o.etapa]}</Estado><a class="sub" href={urlCalendar(o)} target="_blank" rel="noopener">Calendar</a></span>
+                    </div>)}
+                  </div>);
+                const libre = deVisita && !pasado;
+                return edita && !pasado
+                  ? <button class={'ag-hueco libre' + (libre ? ' disponible' : '')} onClick={() => setDialogo(cuando)} aria-label={`${diaTxt(dia)} ${h}:00 · ${libre ? 'disponible' : 'fuera del horario de visitas'} · agendar`}>
+                    <span class="ag-hora">{h}:00</span>{libre && <span class="sub">Disponible</span>}</button>
+                  : <div class={'ag-hueco libre' + (libre ? ' disponible' : '') + (pasado ? ' pasado' : '')}><span class="ag-hora">{h}:00</span>{libre && <span class="sub">Disponible</span>}</div>;
+              })}
+            </section>);
+        })}
+      </div>
+      {fuera.length > 0 && <>
+        <h2>Otras visitas de la semana <span class="sub">(fuera de las franjas)</span></h2>
+        <table class="mini"><tbody>{fuera.map(({ o, d }) => <tr><td>{diaTxt(d)} {d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</td><td><a href={`#/comercial/oportunidad/${o.id}`}>{o.codigo} · {nombreOp(o)}</a></td><td class="num"><a href={urlCalendar(o)} target="_blank" rel="noopener">Calendar</a></td></tr>)}</tbody></table>
+      </>}
+      {dialogo && <DialogoAgendar cuando={dialogo} ops={ops} cerrar={() => setDialogo(null)}
+        hecho={(op, texto) => { setDialogo(null); setAviso({ texto, op }); cargar(); }} />}
+    </>
+  );
+}
+
+// Elegir oportunidad (nuevo o contactado) para un hueco; la hora se puede retocar (con aviso si sale de mar/jue 9-17).
+function DialogoAgendar({ cuando, ops, cerrar, hecho }) {
+  const candidatas = useMemo(() => ops.filter((o) => o.etapa === 'nuevo' || o.etapa === 'contactado')
+    .sort((a, b) => (a.etapa === b.etapa ? String(a.creado_en).localeCompare(String(b.creado_en)) : a.etapa === 'contactado' ? -1 : 1)), [ops]);
+  const [id, setId] = useState('');
+  const [hora, setHora] = useState(aLocal(cuando.toISOString()));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const d = hora ? new Date(hora) : null;
+  const fueraHorario = d && !enHorarioVisitas(d);
+  const op = candidatas.find((o) => o.id === id);
+  const guardar = async (e) => {
+    e.preventDefault();
+    if (!op || !d) return;
+    setBusy(true); setError('');
+    try {
+      const visita_at = deLocal(hora);
+      await moverEtapa(op, 'visita_agendada', { visita_at });
+      hecho({ ...op, visita_at }, `Visita agendada: ${nombreOp(op)}, ${fechaHora(visita_at)}.`);
+    } catch (x) { setError(msg(x)); setBusy(false); }
+  };
+  return (
+    <Dialogo titulo="Agendar visita" cerrar={cerrar}>
+      <form onSubmit={guardar}>
+        <label class="campo"><span class="etq">Oportunidad (nuevas y contactadas)</span>
+          <select required value={id} onChange={(e) => setId(e.target.value)}><option value="">Elige la oportunidad…</option>
+            {candidatas.map((o) => <option value={o.id}>{o.codigo} · {nombreOp(o)}{o.municipio ? ' (' + o.municipio + ')' : ''} · {ETAPA[o.etapa]}</option>)}</select></label>
+        {!candidatas.length && <p class="sub">No hay oportunidades nuevas ni contactadas.</p>}
+        <label class="campo"><span class="etq">Día y hora (visita de 60 min)</span><input type="datetime-local" required value={hora} onInput={(e) => setHora(e.target.value)} /></label>
+        {fueraHorario && <div class="aviso aviso-error" role="status">Fuera del horario de visitas (martes y jueves de 9:00 a 17:00). Se puede agendar igualmente.</div>}
+        {error && <div class="aviso aviso-error" role="alert">{error}</div>}
+        <div class="acciones"><button class="btn btn-pri" disabled={busy || !op || !d}>{busy ? 'Guardando…' : 'Agendar visita'}</button>
+          <button type="button" class="btn btn-sec" onClick={cerrar}>Cancelar</button></div>
+      </form>
+    </Dialogo>
+  );
+}
+
+// ---------- 6. Indicadores ----------
+// Desde v_crm_kpi y v_crm_embudo (security_invoker: RLS manda) y crm_gastos. Presupuesto de campaña: 1.500 €.
+const CANALES = ['google', 'meta', 'instagram', 'carta', 'buzoneo', 'otro'];
+const nivelGasto = (p) => (p >= 100 ? { tono: 'ko', t: 'Presupuesto agotado (100 %)' } : p >= 80 ? { tono: 'av', t: 'Aviso: más del 80 %' }
+  : p >= 50 ? { tono: 'av', t: 'Aviso: más del 50 %' } : { tono: 'ok', t: 'Dentro de presupuesto' });
+
+function Indicadores() {
+  const [d, setD] = useState(null);
+  const [error, setError] = useState('');
+  const cargar = () => Promise.all([
+    leer(supabase.from('v_crm_kpi').select('*').eq('marca', marcaActiva())),
+    leer(supabase.from('v_crm_embudo').select('*').eq('marca', marcaActiva())),
+    leerTodo(() => supabase.from('crm_gastos').select('id,fecha,canal,campana,importe,notas').eq('marca', marcaActiva()).order('fecha', { ascending: false }).order('id')),
+  ]).then(([k, e, g]) => setD({ k: k[0] || {}, e, g })).catch((x) => setError(msg(x)));
+  useEffect(() => { cargar(); }, []);
+  if (!d) return error ? <div class="aviso aviso-error" role="alert">{error}</div> : <Esqueleto n={10} />;
+  const { k, e } = d;
+  const tope = Number(k.presupuesto_campana || 1500);
+  const p = Number(k.pct_presupuesto || 0);
+  const nv = nivelGasto(p);
+  const suma = (c) => e.reduce((s, x) => s + Number(x[c] || 0), 0);
+  const pasos = [['Entradas', suma('entradas')], ['Con visita', suma('con_visita')], ['Con presupuesto', suma('con_presupuesto')], ['Ganadas', suma('ganado')]];
+  const maxPaso = Math.max(1, pasos[0][1]);
+  const vencidos = Number(k.sin_contactar_24h || 0) + Number(k.presupuesto_vencido || 0);
+  const origenes = [...e].sort((a, b) => b.entradas - a.entradas);
+  return (
+    <>
+      <header class="cab"><div><h1>Indicadores</h1><span class="sub">Entradas, conversión y gasto de campañas frente al presupuesto de {eur(tope)}</span></div></header>
+      {error && <div class="aviso aviso-error" role="alert">{error}</div>}
+      <div class="tarjetas tarjetas-kpi">
+        <Kpi e="Entradas" v={num(k.entradas || 0, 0)} nota={`${num(k.abiertas || 0, 0)} abiertas`} href="#/comercial/embudo" />
+        <Kpi e="Visitas hechas" v={num(k.visitas || 0, 0)} href="#/comercial/agenda" />
+        <Kpi e="Presupuestos enviados" v={num(k.presupuestos || 0, 0)} />
+        <Kpi e="Ganadas" v={num(k.ganadas || 0, 0)} />
+        <Kpi e="Vencidos" v={num(vencidos, 0)} falta={vencidos > 0} aviso={vencidos > 0} href="#/comercial/bandeja"
+          nota={`${num(k.sin_contactar_24h || 0, 0)} sin contactar >24 h · ${num(k.presupuesto_vencido || 0, 0)} presupuestos`} />
+        <Kpi e="Coste por visita" v={k.coste_por_visita == null ? '—' : eur(k.coste_por_visita)} nota={k.coste_por_visita == null ? 'Sin visitas todavía' : null} />
+        <Kpi e="Coste por obra ganada" v={k.coste_por_obra_ganada == null ? '—' : eur(k.coste_por_obra_ganada)} nota={k.coste_por_obra_ganada == null ? 'Sin obras ganadas todavía' : null} />
+        <Kpi e="Días medios a presupuesto" v={k.dias_medios_a_presupuesto == null ? '—' : num(k.dias_medios_a_presupuesto, 1)} nota="desde la visita" />
+      </div>
+
+      <section class="ind-bloque" aria-labelledby="ind-gasto">
+        <h2 id="ind-gasto">Gasto en campañas</h2>
+        <div class="gasto-cab"><b class="tarjeta-n">{eur(k.gasto_acumulado || 0)}</b><span class="sub">de {eur(tope)} · {pct(p)}</span><Estado tono={nv.tono}>{nv.t}</Estado></div>
+        <div class="medidor" role="meter" aria-valuemin="0" aria-valuemax={tope} aria-valuenow={Number(k.gasto_acumulado || 0)} aria-label={`Gasto ${pct(p)} de ${eur(tope)}`}
+          title={`${eur(k.gasto_acumulado || 0)} de ${eur(tope)} (${pct(p)})`}>
+          <div class={'medidor-relleno m-' + nv.tono} style={{ width: Math.min(100, p) + '%' }} />
+          {[50, 80, 100].map((u) => <i class="medidor-marca" style={{ left: `calc(${u}% - 1px)` }} />)}
+        </div>
+        <div class="medidor-eje" aria-hidden="true">{[50, 80].map((u) => <span style={{ left: u + "%" }}>{u} %</span>)}<span class="m-fin">100 %</span></div>
+      </section>
+
+      <div class="ind-dos">
+        <section class="ind-bloque" aria-labelledby="ind-embudo">
+          <h2 id="ind-embudo">Conversión por etapa</h2>
+          <ol class="conversion">
+            {pasos.map(([t, n], i) => <li title={`${t}: ${n}${i ? ` · ${pct(pasos[i - 1][1] ? (100 * n) / pasos[i - 1][1] : 0)} de la etapa anterior` : ''}`}>
+              <span class="cv-t">{t}</span>
+              <span class="cv-barra"><i style={{ width: (100 * n) / maxPaso + '%' }} /></span>
+              <span class="cv-n"><b>{num(n, 0)}</b>{i > 0 && <span class="sub"> · {pct(pasos[i - 1][1] ? (100 * n) / pasos[i - 1][1] : 0)}</span>}</span>
+            </li>)}
+          </ol>
+          <p class="sub">El porcentaje es sobre la etapa anterior. Ahora mismo: {ETAPAS.map(([et, t]) => `${t.toLowerCase()} ${suma(et)}`).join(' · ')}.</p>
+        </section>
+
+        <section class="ind-bloque" aria-labelledby="ind-origen">
+          <h2 id="ind-origen">Por origen</h2>
+          {origenes.length ? <div class="tabla-scroll"><table class="mini tabla-origen">
+            <thead><tr><th>Origen</th><th class="num">Entradas</th><th class="num">Visitas</th><th class="num">Presup.</th><th class="num">Ganadas</th><th class="num">Perdidas</th><th class="num">Conv.</th></tr></thead>
+            <tbody>{origenes.map((x) => <tr><td>{ORIGENES[x.origen] || x.origen}</td><td class="num">{x.entradas}</td><td class="num">{x.con_visita}</td><td class="num">{x.con_presupuesto}</td>
+              <td class="num">{x.ganado}</td><td class="num">{x.perdido}</td><td class="num">{pct(x.entradas ? (100 * x.ganado) / x.entradas : 0)}</td></tr>)}</tbody>
+          </table></div> : <p class="sub">Sin entradas todavía.</p>}
+        </section>
+      </div>
+
+      <Gastos gastos={d.g} recargar={cargar} />
+    </>
+  );
+}
+
+// Alta y edición de crm_gastos (fecha, canal, campaña, importe, notas)
+function Gastos({ gastos, recargar }) {
+  const vacio = { id: null, fecha: hoyIso(), canal: '', campana: '', importe: '', notas: '' };
+  const [f, setF] = useState(vacio);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [aviso, setAviso] = useState('');
+  const crea = puede('comercial', 'crear');
+  const edita = puede('comercial', 'editar');
+  const puedeGuardar = f.id ? edita : crea;
+  const p = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const listo = f.fecha && f.canal.trim() && f.importe !== '' && Number(f.importe) >= 0;
+  const guardar = async (e) => {
+    e.preventDefault();
+    if (!listo || !puedeGuardar) return;
+    setBusy(true); setError(''); setAviso('');
+    const fila = { fecha: f.fecha, canal: f.canal.trim().toLowerCase(), campana: f.campana.trim() || null, importe: Number(f.importe), notas: f.notas.trim() || null };
+    try {
+      if (f.id) await actualizar('crm_gastos', f.id, fila);
+      else await leer(supabase.from('crm_gastos').insert({ marca: marcaActiva(), ...fila }).select('id'));
+      setAviso(f.id ? 'Gasto actualizado.' : 'Gasto añadido.'); setF(vacio); await recargar();
+    } catch (x) { setError(msg(x)); }
+    setBusy(false);
+  };
+  const total = gastos.reduce((s, g) => s + Number(g.importe || 0), 0);
+  return (
+    <section class="ind-bloque" aria-labelledby="ind-gastos">
+      <h2 id="ind-gastos">Gastos de campañas <span class="sub">({gastos.length} · {eur(total)})</span></h2>
+      {(crea || edita) && <form class="form-gasto" onSubmit={guardar}>
+        <label class="campo"><span class="etq">Fecha</span><input type="date" required value={f.fecha} onInput={p('fecha')} /></label>
+        <label class="campo"><span class="etq">Canal</span><input required list="canales-crm" value={f.canal} onInput={p('canal')} placeholder="google, meta…" /></label>
+        <label class="campo"><span class="etq">Campaña</span><input value={f.campana} onInput={p('campana')} /></label>
+        <label class="campo"><span class="etq">Importe (€)</span><input type="number" required min="0" step="0.01" value={f.importe} onInput={p('importe')} /></label>
+        <label class="campo"><span class="etq">Notas</span><input value={f.notas} onInput={p('notas')} /></label>
+        <div class="acciones"><button class="btn btn-pri" disabled={busy || !listo || !puedeGuardar}>{busy ? 'Guardando…' : f.id ? 'Guardar cambios' : 'Añadir gasto'}</button>
+          {f.id && <button type="button" class="btn btn-sec" onClick={() => setF(vacio)}>Cancelar</button>}</div>
+        <datalist id="canales-crm">{CANALES.map((c) => <option value={c} />)}</datalist>
+      </form>}
+      {error && <div class="aviso aviso-error" role="alert">{error}</div>}
+      {aviso && <div class="aviso aviso-ok" role="status">{aviso}</div>}
+      {gastos.length ? <div class="tabla-scroll"><table class="mini tabla-gastos">
+        <thead><tr><th>Fecha</th><th>Canal</th><th>Campaña</th><th class="num">Importe</th><th>Notas</th>{edita && <th><span class="sr">Editar</span></th>}</tr></thead>
+        <tbody>{gastos.map((g) => <tr class={f.id === g.id ? 'sel' : ''}><td>{fecha(g.fecha)}</td><td>{g.canal}</td><td>{g.campana}</td><td class="num">{eur(g.importe)}</td><td>{g.notas}</td>
+          {edita && <td class="num"><button class="btn btn-ter btn-peq" onClick={() => { setAviso(''); setF({ id: g.id, fecha: g.fecha, canal: g.canal || '', campana: g.campana || '', importe: String(g.importe), notas: g.notas || '' }); }}>Editar</button></td>}</tr>)}</tbody>
+      </table></div> : <p class="sub">Sin gastos registrados.</p>}
+    </section>
   );
 }
