@@ -714,3 +714,9 @@ button.ag-hueco:hover { border-color: var(--tinta); }
 .hist-coste .hist-cab { display: flex; justify-content: space-between; gap: var(--e-2); align-items: center; }
 .coste-personas { margin-top: var(--e-4); }
 @media (max-width: 900px) { .coste-personas .tabla-caja > .tabla { table-layout: auto; min-width: 640px; } }
+/* Desglose de la factura de una certificación (S7, MEM-020) */
+.desglose { margin: var(--e-2) 0; }
+.desglose td.num { text-align: right; white-space: nowrap; }
+.desglose tr.total td { border-top: 1px solid var(--tinta); }
+.desglose tr.total:last-child td { border-bottom: 2px solid var(--acento); }
+.desglose .in-num { width: 9em; text-align: right; }
