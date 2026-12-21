@@ -621,17 +621,31 @@ function blobDeDataURL(dataURL) {
 // Sube un adjunto y deja constancia en la tabla. Si la fila falla, se borra el
 // archivo: más vale no dejar nada que dejar un archivo que nadie ve ni puede
 // borrar desde la app.
+// Con `adj.uid` (cola de fotos, S8) la ruta es fija: reintentar no duplica (si
+// el archivo o la fila ya llegaron en un intento anterior, se dan por hechos).
+// Los errores llevan .status (0 = sin red o plazo agotado; 5xx = servidor).
+const conStatus = (e, status) => Object.assign(new Error((e && e.message) || 'error'), { status: status ?? 0 });
 export async function subirAdjunto(parteId, adj) {
   const blob = adj.blob || blobDeDataURL(adj.data);
   const ext = (adj.nombre && adj.nombre.includes('.') ? adj.nombre.split('.').pop() : (adj.img ? 'jpg' : 'bin'))
     .toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'bin';
-  const ruta = `${parteId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const ruta = adj.uid ? `${parteId}/${adj.uid}.${ext}` : `${parteId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
-  const subida = await supabase.storage.from(BUCKET)
-    .upload(ruta, blob, { contentType: blob.type, upsert: false });
-  if (subida.error) throw new Error(subida.error.message);
+  let subida;
+  try {
+    subida = await Promise.race([
+      supabase.storage.from(BUCKET).upload(ruta, blob, { contentType: blob.type, upsert: false }),
+      new Promise((_, no) => setTimeout(() => no(conStatus({ message: 'la foto tarda demasiado en subir' }, 0)), 90000)),
+    ]);
+  } catch (e) { throw conStatus(e, e && e.status != null ? e.status : 0); }
+  const yaEstaba = subida.error && adj.uid && /already exists|duplicate/i.test(subida.error.message || '');
+  if (subida.error && !yaEstaba) {
+    // Storage da «jwt expired» como 400/403: es sesión caducada (401), se renueva y se reintenta.
+    const st = /jwt|token.*expired|exp claim/i.test(subida.error.message || '') ? 401 : (subida.error.status || Number(subida.error.statusCode) || 0);
+    throw conStatus(subida.error, st);
+  }
 
-  const { data, error } = await supabase.from('parte_adjuntos').insert({
+  const r = await supabase.from('parte_adjuntos').insert({
     parte_id: parteId,
     ruta,
     nombre: adj.nombre || 'foto.jpg',
@@ -639,11 +653,18 @@ export async function subirAdjunto(parteId, adj) {
     bytes: blob.size,
     es_imagen: !!adj.img,
   }).select().single();
-  if (error) {
-    await supabase.storage.from(BUCKET).remove([ruta]);
-    throw new Error(error.message);
+  if (r.error && adj.uid && r.error.code === '23505') {
+    // La fila ya llegó en un intento anterior (índice único parte_adjuntos_ruta_key).
+    const g = await supabase.from('parte_adjuntos').select('*').eq('ruta', ruta).maybeSingle();
+    if (!g.error && g.data) return g.data;
+    throw conStatus({ message: 'la foto ya está, pero no se pudo comprobar' }, 0);   // nunca borrar el archivo
   }
-  return data;
+  if (r.error) {
+    // Rechazo de la fila: fuera el archivo. Fallo de red o del servidor con ruta fija: se deja para el reintento.
+    if (!adj.uid || (r.status >= 400 && r.status < 500)) await supabase.storage.from(BUCKET).remove([ruta]);
+    throw conStatus(r.error, r.status || 0);
+  }
+  return r.data;
 }
 
 // Filas de adjuntos visibles (RLS las acota). Sin parteId, todas.
