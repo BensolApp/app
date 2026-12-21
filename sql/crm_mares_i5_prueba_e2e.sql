@@ -10,12 +10,15 @@ begin;
 do $$
 declare
   v_admin uuid; v_bensol uuid; v_wc uuid; v_op1 uuid; v_op2 uuid; v_pre uuid; v_cli uuid;
-  r jsonb; v_n int; k record; o record; e text;
+  r jsonb; v_n int; v_n0 int; k record; k0 record; o record;
 begin
   select um.user_id into v_admin from public.usuario_marcas um where um.marca = 'MARES' and um.rol = 'admin' limit 1;
   select um.user_id into v_bensol from public.usuario_marcas um where um.marca = 'BENSOL'
      and not exists (select 1 from public.usuario_marcas m where m.user_id = um.user_id and m.marca = 'MARES') limit 1;
   if v_admin is null or v_bensol is null then raise exception 'FALLO 0: faltan usuarios de prueba'; end if;
+
+  select count(*) into v_n0 from public.crm_oportunidades where marca = 'MARES';
+  select * into k0 from public.v_crm_kpi where marca = 'MARES';   -- vale para producción con datos reales: se comparan diferencias
 
   -- 1) Alta web (como la Edge web-contacto: service_role)
   set local role service_role;
@@ -26,8 +29,9 @@ begin
   returning id into v_wc;
   reset role;
   select * into o from public.crm_oportunidades where web_contacto_id = v_wc;
-  if o.id is null or o.marca <> 'MARES' or o.etapa <> 'nuevo' or o.origen <> 'web' or o.utm_source <> 'google'
-     or o.utm_campaign <> 'fachadas-palma' or o.gclid <> 'GCLID-I5' or o.codigo not like 'MAR-OP-%' then
+  if o.id is null or o.marca is distinct from 'MARES' or o.etapa is distinct from 'nuevo' or o.origen is distinct from 'web'
+     or o.utm_source is distinct from 'google' or o.utm_campaign is distinct from 'fachadas-palma'
+     or o.gclid is distinct from 'GCLID-I5' or coalesce(o.codigo, '') not like 'MAR-OP-%' then
     raise exception 'FALLO 1: %', row_to_json(o); end if;
   v_op1 := o.id;
   raise notice 'OK 1 · web → % nuevo con utm/gclid', o.codigo;
@@ -35,12 +39,12 @@ begin
   -- 2) Entradas externas: Famulor (otra persona) y correo del mismo email que la web
   set local role service_role;
   r := public.crm_entrada('{"fuente":"famulor","externo_id":"I5-1","nombre":"Otra I5","telefono":"699 199 002","direccion":"C/ Otra I5, 2","municipio":"Inca","texto":"Llamada IA de prueba"}');
-  if r ->> 'estado' <> 'nueva' then raise exception 'FALLO 2a: %', r; end if;
+  if r ->> 'estado' is distinct from 'nueva' then raise exception 'FALLO 2a: %', r; end if;
   v_op2 := (r ->> 'oportunidad_id')::uuid;
   r := public.crm_entrada('{"fuente":"email","externo_id":"<i5@example.com>","email":"pruebai5@example.com","texto":"Correo del mismo cliente"}');
-  if r ->> 'estado' <> 'actividad' or (r ->> 'oportunidad_id')::uuid <> v_op1 then raise exception 'FALLO 2b: %', r; end if;
+  if r ->> 'estado' is distinct from 'actividad' or (r ->> 'oportunidad_id')::uuid is distinct from v_op1 then raise exception 'FALLO 2b: %', r; end if;
   reset role;
-  if (select count(*) from public.crm_oportunidades where marca = 'MARES') <> 2 then raise exception 'FALLO 2c: duplicó'; end if;
+  if (select count(*) from public.crm_oportunidades where marca = 'MARES') <> v_n0 + 2 then raise exception 'FALLO 2c: duplicó'; end if;
   raise notice 'OK 2 · Famulor nueva (llamada_ia) y correo deduplicado en la web';
 
   -- 3) Etapas como el admin MARES (RLS real)
@@ -55,26 +59,29 @@ begin
   update public.crm_oportunidades set etapa = 'ganado' where id = v_op1;
   update public.crm_oportunidades set etapa = 'perdido', motivo_perdida = 'precio' where id = v_op2;
   select * into o from public.crm_oportunidades where id = v_op1;
-  if o.etapa <> 'ganado' or o.contactado_at is null or o.visita_agendada_at is null or o.visitado_at is null
+  if o.etapa is distinct from 'ganado' or o.contactado_at is null or o.visita_agendada_at is null or o.visitado_at is null
      or o.presupuesto_enviado_at is null or o.ganado_at is null then raise exception 'FALLO 3: %', row_to_json(o); end if;
-  if o.presupuesto_limite <> date '2027-01-12' then raise exception 'FALLO 3b: límite %', o.presupuesto_limite; end if;
+  if o.presupuesto_limite is distinct from date '2027-01-12' then raise exception 'FALLO 3b: límite %', o.presupuesto_limite; end if;
   if (select count(*) from public.crm_actividades where oportunidad_id = v_op1 and tipo = 'cambio_etapa') <> 5 then raise exception 'FALLO 3c'; end if;
   if not exists (select 1 from public.crm_oportunidades where id = v_op2 and etapa = 'perdido' and perdido_at is not null and motivo_perdida = 'precio')
      or not exists (select 1 from public.crm_actividades where oportunidad_id = v_op2 and texto = 'nuevo → perdido (precio)') then raise exception 'FALLO 3d'; end if;
   raise notice 'OK 3 · 5 etapas hasta ganado (límite presupuesto %), otra perdida por precio', o.presupuesto_limite;
 
   -- 4) Presupuesto Marès
-  if not (r ->> 'nuevo')::boolean or not exists (select 1 from public.presupuestos where id = v_pre and marca = 'MARES'
-     and cliente_id is null and (ajustes ->> 'precios_provisionales')::boolean) or o.presupuesto_id <> v_pre then
+  if (r ->> 'nuevo')::boolean is not true or not exists (select 1 from public.presupuestos where id = v_pre and marca = 'MARES'
+     and cliente_id is null and (ajustes ->> 'precios_provisionales')::boolean) or o.presupuesto_id is distinct from v_pre then
     raise exception 'FALLO 4: %', r; end if;
   raise notice 'OK 4 · presupuesto MARES con precios provisionales';
 
   -- 5) Gasto 300 € y KPI
   insert into public.crm_gastos (marca, fecha, canal, campana, importe) values ('MARES', current_date, 'google_ads', 'fachadas-palma', 300);
   select * into k from public.v_crm_kpi where marca = 'MARES';
-  if k.entradas <> 2 or k.visitas <> 1 or k.ganadas <> 1 or k.gasto_acumulado <> 300 or k.coste_por_visita <> 300
-     or k.coste_por_obra_ganada <> 300 or k.pct_presupuesto <> 20 then raise exception 'FALLO 5: %', row_to_json(k); end if;
-  raise notice 'OK 5 · KPI: 300 €/visita, 300 €/obra, 20 %% de 1.500 €';
+  if k.entradas - coalesce(k0.entradas, 0) is distinct from 2::bigint or k.visitas - coalesce(k0.visitas, 0) is distinct from 1::bigint
+     or k.ganadas - coalesce(k0.ganadas, 0) is distinct from 1::bigint or k.gasto_acumulado - coalesce(k0.gasto_acumulado, 0) is distinct from 300::numeric
+     or k.coste_por_visita is distinct from round(k.gasto_acumulado / k.visitas, 2)
+     or k.coste_por_obra_ganada is distinct from round(k.gasto_acumulado / k.ganadas, 2)
+     or k.pct_presupuesto is distinct from round(k.gasto_acumulado * 100 / 1500, 1) then raise exception 'FALLO 5: %', row_to_json(k); end if;
+  raise notice 'OK 5 · KPI: % €/visita, % €/obra, % %% de 1.500 €', k.coste_por_visita, k.coste_por_obra_ganada, k.pct_presupuesto;
 
   -- 6) Exclusión → baja del contacto
   insert into public.crm_exclusiones (marca, email_norm, motivo, canal) values ('MARES', 'PruebaI5@example.com', 'baja', 'prueba');
