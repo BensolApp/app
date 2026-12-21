@@ -3652,7 +3652,7 @@ function encolarFichaje(tipo, userId, hora, donde, op) {
   }
   return it.id;
 }
-let enviandoCola = false, otraVezCola = false, reintentoCola = null, intentosCola = 0;
+let enviandoCola = false, otraVezCola = false, reintentoCola = null, intentosCola = 0, sesionAvisada = false;
 function programarCola(ms) { clearTimeout(reintentoCola); reintentoCola = setTimeout(() => { reintentoCola = null; enviarColaFichajes(); }, ms); }
 async function enviarColaFichajes() {
   if (!V.user || !colaFichajes().length) return;
@@ -3674,7 +3674,8 @@ async function enviarColaFichajes() {
       for (;;) {
         try {
           const empId = await empIdParaFichar(c.nombre);
-          if (!empId) throw Object.assign(new Error('Empleado no vinculado.'), { status: 0 });
+          // Con la lista de empleados cargada y sin él: rechazo (en rojo). Sin lista: reintentar.
+          if (!empId) throw Object.assign(new Error('Empleado no vinculado.'), { status: Object.keys(empIdPorNombre).length ? 422 : 0 });
           let fila;
           if (c.tipo === 'entrada') {
             fila = await Bensol.db.colaFicharEntrada(empId, Object.assign({ id: c.uuid }, donde, tarde ? { entrada: c.hora, diferido: true } : {}));
@@ -3682,7 +3683,7 @@ async function enviarColaFichajes() {
             if (f) Object.assign(f, mapFichajeDeDB(fila), { cola: null });
           } else {
             try { fila = await Bensol.db.colaFicharSalida(empId, c.uuid, Object.assign({}, donde, tarde ? { hora: c.hora, diferido: true } : {})); }
-            catch (eS) { if (!(eS.status === 404 && c.intentado)) throw eS; }   // cola antigua: ya se cerró en un intento anterior
+            catch (eS) { if (!(eS.status === 404 && c.intentado && !c.t)) throw eS; }   // cola de la versión anterior (sin salida_cliente_id): ya se cerró en un intento anterior
             const f = S.fichajes.find((x) => x.colaSalida === c.id);
             if (f && fila) Object.assign(f, mapFichajeDeDB(fila), { colaSalida: null });
           }
@@ -3692,7 +3693,11 @@ async function enviarColaFichajes() {
           break;
         } catch (e) {
           const st = e && e.status;
-          if (st === 401 && !renovada) { renovada = true; if (await Bensol.db.renovarSesion()) continue; }
+          if (st === 401 && !renovada) {
+            renovada = true;
+            if (await Bensol.db.renovarSesion()) continue;
+            if (!sesionAvisada) { sesionAvisada = true; avisar('Tu sesión ha caducado: sal y vuelve a entrar con tu PIN. Los fichajes siguen guardados en el móvil y se enviarán después.'); }
+          }
           bloqueados.add(c.userId);
           if (st === 0 || st === 401 || st === 408 || st === 429 || st >= 500 || st == null && esErrorDeRed(e)) {
             deRed = true; actualizarFichajeCola(c.id, { intentado: true, ultimoFallo: (e && e.message) || 'sin respuesta' });
@@ -3708,7 +3713,7 @@ async function enviarColaFichajes() {
   } finally { enviandoCola = false; }
   if (deRed) { intentosCola++; programarCola(Math.min(1500 * 2 ** (intentosCola - 1), 5 * 60000)); }
   else { intentosCola = 0; if (esperando) programarCola(3000); }
-  if (hecho) { render(); sincronizarFichajes().then(render); }
+  if (hecho) { sesionAvisada = false; render(); sincronizarFichajes().then(render); }
   else if (deRed) render();
   if (otraVezCola) enviarColaFichajes();
 }

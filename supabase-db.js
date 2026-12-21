@@ -393,16 +393,22 @@ export async function colaFicharEntrada(empleadoId, campos) {
 // llegó, se confirma con esa fila; si no, se cierra el fichaje abierto.
 export async function colaFicharSalida(empleadoId, clienteId, donde) {
   const ya = await conPlazo(supabase.from('fichajes').select('*').eq('salida_cliente_id', clienteId).maybeSingle());
-  if (ya.error) throw errCola(ya);
+  // Sin la columna (etapa210 revertida): se cierra el abierto como antes.
+  const sinColumna = !!(ya.error && (ya.error.code === '42703' || /salida_cliente_id/.test(ya.error.message || '')));
+  if (ya.error && !sinColumna) throw errCola(ya);
   if (ya.data) return ya.data;
   const ab = await conPlazo(supabase.from('fichajes').select('*').eq('empleado_id', empleadoId).is('salida', null).maybeSingle());
   if (ab.error) throw errCola(ab);
   if (!ab.data) throw Object.assign(new Error('no hay ningún fichaje abierto.'), { status: 404 });
   const r = await conPlazo(supabase.from('fichajes')
-    .update(Object.assign({ salida_cliente_id: clienteId }, camposSalida(donde || {}))).eq('id', ab.data.id).is('salida', null).select());
+    .update(Object.assign(sinColumna ? {} : { salida_cliente_id: clienteId }, camposSalida(donde || {}))).eq('id', ab.data.id).is('salida', null).select());
   if (r.error) throw errCola(r);
-  if (!r.data || !r.data.length) throw Object.assign(new Error('el fichaje cambió mientras se enviaba'), { status: 0 });
-  return r.data[0];
+  if (r.data && r.data.length) return r.data[0];
+  // 0 filas: o lo cerró otro entre medias (se reintenta) o el servidor no deja cerrarlo (rechazo).
+  const g = await conPlazo(supabase.from('fichajes').select('id, salida').eq('id', ab.data.id).maybeSingle());
+  if (g.error) throw errCola(g);
+  if (g.data && !g.data.salida) throw Object.assign(new Error('el servidor no deja cerrar este fichaje.'), { status: 403 });
+  throw Object.assign(new Error('el fichaje cambió mientras se enviaba'), { status: 0 });
 }
 // 401: renovar la sesión una vez y reintentar. true si se renovó.
 export async function renovarSesion() {
