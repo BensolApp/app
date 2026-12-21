@@ -701,7 +701,7 @@ function Certificaciones({ id, m, recargar }) {
   const [busy, setBusy] = useState(false);
   const cargar = () => Promise.all([
     leer(supabase.from('certificaciones').select('*').eq('obra_id', id).eq('marca', MARCA).order('numero')),
-    leer(supabase.from('facturas_emitidas').select('id,serie,numero,fecha,base,tipo_iva,cuota_iva,total,estado,certificacion_id,rectifica_id,clave_operacion,vencimiento').eq('obra_id', id).eq('marca', MARCA)),
+    leer(supabase.from('facturas_emitidas').select('id,serie,numero,fecha,base,tipo_iva,cuota_iva,total,estado,certificacion_id,rectifica_id,clave_operacion,vencimiento,retencion_garantia,amortizacion_anticipo').eq('obra_id', id).eq('marca', MARCA)),
     cargarPresupuesto(id),
   ]).then(async ([c, f, p]) => {
     const lin = c.length ? await leer(supabase.from('certificacion_lineas').select('id,certificacion_id,partida_id,cantidad_origen,precio,importe_origen').in('certificacion_id', c.map((x) => x.id))) : [];
@@ -974,19 +974,45 @@ function VistaPrevia({ c, f, m, hoja, origen, anterior, actual, cerrar }) {
   );
 }
 
+// Factura de una certificación (S7, MEM-020): el desglose (anticipo, garantía a origen, IVA y régimen) lo calcula
+// la base con las condiciones de la obra; se ve antes de confirmar y se puede ajustar con aviso.
+const aEs = (x) => String(Number(x) || 0).replace('.', ',');   // número para un input (coma decimal)
+const REGIMEN = { ordinario: 'Ordinario', isp: 'Inversión del sujeto pasivo' };
 function Emitida({ c, d, factura, busy, hacer }) {
   const ultimaSerie = (d.facturas.filter((f) => f.serie).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0] || {}).serie || '';
-  const [f, setF] = useState({ serie: ultimaSerie, numero: '', fecha: hoyIso(), iva: '21', vencimiento: '', motivo: '' });
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const [f, setF] = useState({ serie: ultimaSerie, numero: '', fecha: hoyIso(), iva: '', regimen: '', amort: '', ret: '', vencimiento: '', motivo: '' });
+  const [k, setK] = useState(null);          // desglose calculado por la base
+  const [avisoK, setAvisoK] = useState('');
+  const [verCond, setVerCond] = useState(false);
+  const set = (x) => (e) => setF({ ...f, [x]: e.target.value });
   const rect = Number(c.importe_actual) < 0;
   const lineas = d.lineas.filter((l) => l.certificacion_id === c.id);
+  const base = Number(c.importe_actual) || 0;
+  const calcular = () => leer(supabase.rpc('certificacion_factura_calculo', { p_cert: c.id }))
+    .then((r) => { setK(r); setAvisoK(''); setF((v) => ({ ...v, iva: String(Number(r.tipo_iva)), regimen: r.regimen, amort: aEs(r.amortizacion), ret: aEs(r.retencion) })); })
+    .catch((e) => setAvisoK(msg(e)));
+  useEffect(() => { if (!factura && base !== 0 && esAdmin()) calcular(); }, [c.id, !!factura]);
+  // Lo que se va a facturar (pantalla = base: mismos redondeos)
+  const num2 = (t) => { const v = numEs(String(t)); return v === '' || Number.isNaN(v) ? NaN : r2(v); };
+  const am = k ? num2(f.amort) : 0, rt = k ? num2(f.ret) : 0;
+  const isp = f.regimen === 'isp';
+  const tipo = isp ? 0 : Number(f.iva);
+  const bas = r2(base - am - rt);
+  const cuota = r2((bas * tipo) / 100);
+  const valido = k && !k.sin_facturar_antes && !Number.isNaN(am) && !Number.isNaN(rt) && (rect || (am >= 0 && rt >= 0 && am <= Number(k.anticipo_pendiente) + 0.005 && bas > 0));
+  const cambios = k ? [
+    am !== Number(k.amortizacion) && 'amortización del anticipo',
+    rt !== Number(k.retencion) && 'retención en garantía',
+    f.regimen !== k.regimen && 'régimen de IVA',
+    tipo !== Number(k.tipo_iva) && 'tipo de IVA',
+  ].filter(Boolean) : [];
   const facturar = (e) => {
     if (!esAdmin()) return;   // P1: sin administración, solo lectura
     e.preventDefault();
-    hacer(() => leer(supabase.rpc('certificacion_facturar', { p_cert: c.id, p_serie: f.serie.trim(), p_numero: f.numero.trim(), p_fecha: f.fecha, p_tipo_iva: Number(f.iva), p_vencimiento: f.vencimiento || null, p_motivo: rect ? f.motivo.trim() || null : null })),
+    if (!valido) return;
+    hacer(() => leer(supabase.rpc('certificacion_facturar', { p_cert: c.id, p_serie: f.serie.trim(), p_numero: f.numero.trim(), p_fecha: f.fecha, p_tipo_iva: tipo, p_vencimiento: f.vencimiento || null, p_motivo: rect ? f.motivo.trim() || null : null, p_regimen: f.regimen, p_amortizacion: am, p_retencion: rt })),
       () => (rect ? 'Factura rectificativa creada.' : 'Factura creada.'));
   };
-  const base = Number(c.importe_actual) || 0;
   return (
     <div class="ficha">
       <div class="etq">Certificación nº {c.numero} · emitida el {fecha(c.fecha)} · solo lectura</div>
@@ -995,7 +1021,7 @@ function Emitida({ c, d, factura, busy, hacer }) {
         <Dato k="A origen">{eur(c.importe_origen)}</Dato>
         <Dato k="Anterior">{eur(c.importe_anterior)}</Dato>
         <Dato k="Coef. adjudicación">{num(c.coef_adjudicacion, 4)}</Dato>
-        <Dato k="Retención en garantía">{pct(c.retencion_pct)} · {eur((base * (Number(c.retencion_pct) || 0)) / 100)}</Dato>
+        {Number(c.retencion_pct) ? <Dato k="Retención (% de la certificación)">{pct(c.retencion_pct)} · {eur((base * (Number(c.retencion_pct) || 0)) / 100)}</Dato> : null}
         {(c.periodo_desde || c.periodo_hasta) && <Dato k="Periodo">{fecha(c.periodo_desde)} – {fecha(c.periodo_hasta)}</Dato>}
         <Dato k="Líneas">{lineas.length ? `${lineas.length} partidas` : 'Importe global'}</Dato>
       </div>
@@ -1004,28 +1030,95 @@ function Emitida({ c, d, factura, busy, hacer }) {
       <h2>Factura</h2>
       {factura ? (
         <div class="datos">
-          <Dato k="Número">{factura.serie}{factura.numero}{factura.clave_operacion === 'R1' ? ' · rectificativa' : ''}</Dato>
+          <Dato k="Número">{factura.serie}{factura.numero}{String(factura.clave_operacion || '').startsWith('R1') ? ' · rectificativa' : ''}</Dato>
           <Dato k="Fecha">{fecha(factura.fecha)}</Dato>
+          {factura.amortizacion_anticipo != null && <Dato k="Amortización anticipo">{eur(factura.amortizacion_anticipo)}</Dato>}
+          {factura.amortizacion_anticipo != null && <Dato k="Retención en garantía">{eur(factura.retencion_garantia)}</Dato>}
           <Dato k="Base">{eur(factura.base)}</Dato>
-          <Dato k="IVA">{pct(factura.tipo_iva)} · {eur(factura.cuota_iva)}</Dato>
+          <Dato k="IVA">{pct(factura.tipo_iva)} · {eur(factura.cuota_iva)}{String(factura.clave_operacion || '').startsWith('S2') ? ' · inversión del sujeto pasivo' : ''}</Dato>
           <Dato k="Total">{eur(factura.total)}</Dato>
           <Dato k="Vencimiento">{fecha(factura.vencimiento)}</Dato>
         </div>
       ) : base === 0 ? <div class="sub">Importe actual 0: no hay nada que facturar.</div> : (
         <form class="escribe" onSubmit={facturar}>
           {rect && <div class="aviso sin-red">Importe negativo: se hace una factura rectificativa (R1) de la factura de la certificación anterior.</div>}
-          <div class="datos">
-            <Campo k="Serie"><input value={f.serie} maxLength={20} onInput={set('serie')} /></Campo>
-            <Campo k="Número"><input value={f.numero} maxLength={30} required onInput={set('numero')} /></Campo>
-            <Campo k="Fecha"><input type="date" value={f.fecha} required onInput={set('fecha')} /></Campo>
-            <Campo k="IVA"><select value={f.iva} onChange={set('iva')}><option value="21">21 %</option><option value="10">10 %</option><option value="0">0 % (inversión del sujeto pasivo)</option></select></Campo>
-            <Campo k="Vencimiento"><input type="date" value={f.vencimiento} onInput={set('vencimiento')} placeholder="fecha + 30" /></Campo>
-            {rect && <Campo k="Motivo de la rectificación"><input value={f.motivo} maxLength={300} onInput={set('motivo')} /></Campo>}
-          </div>
-          <div class="sub">Base {eur(base)} · IVA {eur((base * Number(f.iva)) / 100)} · total {eur(base + (base * Number(f.iva)) / 100)}. El cliente es el de la última factura de la obra.</div>
-          <div class="acciones"><button class="btn btn-pri" disabled={busy || !f.numero.trim()}>{rect ? 'Hacer rectificativa' : 'Facturar'}</button></div>
+          {avisoK && <div class="aviso aviso-error" role="alert">{avisoK}</div>}
+          {k && k.bloqueo && <div class="aviso aviso-error" role="alert">{k.bloqueo}</div>}
+          {k && k.sin_facturar_antes && <div class="aviso aviso-error" role="alert">Factura antes las certificaciones anteriores (nº {k.sin_facturar_antes}): el anticipo y la garantía se descuentan en orden.</div>}
+          {k && (k.bloqueo || verCond) && <Condiciones obra={c.obra_id} k={k} hecho={() => { setVerCond(false); calcular(); }} cerrar={k.bloqueo ? null : () => setVerCond(false)} />}
+          {!k && !avisoK && <div class="sub">{esAdmin() ? 'Calculando el desglose…' : 'Sin facturar: la factura la hace Administración.'}</div>}
+          {k && !k.bloqueo && (
+            <>
+              <table class="mini desglose" aria-label="Desglose de la factura"><tbody>
+                <tr><td>Certificación nº {c.numero} (importe actual)</td><td class="num">{eur(base)}</td></tr>
+                <tr><td>
+                  − Amortización del anticipo{Number(k.anticipo_importe) ? ` (${pct(k.anticipo_pct)} · pendiente ${eur(k.anticipo_pendiente)} de ${eur(k.anticipo_importe)})` : ' (la obra no tiene anticipo)'}
+                </td><td class="num"><input class="in-num" inputMode="decimal" aria-label="Amortización del anticipo" value={f.amort} onInput={set('amort')} /></td></tr>
+                <tr><td>
+                  − Retención en garantía{Number(k.retencion_pct) ? ` (${pct(k.retencion_pct)} a origen · retenido antes ${eur(k.retenido_antes)})` : ' (la obra no tiene garantía)'}
+                </td><td class="num"><input class="in-num" inputMode="decimal" aria-label="Retención en garantía" value={f.ret} onInput={set('ret')} /></td></tr>
+                <tr class="total"><td><b>Base imponible</b></td><td class="num"><b>{Number.isNaN(bas) ? '—' : eur(bas)}</b></td></tr>
+                <tr><td>IVA {isp ? '(inversión del sujeto pasivo: lo declara el cliente)' : pct(tipo)}</td><td class="num">{eur(cuota)}</td></tr>
+                <tr class="total"><td><b>Total factura</b></td><td class="num"><b>{Number.isNaN(bas) ? '—' : eur(bas + cuota)}</b></td></tr>
+              </tbody></table>
+              <div class="datos">
+                <Campo k="Régimen de IVA"><select value={f.regimen} onChange={(e) => setF({ ...f, regimen: e.target.value, iva: ['21', '10', '4'].includes(f.iva) ? f.iva : '21' })}><option value="ordinario">{REGIMEN.ordinario}</option><option value="isp">{REGIMEN.isp}</option></select></Campo>
+                {!isp && <Campo k="Tipo de IVA"><select value={f.iva} onChange={set('iva')}><option value="21">21 %</option><option value="10">10 %</option><option value="4">4 %</option></select></Campo>}
+              </div>
+              <div class="sub">Condiciones de la obra: {k.condiciones ? `${REGIMEN[k.regimen]}${k.regimen === 'isp' ? '' : ` al ${pct(k.tipo_iva)}`}` : 'sin definir (IVA 21 % ordinario por defecto)'} · <button type="button" class="btn btn-ter btn-peq" onClick={() => setVerCond(!verCond)}>{k.condiciones ? 'Cambiar condiciones' : 'Definir condiciones'}</button></div>
+              {cambios.length > 0 && <div class="aviso sin-red" role="status">Cambiado respecto a las condiciones de la obra: {cambios.join(', ')}. La factura quedará marcada «desglose ajustado a mano».</div>}
+              {!valido && !Number.isNaN(am) && am > Number(k.anticipo_pendiente) + 0.005 && <div class="aviso aviso-error">La amortización supera el anticipo pendiente ({eur(k.anticipo_pendiente)}).</div>}
+              <div class="datos">
+                <Campo k="Serie"><input value={f.serie} maxLength={20} onInput={set('serie')} /></Campo>
+                <Campo k="Número"><input value={f.numero} maxLength={30} required onInput={set('numero')} /></Campo>
+                <Campo k="Fecha"><input type="date" value={f.fecha} required onInput={set('fecha')} /></Campo>
+                <Campo k="Vencimiento"><input type="date" value={f.vencimiento} onInput={set('vencimiento')} placeholder="fecha + 30" /></Campo>
+                {rect && <Campo k="Motivo de la rectificación"><input value={f.motivo} maxLength={300} onInput={set('motivo')} /></Campo>}
+              </div>
+              <div class="sub">El cliente es el de la última factura de la obra.</div>
+              <div class="acciones"><button class="btn btn-pri" disabled={busy || !f.numero.trim() || !valido}>{rect ? 'Hacer rectificativa' : 'Facturar'}</button></div>
+            </>
+          )}
         </form>
       )}
+    </div>
+  );
+}
+
+// Condiciones de facturación de la obra (anticipo, garantía, IVA y régimen): solo Administración
+function Condiciones({ obra, k, hecho, cerrar }) {
+  const [v, setV] = useState({ anticipo_importe: aEs(k.anticipo_importe), anticipo_pct: aEs(k.anticipo_pct), retencion_pct: aEs(k.retencion_pct), tipo_iva: String(Number(k.tipo_iva) || 21), regimen_iva: k.regimen || 'ordinario', nota: '' });
+  const [aviso, setAviso] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (x) => (e) => setV({ ...v, [x]: e.target.value });
+  const guardar = async () => {
+    const nums = ['anticipo_importe', 'anticipo_pct', 'retencion_pct'].map((x) => numEs(v[x]));
+    if (nums.some((x) => x === '' || Number.isNaN(x) || x < 0)) return setAviso('Revisa los importes y porcentajes.');
+    if ((nums[0] === 0) !== (nums[1] === 0)) return setAviso('Anticipo y % de amortización van juntos (los dos a 0 si no hay anticipo).');
+    setBusy(true); setAviso('');
+    try {
+      const fila = { obra_id: obra, marca: MARCA, anticipo_importe: nums[0], anticipo_pct: nums[1], retencion_pct: nums[2],
+        regimen_iva: v.regimen_iva, tipo_iva: v.regimen_iva === 'isp' ? 0 : Number(v.tipo_iva), nota: v.nota.trim() || null, actualizado_en: new Date().toISOString() };
+      if (!fila.nota) delete fila.nota;
+      await leer(supabase.from('obra_condiciones_factura').upsert(fila, { onConflict: 'obra_id' }));
+      hecho();
+    } catch (e) { setAviso(msg(e)); }
+    setBusy(false);
+  };
+  return (
+    <div class="confirmar" role="group" aria-label="Condiciones de facturación de la obra">
+      <b>Condiciones de facturación de la obra</b>
+      <p class="sub">Del contrato: anticipo cobrado (base) y % que se descuenta en cada certificación; garantía a origen; IVA y régimen. Valen para las próximas facturas de la obra; las emitidas no cambian.</p>
+      {aviso && <div class="aviso aviso-error" role="alert">{aviso}</div>}
+      <div class="datos">
+        <Campo k="Anticipo a descontar (base, €)"><input inputMode="decimal" value={v.anticipo_importe} onInput={set('anticipo_importe')} /></Campo>
+        <Campo k="Amortización por certificación (%)"><input inputMode="decimal" value={v.anticipo_pct} onInput={set('anticipo_pct')} /></Campo>
+        <Campo k="Retención en garantía a origen (%)"><input inputMode="decimal" value={v.retencion_pct} onInput={set('retencion_pct')} /></Campo>
+        <Campo k="Régimen de IVA"><select value={v.regimen_iva} onChange={set('regimen_iva')}><option value="ordinario">{REGIMEN.ordinario}</option><option value="isp">{REGIMEN.isp}</option></select></Campo>
+        {v.regimen_iva !== 'isp' && <Campo k="Tipo de IVA"><select value={v.tipo_iva} onChange={set('tipo_iva')}><option value="21">21 %</option><option value="10">10 %</option><option value="4">4 %</option></select></Campo>}
+        <Campo k="Nota (origen del dato)"><input value={v.nota} maxLength={500} onInput={set('nota')} /></Campo>
+      </div>
+      <div class="acciones"><button type="button" class="btn btn-pri" disabled={busy} onClick={guardar}>Guardar condiciones</button>{cerrar && <button type="button" class="btn btn-sec" onClick={cerrar}>Cancelar</button>}</div>
     </div>
   );
 }
