@@ -17,9 +17,10 @@ function unwrap({ data, error }) {
 /* ---------------------------------------------------------------------------
  * Clientes (caché de Teamleader)
  * ------------------------------------------------------------------------- */
+// Esta app es de BENSOL: los clientes de Marès (marca MARES, CRM del panel) no se listan (MAR-SIS-MEM-001 I5).
 export async function listarClientes() {
   return unwrap(
-    await supabase.from('clientes_cache').select('*').order('nombre')
+    await supabase.from('clientes_cache').select('*').neq('marca', 'MARES').order('nombre')
   ) || [];
 }
 
@@ -30,6 +31,7 @@ export async function buscarClientes(texto) {
     await supabase
       .from('clientes_cache')
       .select('*')
+      .neq('marca', 'MARES')
       .or(`nombre.ilike.%${q}%,nif.ilike.%${q}%,telefono.ilike.%${q}%`)
       .limit(20)
   ) || [];
@@ -360,6 +362,7 @@ export async function listarClientesAgenda() {
     await supabase
       .from('clientes_cache')
       .select('*, citas(id, inicio, estado), visitas(id, codigo, estado, sync_estado, fecha_visita, presupuestos(id, categoria, estado, respuesta_cliente, tl_quotation_id, total_venta, created_at, enviado_cliente_at, revisado_at, obra_id)), presupuestos(id, categoria, estado, respuesta_cliente, tl_quotation_id, total_venta, created_at, enviado_cliente_at, revisado_at, obra_id)')
+      .neq('marca', 'MARES')
       .order('nombre')
   ) || [];
 }
