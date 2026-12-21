@@ -348,7 +348,7 @@ function Libro({ c }) {
       {!d ? <Esqueleto n={8} /> : !periodos.length ? <div class="vacio">Sin facturas emitidas en este ejercicio.</div> : <>
         <div class="filtros">
           <select value={per} onChange={(e) => setPer(e.target.value)} aria-label="Trimestre">{periodos.map((p) => <option value={p}>{p.replace('-', ' · ')}</option>)}</select>
-          <button class="btn btn-sec btn-peq" onClick={exportar} disabled={!filas.length}>Exportar CSV para la gestoría</button>
+          <button class="btn btn-sec btn-peq exporta" onClick={exportar} disabled={!filas.length}>Exportar CSV para la gestoría</button>
           <span class="sub">{filas.length} facturas · base {eur(suma('base_imponible'))} · IVA {eur(suma('cuota_repercutida'))} · total {eur(suma('total'))}</span>
         </div>
         <TablaPro id="fact-libro" filas={filas} sel={sel} onSel={setSel} vacio="Sin facturas este trimestre."

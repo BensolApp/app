@@ -3,8 +3,8 @@
 // Lo emitido no se edita nunca (regla 7): se regulariza en la certificación siguiente.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
-import { supabase, leer, MARCA } from './datos.js';
-import { eur, fecha, pct, num, nombreObra, porId, hoyIso, mesTxt, trimestre } from './util.js';
+import { supabase, leer, MARCA, esAdmin, puede, veCostes } from './datos.js';
+import { eur, fecha, pct, num, nombreObra, codigoObra, porId, hoyIso, mesTxt, trimestre } from './util.js';
 import { Dato, Campo, Esqueleto, Dividido, Visor, urlVisor, EnlaceDrive, useTeclas, Kpi, Estado, Vacio } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
 import { Lineas } from './grafico.jsx';
@@ -116,9 +116,12 @@ export function Obras({ base }) {
   const [sel, setSel] = useState(null);
   const [aviso, setAviso] = useState('');
   const [estado, setEstado] = useState('marcha');
+  const admin = esAdmin();
   useEffect(() => {
     Promise.all([
-      leer(supabase.from('v_obra_margen').select('*').eq('marca', MARCA).order('numero', { ascending: false })),
+      // P1: v_obra_margen es solo de Administración (filtra con es_admin): sin ella, la lista sale de las obras visibles
+      admin ? leer(supabase.from('v_obra_margen').select('*').eq('marca', MARCA).order('numero', { ascending: false }))
+        : Promise.resolve(base.obras.filter((o) => !o.marca || o.marca === MARCA).map((o) => ({ obra_id: o.id, numero: o.numero, codigo: codigoObra(o), nombre: o.nombre, cliente: o.cliente, estado: o.estado }))),
       leer(supabase.from('obra_empleados').select('obra_id,empleado_id,principal')).catch(() => []),
     ]).then(([r, eq]) => setFilas(r.map((o) => ({ ...o, id: o.obra_id, poblacion: (porId(base.obras, o.obra_id) || {}).poblacion || '', jefe: jefeDeObra(eq.filter((x) => x.obra_id === o.obra_id), base.empleados) }))))
       .catch((e) => { setFilas([]); setAviso(msg(e)); });
@@ -134,15 +137,15 @@ export function Obras({ base }) {
   return (
     <>
       <header class="cab">
-        <div><h1>Obras</h1><span class="sub">Venta, coste y margen de cada obra. Elige una para ver su ficha.</span></div>
+        <div><h1>Obras</h1><span class="sub">{admin ? 'Venta, coste y margen de cada obra.' : 'Obras de BENSOL.'} Elige una para ver su ficha.</span></div>
         <div class="cab-acc">
-          <a class="btn btn-sec btn-peq" href="#/planificacion/gantt">Gantt de obras</a>
-          <a class="btn btn-sec btn-peq" href="/" title="Las obras se dan de alta en la app (Obras › Nueva obra)">Nueva obra en la app</a>
-          <a class="btn btn-pri btn-peq" href="#/certificaciones">Certificaciones</a>
+          {puede('planificacion') && <a class="btn btn-sec btn-peq" href="#/planificacion/gantt">Gantt de obras</a>}
+          <a class="btn btn-sec btn-peq escribe" href="/" title="Las obras se dan de alta en la app (Obras › Nueva obra)">Nueva obra en la app</a>
+          {puede('certificaciones') && <a class="btn btn-pri btn-peq" href="#/certificaciones">Certificaciones</a>}
         </div>
       </header>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
-      {!filas ? <Esqueleto n={2} /> : (
+      {!admin ? null : !filas ? <Esqueleto n={2} /> : (
         <div class="tarjetas">
           <Kpi e="Cartera viva" v={eur(s('venta_presupuestada'))} nota={`${viva.length} ${viva.length === 1 ? 'obra' : 'obras'} en marcha`} />
           <Kpi e="Certificado a origen" v={eur(s('certificado'))} nota={s('venta_presupuestada') ? `${pct((100 * s('certificado')) / s('venta_presupuestada'))} de la cartera` : ''} />
@@ -162,13 +165,15 @@ export function Obras({ base }) {
           { id: 'poblacion', t: 'Población', f: (o) => <div class="trunc">{o.poblacion}</div>, v: (o) => o.poblacion, agrupar: true, oculta: true },
           { id: 'jefe', t: 'Jefe de obra', f: (o) => <div class="trunc">{o.jefe || <span class="sub">—</span>}</div>, v: (o) => o.jefe, agrupar: true, cls: 'c-media' },
           { id: 'estado', t: 'Estado', f: (o) => <EstadoObra e={o.estado} />, v: (o) => estadoObra(o.estado)[0], cls: 'c-estado', agrupar: true },
+          ...(admin ? [] : [{ id: 'direccion', t: 'Dirección', f: (o) => <div class="trunc">{(porId(base.obras, o.obra_id) || {}).direccion}</div>, v: (o) => (porId(base.obras, o.obra_id) || {}).direccion, cls: 'c-ancha' }]),
+        ].concat(!admin ? [] : [
           { id: 'venta', t: 'Venta vigente', f: (o) => eur(o.venta_presupuestada), v: (o) => n(o.venta_presupuestada), cls: 'num c-imp', suma: true },
           { id: 'cert', t: 'Certificado', f: (o) => eur(o.certificado), v: (o) => n(o.certificado), cls: 'num c-imp', suma: true },
           { id: 'avance', t: 'Avance', f: (o) => <Avance p={avanceCert(o)} />, v: avanceCert, cls: 'c-avance' },
-          { id: 'gastado', t: 'Gastado', f: (o) => eur(o.gastado), v: (o) => n(o.gastado), cls: 'num c-imp', suma: true, oculta: true },
-          { id: 'mdev', t: 'Margen devengado', f: (o) => <span class={perdidas(o) ? 'falta' : ''}>{pct(o.margen_devengado_pct)}</span>, v: (o) => n(o.margen_devengado_pct), cls: 'num c-numero' },
-          { id: 'avisos', t: 'Avisos', f: (o) => <span class="avisos"><Avisos m={o} corto /></span>, v: (o) => textoAvisos(o), cls: 'c-avisos' },
-        ]} />
+          { id: 'gastado', t: 'Gastado', f: (o) => eur(o.gastado), v: (o) => n(o.gastado), cls: 'num c-imp', suma: true, oculta: true, coste: true },
+          { id: 'mdev', t: 'Margen devengado', f: (o) => <span class={perdidas(o) ? 'falta' : ''}>{pct(o.margen_devengado_pct)}</span>, v: (o) => n(o.margen_devengado_pct), cls: 'num c-numero', coste: true },
+          { id: 'avisos', t: 'Avisos', f: (o) => <span class="avisos"><Avisos m={o} corto /></span>, v: (o) => textoAvisos(o), cls: 'c-avisos', coste: true },
+        ])} />
     </>
   );
 }
@@ -209,8 +214,12 @@ const textoAvisos = (m) => [perdidas(m) && 'pérdidas', n(m.dias_sin_coste) > 0 
 // Cabecera de ERP de la ficha (R3): datos, avance, 6 cifras, acciones y pestañas con contador.
 const H = { count: 'exact', head: true };
 const contar = async (q) => { const { count, error } = await q; if (error) throw error; return count ?? 0; };
+// P1: pestañas según permisos. Coste, mano de obra y compras son costes; el historial (auditoría), solo Administración.
+const PEST_PERMISO = { coste: () => veCostes(), 'mano-obra': () => veCostes(), compras: () => veCostes() && puede('facturas'), certificaciones: () => puede('certificaciones'), planificacion: () => puede('planificacion') || puede('obras'), historial: () => esAdmin() };
+const pestanaVisible = (k) => !PEST_PERMISO[k] || PEST_PERMISO[k]();
 export function Obra({ base, id, pestana }) {
   const tab = PESTANAS.some(([k]) => k === pestana) ? pestana : 'resumen';
+  const admin = esAdmin();
   const [m, setM] = useState(null);
   const [cab, setCab] = useState(null);   // fases, equipo y contadores de pestañas
   const [aviso, setAviso] = useState('');
@@ -219,8 +228,8 @@ export function Obra({ base, id, pestana }) {
   useEffect(() => {
     setM(null);
     Promise.all([
-      leer(supabase.from('v_obra_margen').select('*').eq('obra_id', id).maybeSingle()),
-      leer(supabase.rpc('obra_venta', { p_marca: MARCA }).eq('obra_id', id).maybeSingle()),
+      admin ? leer(supabase.from('v_obra_margen').select('*').eq('obra_id', id).maybeSingle()) : null,
+      admin ? leer(supabase.rpc('obra_venta', { p_marca: MARCA }).eq('obra_id', id).maybeSingle()) : null,
     ]).then(([mg, v]) => setM({ ...(mg || {}), venta: v || {} })).catch((e) => { setAviso(msg(e)); setM({ venta: {} }); });
     Promise.all([
       leer(supabase.from('obra_fases').select('id,pct,no_aplica,inicio,fin').eq('obra_id', id)).catch(() => []),
@@ -245,8 +254,8 @@ export function Obra({ base, id, pestana }) {
       <div class="ficha-cab">
         <header class="cab cab-obra"><h1>{nombreObra(obra)}</h1><EstadoObra e={obra.estado} />
           <div class="cab-acc">
-            <a class="btn btn-sec btn-peq" href={`#/compras/gastos/obra=${id}`}>Gastos de la obra</a>
-            <a class="btn btn-pri btn-peq" href={`#/obra/${id}/certificaciones`}>Nueva certificación</a>
+            {pestanaVisible('compras') && <a class="btn btn-sec btn-peq" href={`#/compras/gastos/obra=${id}`}>Gastos de la obra</a>}
+            <a class="btn btn-pri btn-peq escribe" href={`#/obra/${id}/certificaciones`}>Nueva certificación</a>
           </div>
         </header>
         <div class="meta">
@@ -256,14 +265,16 @@ export function Obra({ base, id, pestana }) {
           {(ini || fin) && <span>Plazo <b>{fecha(ini) || '…'} → {fecha(fin) || '…'}</b></span>}
           {fisico != null && <span>Avance físico <b>{pct(Math.round(fisico))}</b></span>}
         </div>
-        {m ? <Cifras m={m} /> : <Esqueleto n={2} />}
-        <nav class="pestanas pestanas-obra">{PESTANAS.map(([k, t]) => {
+        {!admin ? null : m ? <Cifras m={m} /> : <Esqueleto n={2} />}
+        <nav class="pestanas pestanas-obra">{PESTANAS.filter(([k]) => pestanaVisible(k)).map(([k, t]) => {
           const c = cab && cab.n[k];
           return <a href={`#/obra/${id}/${k}`} class={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined}>{t}{c != null && <span class="cuenta" aria-label={`(${c})`}>{c}</span>}</a>;
         })}</nav>
       </div>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       {!m ? <Esqueleto />
+        : !pestanaVisible(tab) ? <div class="vacio sin-acceso" role="alert"><h1>Sin acceso a este módulo</h1><p class="sub">Esta pestaña necesita otro permiso.</p></div>
+        : tab === 'resumen' && !admin ? <ResumenLectura obra={obra} cab={cab} />
         : tab === 'resumen' ? <Resumen id={id} m={m} base={base} />
         : tab === 'presupuesto' ? <Presupuesto id={id} m={m} recargar={recargar} />
         : tab === 'coste' ? <Coste id={id} />
@@ -296,6 +307,22 @@ function Cifras({ m }) {
         <div title="Gastado menos coste previsto de toda la obra"><dt>Gastado − coste previsto</dt><dd class={desv > 0 ? 'falta' : ''}>{desv == null ? '—' : (desv > 0 ? '+' : '') + eur(desv)}</dd></div>
       </dl>
     </>
+  );
+}
+
+// P1: resumen sin administración (la economía de la obra es solo de Administración): datos de la obra y fases.
+function ResumenLectura({ obra, cab }) {
+  const fs = (cab && cab.fases) || [];
+  return (
+    <div class="obra-cuerpo">
+      <h2>Datos de la obra</h2>
+      <table class="mini economia"><tbody>
+        <tr><td>Cliente</td><td>{obra.cliente || '—'}</td></tr>
+        <tr><td>Dirección</td><td>{[obra.direccion, obra.poblacion].filter(Boolean).join(', ') || '—'}</td></tr>
+        <tr><td>Estado</td><td><EstadoObra e={obra.estado} /></td></tr>
+        <tr><td>Fases</td><td>{fs.length ? `${fs.length} · avance físico ${pct(Math.round(fs.reduce((a, f) => a + (n(f.pct) || 0), 0) / fs.length))}` : 'Sin fases'}</td></tr>
+      </tbody></table>
+    </div>
   );
 }
 
@@ -438,7 +465,7 @@ function Presupuesto({ id, m, recargar }) {
     <div class="obra-cuerpo con-hoja">
       <div class="filtros">
         <span><b>Venta vigente {eur(total)}</b> <span class="sub">· {(filas || []).length} partidas{Number(m.venta && m.venta.pendiente_aprobar) ? ` · AD/PC pendiente de confirmar ${eur(m.venta.pendiente_aprobar)}` : ''}</span></span>
-        <div class="acciones">
+        <div class="acciones escribe">
           {congelar == null ? <button class="btn btn-sec btn-peq" disabled={busy || !(filas || []).length} onClick={() => setCongelar('')} title="Guarda una foto del presupuesto (R00, R01…) para comparar">Congelar versión</button> : (
             <form class="tabla-nueva" onSubmit={doCongelar}>
               <input value={congelar} maxLength={200} placeholder="Motivo (p. ej. «línea base», «adicional 3 aprobado»)" aria-label="Motivo de la versión" ref={(el) => el && !el.value && el.focus()} onInput={(e) => setCongelar(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setCongelar(null)} />
@@ -452,13 +479,13 @@ function Presupuesto({ id, m, recargar }) {
       {hecho && <div class="aviso aviso-ok" role="status">{hecho}</div>}
       <Dividido>
         <div class="hoja-caja">
-          <Hoja etiqueta="Presupuesto de la obra (solo lectura)" cols={COLS_PRES} filas={hojaP.filas} total={hojaP.total} alSel={setSel} alto csv="presupuesto.csv" />
+          <Hoja etiqueta="Presupuesto de la obra (solo lectura)" cols={veCostes() ? COLS_PRES : COLS_PRES.filter((c) => !['objetivo', 'margen'].includes(c.field))} filas={hojaP.filas} total={hojaP.total} alSel={setSel} alto csv="presupuesto.csv" />
           {filas && !filas.length && <div class="vacio">La obra no tiene presupuesto cargado (se carga desde la app: Obra › Presupuesto).</div>}
-          <div class="pie">{(filas || []).length} partidas · venta vigente <b>{eur(total)}</b> · coste objetivo {eur((filas || []).filter(vigente).reduce((a, x) => a + (n(x.medicion) || 0) * (n(x.coste_objetivo) || 0), 0))}</div>
+          <div class="pie">{(filas || []).length} partidas · venta vigente <b>{eur(total)}</b><span class="coste"> · coste objetivo {eur((filas || []).filter(vigente).reduce((a, x) => a + (n(x.medicion) || 0) * (n(x.coste_objetivo) || 0), 0))}</span></div>
         </div>
         <aside class="detalle">{p ? <FichaPartida key={p.id} p={p} busy={busy} hacer={hacer} /> : <div class="vacio">Elige una partida.</div>}</aside>
       </Dividido>
-      <Versiones versiones={versiones} actual={filas || []} />
+      {veCostes() && <Versiones versiones={versiones} actual={filas || []} />}
     </div>
   );
 }
@@ -485,12 +512,12 @@ function FichaPartida({ p, busy, hacer }) {
         {p.aprobado_ref && <Dato k="Referencia">{p.aprobado_ref}</Dato>}
         {!vigente(p) && <Dato k="Venta">No suma a la venta vigente</Dato>}
       </div>
-      <form onSubmit={guardarObj}>
+      <form class="escribe coste" onSubmit={guardarObj}>
         <Campo k="Coste objetivo por unidad (€)"><input inputMode="decimal" value={obj} onInput={(e) => setObj(e.target.value)} placeholder="Sin objetivo" /></Campo>
         <div class="acciones"><button class="btn btn-pri" disabled={busy}>Guardar coste objetivo</button><span class="sub">Intro guarda</span></div>
       </form>
       {pendiente(p) && (
-        <form class="acciones-bloque" onSubmit={aprobar}>
+        <form class="acciones-bloque escribe" onSubmit={aprobar}>
           <div class="aviso sin-red">{CLASE[p.clase]} pendiente de confirmar: no suma a la venta hasta aprobarlo.</div>
           {(p.medicion == null || p.precio == null) && <div class="falta">Necesita medición y precio para aprobarse.</div>}
           <Campo k="Referencia de la aprobación (acta, correo, firma…)"><input value={ref} maxLength={200} onInput={(e) => setRef(e.target.value)} /></Campo>
@@ -757,7 +784,7 @@ function Certificaciones({ id, m, recargar }) {
     <div class={'obra-cuerpo' + (c ? ' con-hoja con-hoja-cert' : '')}>
       <div class="filtros">
         <span class="sub">Certificado {eur(m.certificado)} de {eur(m.venta && m.venta.venta_vigente)} · lo emitido no se cambia: se regulariza en la siguiente.</span>
-        <div class="acciones"><button class="btn btn-pri btn-peq" disabled={busy || !d || !!borrador} title={borrador ? 'Ya hay una en borrador' : ''} onClick={nueva}>Nueva certificación</button></div>
+        <div class="acciones escribe"><button class="btn btn-pri btn-peq" disabled={busy || !d || !!borrador} title={borrador ? 'Ya hay una en borrador' : ''} onClick={nueva}>Nueva certificación</button></div>
       </div>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       {hecho && <div class="aviso aviso-ok" role="status">{hecho}</div>}
@@ -772,6 +799,7 @@ function Certificaciones({ id, m, recargar }) {
             { id: 'factura', t: 'Factura', f: (x) => { const f = facDe(x); return f ? `${f.serie || ''}${f.numero}` : x.estado === 'emitida' ? <span class="falta">Sin facturar</span> : ''; }, v: (x) => (facDe(x) || {}).numero, cls: 'c-numero' },
           ]} />
         <aside class="detalle">{!c ? <div class="vacio">Elige una certificación.</div>
+          : c.estado === 'borrador' && !esAdmin() ? <div class="vacio">Certificación en borrador: la prepara Administración.</div>
           : c.estado === 'borrador' ? <Borrador key={c.id + (d ? d.lineas.length : 0)} c={c} d={d} m={m} ultima={ultima} busy={busy} hacer={hacer}
             cant={cant} porLineas={porLineas} setPorLineas={setPorLineas} hoja={hojaB} exceso={exceso} bajas={bajas} sucio={sucio} copiar={antes.size ? copiar : null}
             destino={destino} editar={editar} avisoHoja={avisoHoja} />
@@ -978,7 +1006,7 @@ function Emitida({ c, d, factura, busy, hacer }) {
           <Dato k="Vencimiento">{fecha(factura.vencimiento)}</Dato>
         </div>
       ) : base === 0 ? <div class="sub">Importe actual 0: no hay nada que facturar.</div> : (
-        <form onSubmit={facturar}>
+        <form class="escribe" onSubmit={facturar}>
           {rect && <div class="aviso sin-red">Importe negativo: se hace una factura rectificativa (R1) de la factura de la certificación anterior.</div>}
           <div class="datos">
             <Campo k="Serie"><input value={f.serie} maxLength={20} onInput={set('serie')} /></Campo>

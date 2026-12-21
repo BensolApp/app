@@ -3,7 +3,7 @@
 // casilla. Móvil: un día cada vez; tocar «+ Añadir» y elegir. «Copiar semana anterior» usa la RPC
 // planificacion_copiar_semana (no duplica: on conflict do nothing).
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { supabase } from './datos.js';
+import { supabase, esAdmin } from './datos.js';
 import { codigoObra } from './util.js';
 import { useTeclas, Kbd } from './comun.jsx';
 
@@ -53,6 +53,7 @@ export function Semana({ base, lunesRuta }) {
   const obrasSin = (fecha) => obras.filter((o) => !en(o.id, fecha).length);
 
   const poner = async (obra, fecha, emp, quitarId) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     if (busy || !emp) return;
     if (en(obra, fecha).some((f) => f.empleado_id === emp)) return;
     setBusy(true); setAviso('');
@@ -66,6 +67,7 @@ export function Semana({ base, lunesRuta }) {
     setBusy(false);
   };
   const quitar = async (id) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     if (busy) return;
     setBusy(true);
     const r = await supabase.from('planificacion').delete().eq('id', id);
@@ -73,6 +75,7 @@ export function Semana({ base, lunesRuta }) {
     setBusy(false);
   };
   const copiar = async () => {
+    if (!esAdmin()) return;
     if (busy) return;
     setBusy(true); setAviso('');
     const r = await supabase.rpc('planificacion_copiar_semana', { p_lunes: suma(lunes, -7) });
@@ -95,12 +98,12 @@ export function Semana({ base, lunesRuta }) {
   const Celda = ({ o, fecha }) => (
     <td class={'sem-celda' + (en(o.id, fecha).length ? '' : ' vacia')} onDragOver={encima} onDragLeave={fuera} onDrop={suelta(o.id, fecha)}>
       {en(o.id, fecha).map((f) => (
-        <span class="sem-chip" draggable={!movil} onDragStart={arrastra(f.empleado_id, f.id)} key={f.id}>
+        <span class="sem-chip" draggable={!movil && esAdmin()} onDragStart={arrastra(f.empleado_id, f.id)} key={f.id}>
           {corto(nombre(f.empleado_id))}
-          <button class="sem-x" title="Quitar" aria-label={'Quitar a ' + nombre(f.empleado_id)} onClick={() => quitar(f.id)}>×</button>
+          <button class="sem-x escribe" title="Quitar" aria-label={'Quitar a ' + nombre(f.empleado_id)} onClick={() => quitar(f.id)}>×</button>
         </span>
       ))}
-      <button class="sem-mas" onClick={() => setElegir({ obra: o.id, fecha })} aria-label={'Añadir a ' + codigoObra(o) + ' el ' + diaTxt(fecha)}>+ Añadir</button>
+      <button class="sem-mas escribe" onClick={() => setElegir({ obra: o.id, fecha })} aria-label={'Añadir a ' + codigoObra(o) + ' el ' + diaTxt(fecha)}>+ Añadir</button>
     </td>
   );
   const vista = movil ? [dias[diaMovil]] : dias;
@@ -116,7 +119,7 @@ export function Semana({ base, lunesRuta }) {
           <button onClick={() => setLunes(suma(lunes, 7))} aria-label="Semana siguiente">›</button>
         </div>
         <span class="sub">Del {diaTxt(dias[0])} al {diaTxt(dias[5])}</span>
-        <button class="btn btn-sec" onClick={copiar} disabled={busy}>Copiar semana anterior <Kbd>C</Kbd></button>
+        <button class="btn btn-sec escribe" onClick={copiar} disabled={busy}>Copiar semana anterior <Kbd>C</Kbd></button>
       </div>
       {aviso && <div class="aviso sin-red" role="status">{aviso}</div>}
       <div class="sem-avisos" role="status">

@@ -101,7 +101,7 @@ export function Hoja({ filas, cols, total, editable = false, alEditar, alSel, al
     <div class={'hoja' + (alto ? ' hoja-llena' : '') + (editable ? ' hoja-editable' : ' hoja-lectura')} aria-label={etiqueta}>
       {error && <div class="aviso aviso-error">{error}</div>}
       <div class="hoja-rejilla" ref={caja} onPaste={editable ? pegar : undefined} />
-      {csv && <div class="hoja-pie"><button type="button" class="btn btn-sec btn-peq" onClick={() => api.current && api.current.exportDataAsCsv({ fileName: csv, columnSeparator: ';' })}>Exportar CSV</button></div>}
+      {csv && <div class="hoja-pie"><button type="button" class="btn btn-sec btn-peq exporta" onClick={() => api.current && api.current.exportDataAsCsv({ fileName: csv, columnSeparator: ';' })}>Exportar CSV</button></div>}
     </div>
   );
 }

@@ -3,7 +3,7 @@
 // Mover barras = update de obra_fases (inicio, fin) con la RLS de siempre; la línea base solo
 // la fija la RPC obra_fijar_linea_base (el trigger protege base_inicio/base_fin).
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { supabase, leer } from './datos.js';
+import { supabase, leer, esAdmin } from './datos.js';
 import { eur, fecha, num, nombreObra, porId, hoyIso, mesTxt } from './util.js';
 import { Esqueleto, Campo, useTeclas } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
@@ -79,6 +79,7 @@ export function Gantt({ base, obra }) {
   };
   // Arrastrar: mover la barra entera o estirar por un extremo (días enteros)
   const empezar = (e, fz, modo) => {
+    if (!esAdmin()) { setSel(fz.fase_id); return; }   // P1: sin administración, solo lectura
     e.preventDefault(); e.stopPropagation();
     e.currentTarget.setPointerCapture && e.currentTarget.setPointerCapture(e.pointerId);
     setSel(fz.fase_id);
@@ -130,7 +131,7 @@ export function Gantt({ base, obra }) {
               <>
                 <div class="gantt-fila gantt-obra">
                   <div class="gantt-etq"><a href={`#/obra/${o.id}`}><b>{o.codigo}</b> {o.nombre}</a>
-                    {fijar === o.id ? <span class="gantt-fijar"><button class="btn btn-pri btn-peq" onClick={() => doFijar(o.id)}>Sí, fijar</button><button class="btn btn-sec btn-peq" onClick={() => setFijar(null)}>No</button></span>
+                    {!esAdmin() ? null : fijar === o.id ? <span class="gantt-fijar"><button class="btn btn-pri btn-peq" onClick={() => doFijar(o.id)}>Sí, fijar</button><button class="btn btn-sec btn-peq" onClick={() => setFijar(null)}>No</button></span>
                       : <button class="btn btn-sec btn-peq" title="Guarda las fechas actuales como línea base (rehace la anterior)" onClick={() => setFijar(o.id)}>Fijar línea base</button>}
                   </div>
                   <div class="gantt-tiempo" style={{ width: ancho + 'px' }}><i class="gantt-hoy" style={{ left: x(hoyIso()) + 'px' }} /></div>
@@ -168,15 +169,15 @@ function FaseFechas({ f, guardar }) {
   const [i, setI] = useState(f.inicio || '');
   const [fn, setFn] = useState(f.fin || '');
   return (
-    <form class="ficha" onSubmit={(e) => { e.preventDefault(); guardar(f.fase_id, i, fn); }}>
+    <form class="ficha" onSubmit={(e) => { e.preventDefault(); if (esAdmin()) guardar(f.fase_id, i, fn); }}>
       <div class="etq">{f.codigo} · {f.obra}</div>
       <div class="concepto">{f.fase}</div>
       <div class="datos">
-        <Campo k="Inicio"><input type="date" value={i} onInput={(e) => setI(e.target.value)} /></Campo>
-        <Campo k="Fin"><input type="date" value={fn} onInput={(e) => setFn(e.target.value)} /></Campo>
+        <Campo k="Inicio"><input type="date" value={i} disabled={!esAdmin()} onInput={(e) => setI(e.target.value)} /></Campo>
+        <Campo k="Fin"><input type="date" value={fn} disabled={!esAdmin()} onInput={(e) => setFn(e.target.value)} /></Campo>
       </div>
       <div class="sub">Línea base: {f.base_inicio ? `${fecha(f.base_inicio)} – ${fecha(f.base_fin)}` : 'sin fijar'}{f.retrasada ? ` · retrasada ${f.desvio_dias} días` : ''}{f.hecha_en ? ' · hecha' : ''}</div>
-      <div class="acciones"><button class="btn btn-pri">Guardar fechas</button></div>
+      <div class="acciones escribe"><button class="btn btn-pri">Guardar fechas</button></div>
     </form>
   );
 }
@@ -263,8 +264,8 @@ function ManoObraTodas({ base }) {
         { id: 'mes', t: 'Mes', f: (x) => mesTxt(x.mes), v: (x) => x.mes, cls: 'c-media', agrupar: true },
         { id: 'hp', t: 'Horas previstas', f: (x) => num(x.horas_previstas, 1), v: (x) => n(x.horas_previstas), cls: 'num c-numero' },
         { id: 'hr', t: 'Horas reales', f: (x) => num(x.horas_reales, 1), v: (x) => n(x.horas_reales), cls: 'num c-numero' },
-        { id: 'cp', t: '€ previstos', f: (x) => eur(x.coste_previsto), v: (x) => n(x.coste_previsto), cls: 'num c-imp', suma: true },
-        { id: 'cr', t: '€ reales', f: (x) => eur(x.coste_real), v: (x) => n(x.coste_real), cls: 'num c-imp', suma: true },
+        { id: 'cp', t: '€ previstos', f: (x) => eur(x.coste_previsto), v: (x) => n(x.coste_previsto), cls: 'num c-imp', suma: true, coste: true },
+        { id: 'cr', t: '€ reales', f: (x) => eur(x.coste_real), v: (x) => n(x.coste_real), cls: 'num c-imp', suma: true, coste: true },
         { id: 'av', t: 'Avisos', f: (x) => (Number(x.dias_sin_coste) ? <span class="chip chip-aviso">sin coste/h ({x.dias_sin_coste} d)</span> : ''), v: (x) => n(x.dias_sin_coste), cls: 'c-media' },
       ]} />
   );

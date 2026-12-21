@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Esqueleto, useTeclas, Vacio } from './comun.jsx';
 import { eur, enCampo, conModificador, paletaAbierta } from './util.js';
 import { vistas, guardarVista, borrarVista } from './prefs.js';
+import { veCostes } from './datos.js';
 
 // TablaPro (ERP de escritorio, X1): la Tabla de siempre (fila seleccionada, ↑/↓ o J/K)
 // más ordenar por columna, mostrar u ocultar columnas, agrupar con subtotales,
@@ -36,7 +37,9 @@ export const descargarCsv = (nombre, filas) => {
 };
 
 // alExportar (R8): si la pantalla lo da, «Exportar CSV» lo llama en lugar de exportar lo que se ve (p. ej. todas las páginas).
-export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, ponFiltros, chips = [], marcar: conMarcas = false, onMarcadas, limpiar, alExportar }) {
+export function TablaPro({ id, cols: todasCols, filas, sel, onSel, vacio, pie, filtros, ponFiltros, chips = [], marcar: conMarcas = false, onMarcadas, limpiar, alExportar }) {
+  // P1: columnas de coste (coste: true) solo con «ver_costes» del módulo
+  const cols = veCostes() ? todasCols : todasCols.filter((c) => !c.coste);
   const ref = useRef();
   const fin = useRef();
   const ini = () => ({ orden: null, ocultas: cols.filter((c) => c.oculta).map((c) => c.id), grupo: '' });
@@ -193,7 +196,7 @@ export function TablaPro({ id, cols, filas, sel, onSel, vacio, pie, filtros, pon
             {cols.map((c) => <label class="check"><input type="checkbox" checked={!conf.ocultas.includes(c.id)} disabled={visibles.length === 1 && !conf.ocultas.includes(c.id)} onChange={() => alternar(c.id)} /> {c.t}</label>)}
           </div>
         </details>
-        <button class="btn btn-sec btn-peq" disabled={!ordenadas || !ordenadas.length} onClick={exportar} title="Exportar a CSV lo que se ve (o solo lo marcado), con filtros, orden y columnas; se abre en Excel">{marcadas.length ? `Exportar ${marcadas.length} marcadas` : 'Exportar CSV'}</button>
+        <button class="btn btn-sec btn-peq exporta" disabled={!ordenadas || !ordenadas.length} onClick={exportar} title="Exportar a CSV lo que se ve (o solo lo marcado), con filtros, orden y columnas; se abre en Excel">{marcadas.length ? `Exportar ${marcadas.length} marcadas` : 'Exportar CSV'}</button>
       </div>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       {!ordenadas ? <Esqueleto /> : !ordenadas.length ? <Vacio accion={chips.length ? 'Quitar filtros' : null} onAccion={quitarFiltros}>{vacio}</Vacio> : (

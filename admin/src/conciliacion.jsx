@@ -84,8 +84,8 @@ function ColaGastos({ base, gastos, props, busy, setBusy, hecho, setAviso }) {
   return (
     <div class="tabla-caja">
       <div class="acciones">
-        <button class="btn btn-sec" onClick={seguras} disabled={busy}>Marcar las inequívocas</button>
-        <button class="btn btn-pri" onClick={() => aceptar(vivos.map((g) => g.id))} disabled={busy || !vivos.length}>{busy ? 'Guardando…' : confirmar ? `Confirmar: enlazar ${vivos.length}` : `Aceptar marcadas (${vivos.length})`}</button>
+        <button class="btn btn-sec escribe" onClick={seguras} disabled={busy}>Marcar las inequívocas</button>
+        <button class="btn btn-pri escribe" onClick={() => aceptar(vivos.map((g) => g.id))} disabled={busy || !vivos.length}>{busy ? 'Guardando…' : confirmar ? `Confirmar: enlazar ${vivos.length}` : `Aceptar marcadas (${vivos.length})`}</button>
       </div>
       <table class="tabla">
         <thead><tr><th class="c-check" /><th class="c-fecha">Fecha</th><th>Gasto</th><th class="c-media">Pagó</th><th class="num c-imp">Pendiente</th><th>Movimiento propuesto</th><th class="c-media" /></tr></thead>
@@ -105,7 +105,7 @@ function ColaGastos({ base, gastos, props, busy, setBusy, hecho, setAviso }) {
                   {p.gastos_mismo_mov > 1 && <span class="chip chip-aviso">Encaja con {p.gastos_mismo_mov} gastos</span>}
                   {otras[g.id] > 1 && <span class="sub"> · {otras[g.id] - 1} más</span>}
                 </> : <span class="sub">Sin propuesta{g.pagador !== 'bensol' ? ' (no lo pagó la cuenta de la empresa)' : ''}</span>}</td>
-                <td class="c-media">{p && <button class="btn btn-sec" disabled={busy} onClick={() => aceptar([g.id])}>Aceptar</button>}</td>
+                <td class="c-media">{p && <button class="btn btn-sec escribe" disabled={busy} onClick={() => aceptar([g.id])}>Aceptar</button>}</td>
               </tr>
             );
           })}
@@ -161,8 +161,8 @@ function ColaFacturas({ base, facs, busy, setBusy, hecho, setAviso }) {
                       {c.obra === teso.GENERAL && <input value={c.motivo} onInput={(e) => pon(f, 'motivo', e.target.value)} placeholder="Motivo" aria-label="Motivo" />}
                     </div>}</td>
                 <td class="c-media">{f.gasto_propuesto_id
-                  ? <button class="btn btn-sec" disabled={busy} onClick={() => pasar(f, true)}>Enlazar</button>
-                  : <button class="btn btn-sec" disabled={busy} onClick={() => pasar(f, false)}>Crear gasto</button>}</td>
+                  ? <button class="btn btn-sec escribe" disabled={busy} onClick={() => pasar(f, true)}>Enlazar</button>
+                  : <button class="btn btn-sec escribe" disabled={busy} onClick={() => pasar(f, false)}>Crear gasto</button>}</td>
               </tr>
             );
           })}
@@ -205,7 +205,7 @@ export function SinObra({ base, recargar }) {
           <div class="acciones imputar">
             <SelectorObra base={base} valor={obra} onChange={setObra} etiqueta="Asignar a" />
             {obra === teso.GENERAL && <input value={motivo} onInput={(e) => setMotivo(e.target.value)} placeholder="Motivo (p. ej. oficina, almacén)" aria-label="Motivo" />}
-            <button class="btn btn-pri" disabled={busy || !marcados.size || !obra} onClick={asignar}>{busy ? 'Guardando…' : `Asignar ${marcados.size || ''}`}</button>
+            <button class="btn btn-pri escribe" disabled={busy || !marcados.size || !obra} onClick={asignar}>{busy ? 'Guardando…' : `Asignar ${marcados.size || ''}`}</button>
           </div>
           <table class="tabla">
             <thead><tr>

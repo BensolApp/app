@@ -134,9 +134,9 @@ export function RegistroJornada({ base }) {
         <label class="campo"><span class="etq">Trabajador</span>
           <select value={emp} onChange={(e) => setEmp(e.target.value)}><option value="">Todos</option>{empleados.map((e) => <option value={e.id}>{e.nombre_completo || e.nombre}</option>)}</select></label>
         <div class="acciones">
-          <button class="btn btn-sec" disabled={busy || !grupos.length} onClick={csv}>CSV</button>
-          <button class="btn btn-sec" disabled={busy || !grupos.length} onClick={pdf}>PDF{grupos.length > 1 ? ` (${grupos.length})` : ''}</button>
-          <button class="btn btn-pri" disabled={busy || !pendientes} onClick={enviar}>{busy ? 'Trabajando…' : `Enviar a firmar${pendientes ? ` (${pendientes})` : ''}`}</button>
+          <button class="btn btn-sec exporta" disabled={busy || !grupos.length} onClick={csv}>CSV</button>
+          <button class="btn btn-sec exporta" disabled={busy || !grupos.length} onClick={pdf}>PDF{grupos.length > 1 ? ` (${grupos.length})` : ''}</button>
+          <button class="btn btn-pri escribe" disabled={busy || !pendientes} onClick={enviar}>{busy ? 'Trabajando…' : `Enviar a firmar${pendientes ? ` (${pendientes})` : ''}`}</button>
         </div>
       </div>
       {aviso && <div class="aviso" role="status">{aviso}</div>}

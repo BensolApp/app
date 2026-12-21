@@ -138,7 +138,7 @@ function ImputarFactura({ f, base, recargar }) {
     <div class="imputar-ficha">
       {fila.gasto_propuesto_id ? <>
         <div class="falta">Sin gasto. Hay un gasto que encaja: del {fecha(fila.gasto_fecha)} · {eur(fila.gasto_total)}{fila.gasto_concepto ? ` · ${fila.gasto_concepto}` : ''}{fila.candidatos > 1 && <> <Estado tono="av">{fila.candidatos} posibles</Estado></>}</div>
-        <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={() => pasar(true)}>{busy ? 'Guardando…' : 'Enlazar con ese gasto'}</button></div>
+        <div class="acciones escribe"><button class="btn btn-pri" disabled={busy} onClick={() => pasar(true)}>{busy ? 'Guardando…' : 'Enlazar con ese gasto'}</button></div>
       </> : <>
         <div class="falta">Sin gasto. Elige obra y categoría para crearlo:</div>
         <div class="imputar">
@@ -148,7 +148,7 @@ function ImputarFactura({ f, base, recargar }) {
           </select>
           {c.obra === teso.GENERAL && <input value={c.motivo} onInput={(e) => setC({ ...c, motivo: e.target.value })} placeholder="Motivo" aria-label="Motivo" />}
         </div>
-        <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={() => pasar(false)}>{busy ? 'Guardando…' : `Crear gasto de ${eur(f.total)}`}</button></div>
+        <div class="acciones escribe"><button class="btn btn-pri" disabled={busy} onClick={() => pasar(false)}>{busy ? 'Guardando…' : `Crear gasto de ${eur(f.total)}`}</button></div>
       </>}
       {aviso && <div class="aviso" role="status">{aviso}</div>}
     </div>

@@ -579,3 +579,6 @@ h2 .mas:hover { color: var(--tinta); text-decoration: underline; }
 .ajustes-fecha input { width: auto; }
 .ajustes-paginas { display: inline-flex; align-items: center; gap: var(--e-2); margin-left: auto; }
 @media (max-width: 760px) { .ajustes-paginas { margin-left: 0; } }
+/* P1 · Permisos por módulo (etapa192): sin administración, solo lectura; costes y exportar según permiso */
+.solo-lectura .escribe, .solo-lectura .solo-admin, .sin-costes .coste, .sin-exportar .exporta { display: none !important; }
+.sin-acceso h1 { font: 700 var(--f-l, 20px) var(--titulo, inherit); text-transform: uppercase; color: var(--tinta); margin-bottom: var(--e-2); }

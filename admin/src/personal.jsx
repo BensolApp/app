@@ -5,7 +5,7 @@
 // R7 (MEM-015): pestañas Plantilla, EPIs y Documentos laborales (esta última, solo consulta) de
 // Personal y RRHH, con los mismos datos y escrituras de antes. Se carga aparte (rrhh.jsx, import()).
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { supabase } from './datos.js';
+import { supabase, esAdmin } from './datos.js';
 import { fecha, porId } from './util.js';
 import { Campo, Esqueleto, Dividido, EnlaceDrive, Estado, Dato } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
@@ -78,7 +78,8 @@ export function Personal({ foco, vista, base, sel, setSel }) {
     try {
       const [gente, docs, epis, cat, reponer] = await Promise.all([
         supabase.from('empleados').select('id,nombre,rol,activo,fecha_baja').in('rol', ['operario', 'jefe']).neq('activo', false).order('nombre').then(ok),
-        supabase.from('documentos_laborales').select('*').then(ok),
+        // P1: documentos laborales (datos personales), solo Administración
+        esAdmin() ? supabase.from('documentos_laborales').select('*').then(ok) : [],
         supabase.from('epi_entregas').select('id,empleado_id,epi_id,talla,cantidad,entregado_en,reponer_en,devuelto_en,documento_id').then(ok),
         supabase.from('epi_catalogo').select('*').eq('activo', true).order('orden').then(ok),
         supabase.from('v_epi_reponer').select('*').order('reponer_en').then(ok),
@@ -86,7 +87,7 @@ export function Personal({ foco, vista, base, sel, setSel }) {
       setD({ gente: gente.filter((e) => !e.fecha_baja), docs, epis, cat, reponer });
       setSel((s) => s || (gente.some((e) => e.id === foco) ? foco : (gente[0] || {}).id) || null);
     } catch (e) { setAviso('No se pudo cargar: ' + e.message); setD({ gente: [], docs: [], epis: [], cat: [], reponer: [] }); }
-    try { setGps(await funcion('geo_recordar', {})); } catch (e) { setGps({ error: e.message }); }
+    if (esAdmin()) try { setGps(await funcion('geo_recordar', {})); } catch (e) { setGps({ error: e.message }); }
   };
   useEffect(() => { cargar(); }, []);
   // «@persona» con el módulo ya abierto: se aplica una vez por foco (recargar d no deshace la elección)
@@ -131,7 +132,7 @@ export function Personal({ foco, vista, base, sel, setSel }) {
             <EpisEntregados d={d} nombre={nombre} alElegir={(id) => { setSel(id); setPanel(''); }}>
               <select value={sel || ''} aria-label="Trabajador" onChange={(e) => { setSel(e.target.value); setPanel(''); }}>
                 {sel && !activo && <option value={sel}>{nombre(sel) || 'Trabajador'} (de baja)</option>}{d.gente.map((e) => <option value={e.id}>{e.nombre}</option>)}</select>
-              <button class="btn btn-pri" disabled={!activo} title={sel && !activo ? 'De baja: solo consulta' : undefined} onClick={() => setPanel('epi')}>Entregar EPI</button>
+              <button class="btn btn-pri escribe" disabled={!activo} title={sel && !activo ? 'De baja: solo consulta' : undefined} onClick={() => setPanel('epi')}>Entregar EPI</button>
             </EpisEntregados>
             <div class="detalle">
               {panel === 'epi' && activo ? <EntregarEpi emp={sel} nombre={nombre(sel)} cat={d.cat} cerrar={(m) => { setPanel(''); if (m) { setAviso(m); cargar(); } }} />
@@ -139,12 +140,12 @@ export function Personal({ foco, vista, base, sel, setSel }) {
             </div>
           </Dividido>
         </> : <>
-      <PendientesFirma alCambiar={cargar} />
+      {esAdmin() && <PendientesFirma alCambiar={cargar} />}
       {d.reponer.length > 0 && <div class="aviso aviso-error" role="alert"><b>EPIs que tocan reponer: {d.reponer.length}</b> · <a href="#/personal/epis">Ver en EPIs ›</a></div>}
-      <div class="acciones">
-        <button class="btn btn-pri" disabled={!destinatarios.length} onClick={() => setPanel('subir')}>Subir PDF {destinatarios.length > 1 ? `a ${destinatarios.length}` : ''}</button>
-        <button class="btn btn-sec" disabled={!activo} onClick={() => setPanel('epi')}>Entregar EPI</button>
-        {!confirmarGps && <button class="btn btn-sec" disabled={busy || !faltanGps} onClick={enviarGps}>
+      <div class="acciones escribe">
+        <button class="btn btn-pri escribe" disabled={!destinatarios.length} onClick={() => setPanel('subir')}>Subir PDF {destinatarios.length > 1 ? `a ${destinatarios.length}` : ''}</button>
+        <button class="btn btn-sec escribe" disabled={!activo} onClick={() => setPanel('epi')}>Entregar EPI</button>
+        {!confirmarGps && <button class="btn btn-sec escribe" disabled={busy || !faltanGps} onClick={enviarGps}>
           {`Enviar aviso GPS a todos los que no lo han firmado${faltanGps != null ? ` (${faltanGps})` : ''}`}
         </button>}
         {gps && gps.error && <span class="sub">Aviso GPS: {gps.error}</span>}
@@ -159,19 +160,19 @@ export function Personal({ foco, vista, base, sel, setSel }) {
       <Dividido>
         <div class="tabla-caja">
           <table class="tabla">
-            <thead><tr><th class="c-check"><input type="checkbox" aria-label="Marcar todos" checked={marcados.size === filas.length && filas.length > 0} onChange={() => setMarcados((m) => (m.size === filas.length ? new Set() : new Set(filas.map((f) => f.id))))} /></th>
-              <th>Trabajador</th><th class="c-media">Estado</th><th class="c-corta">Por firmar</th><th class="c-corta">Firmados</th><th class="c-corta">EPIs</th><th class="c-corta">Caducados</th><th class="c-corta">Aviso GPS</th></tr></thead>
+            <thead><tr><th class="c-check solo-admin"><input type="checkbox" aria-label="Marcar todos" checked={marcados.size === filas.length && filas.length > 0} onChange={() => setMarcados((m) => (m.size === filas.length ? new Set() : new Set(filas.map((f) => f.id))))} /></th>
+              <th>Trabajador</th><th class="c-media">Estado</th><th class="c-corta solo-admin">Por firmar</th><th class="c-corta solo-admin">Firmados</th><th class="c-corta">EPIs</th><th class="c-corta">Caducados</th><th class="c-corta solo-admin">Aviso GPS</th></tr></thead>
             <tbody>
               {filas.map((f) => (
                 <tr key={f.id} class={f.id === sel ? 'sel' : ''} onClick={() => setSel(f.id)}>
-                  <td class="c-check" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={'Marcar a ' + f.nombre} checked={marcados.has(f.id)} onChange={() => marcar(f.id)} /></td>
+                  <td class="c-check solo-admin" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={'Marcar a ' + f.nombre} checked={marcados.has(f.id)} onChange={() => marcar(f.id)} /></td>
                   <td>{f.nombre}<div class="sub">{f.rol === 'jefe' ? 'Encargado' : 'Operario'}</div></td>
                   <td class="c-media"><Estado tono={estadoPersona(f)[0]}>{estadoPersona(f)[1]}</Estado></td>
-                  <td class="c-corta">{f.pend ? <span class="chip chip-aviso">{f.pend}</span> : '0'}</td>
-                  <td class="c-corta">{f.firm}</td>
+                  <td class="c-corta solo-admin">{f.pend ? <span class="chip chip-aviso">{f.pend}</span> : '0'}</td>
+                  <td class="c-corta solo-admin">{f.firm}</td>
                   <td class="c-corta">{f.epis}</td>
                   <td class="c-corta">{f.caducados ? <span class="chip falta">{f.caducados}</span> : '0'}</td>
-                  <td class="c-corta">{f.gps == null ? '—' : f.gps ? 'Sí' : <span class="falta">No</span>}</td>
+                  <td class="c-corta solo-admin">{f.gps == null ? '—' : f.gps ? 'Sí' : <span class="falta">No</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -336,8 +337,8 @@ function PendientesFirma({ alCambiar }) {
                 <span class="etq">Tu firma (contrafirma de la empresa)</span>
                 <LienzoFirma limpio={limpio} alFirmar={setFirma} />
                 <div class="acciones">
-                  <button class="btn btn-pri" disabled={!firma || busy} onClick={() => contrafirmar(x)}>{busy ? 'Firmando…' : 'Confirmar contrafirma'}</button>
-                  <button class="btn btn-sec" disabled={busy} onClick={() => { setFirma(''); setLimpio((n) => n + 1); }}>Repetir</button>
+                  <button class="btn btn-pri escribe" disabled={!firma || busy} onClick={() => contrafirmar(x)}>{busy ? 'Firmando…' : 'Confirmar contrafirma'}</button>
+                  <button class="btn btn-sec escribe" disabled={busy} onClick={() => { setFirma(''); setLimpio((n) => n + 1); }}>Repetir</button>
                   <button class="btn btn-sec" disabled={busy} onClick={() => setAbierto(null)}>Cancelar</button>
                 </div>
                 <p class="sub">Se genera el PDF final con las dos firmas y se guarda en Drive.</p>
@@ -356,8 +357,8 @@ function FichaPersonal({ emp, nombre, d }) {
   return (
     <div class="ficha">
       <h2>{nombre}</h2>
-      <span class="etq">Documentos</span>
-      <table class="mini"><tbody>{docs.length ? docs.map((x) => <tr><td>{x.titulo}</td><td class="num"><EstadoDoc x={x} /></td></tr>) : <tr><td class="sub">Sin documentos.</td></tr>}</tbody></table>
+      {esAdmin() && <span class="etq">Documentos</span>}
+      {esAdmin() && <table class="mini"><tbody>{docs.length ? docs.map((x) => <tr><td>{x.titulo}</td><td class="num"><EstadoDoc x={x} /></td></tr>) : <tr><td class="sub">Sin documentos.</td></tr>}</tbody></table>}
       <span class="etq" style="margin-top:16px">EPIs entregados</span>
       <table class="mini"><tbody>{epis.length ? epis.map((x) => <tr><td>{cat(x.epi_id).nombre}{x.talla ? ' · ' + x.talla : ''} × {x.cantidad}<div class="sub">{fecha(x.entregado_en)}{x.devuelto_en ? ' · devuelto' : ''}{x.documento_id ? '' : ' · sin registro'}</div></td>
         <td class={'num' + (x.reponer_en && x.reponer_en < hoy() && !x.devuelto_en ? ' falta' : '')}>{x.reponer_en ? 'Reponer ' + fecha(x.reponer_en) : '—'}</td></tr>) : <tr><td class="sub">Sin EPIs entregados.</td></tr>}</tbody></table>
@@ -453,7 +454,7 @@ function EntregarEpi({ emp, nombre, cat, cerrar }) {
           <Campo k={'Reponer o caduca' + (c(l.epi_id).vida_meses ? ` (por defecto ${c(l.epi_id).vida_meses} meses)` : '')}><input type="date" value={l.reponer_en || masMeses(dia, c(l.epi_id).vida_meses)} onInput={(e) => pon(i, 'reponer_en', e.target.value)} /></Campo>
         </div>
       ))}
-      <button class="btn btn-sec" onClick={() => setLineas([...lineas, { epi_id: (cat[0] || {}).id || '', talla: '', cantidad: 1, reponer_en: '' }])}>+ Otro equipo</button>
+      <button class="btn btn-sec escribe" onClick={() => setLineas([...lineas, { epi_id: (cat[0] || {}).id || '', talla: '', cantidad: 1, reponer_en: '' }])}>+ Otro equipo</button>
       {error && <div class="aviso aviso-error">{error}</div>}
       <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={guardar}>{busy ? 'Guardando…' : 'Entregar y enviar a firmar'}</button><button class="btn btn-sec" onClick={() => cerrar('')}>Cancelar</button></div>
       <p class="sub">Se genera el «Registro de entrega de EPI» en PDF y le llega a «Mis documentos» para firmar. Una vez firmado, la entrega no se cambia: si hay un error, registra una entrega nueva.</p>

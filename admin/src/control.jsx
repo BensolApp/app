@@ -3,7 +3,7 @@
 // servidor; aquí llega lo dudoso. Aceptar o rechazar usa la RPC validar_fichaje
 // (solo Administración; rechazar exige comentario). En bloque: una llamada por fichaje.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { supabase } from './datos.js';
+import { supabase, esAdmin } from './datos.js';
 import { nombreObra, porId } from './util.js';
 import { Dato, Kbd, Esqueleto, useTeclas, Dividido } from './comun.jsx';
 
@@ -63,6 +63,7 @@ export function ControlHorario({ base }) {
   const mover = (d) => { const i = lista.findIndex((x) => x.id === sel); const n = lista[Math.max(0, Math.min(lista.length - 1, i + d))]; if (n) setSel(n.id); };
 
   const decidir = async (validar) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     if (!objetivo.length || busy) return;
     if (validar && objetivo.length > 1 && !confirmar) { setConfirmar(true); setAviso(`¿Aceptar ${objetivo.length} fichajes? Pulsa otra vez «Aceptar» (o A) para confirmar.`); return; }
     setConfirmar(false);
@@ -113,8 +114,8 @@ export function ControlHorario({ base }) {
               <label class="campo"><span class="etq">Comentario {objetivo.length > 1 ? `(para los ${objetivo.length})` : ''} · obligatorio para rechazar</span>
                 <input id="ch-coment" value={coment} onInput={(e) => setComent(e.target.value)} placeholder="P. ej. «estaba en el almacén, confirmado por el encargado»" /></label>
               <div class="acciones">
-                <button class="btn btn-pri" disabled={busy} onClick={() => decidir(true)}>{confirmar ? `Confirmar: aceptar ${objetivo.length}` : `Aceptar${objetivo.length > 1 ? ' ' + objetivo.length : ''}`} <Kbd>A</Kbd></button>
-                <button class="btn btn-sec" disabled={busy} onClick={() => decidir(false)}>Rechazar{objetivo.length > 1 ? ` ${objetivo.length}` : ''} <Kbd>R</Kbd></button>
+                <button class="btn btn-pri escribe" disabled={busy} onClick={() => decidir(true)}>{confirmar ? `Confirmar: aceptar ${objetivo.length}` : `Aceptar${objetivo.length > 1 ? ' ' + objetivo.length : ''}`} <Kbd>A</Kbd></button>
+                <button class="btn btn-sec escribe" disabled={busy} onClick={() => decidir(false)}>Rechazar{objetivo.length > 1 ? ` ${objetivo.length}` : ''} <Kbd>R</Kbd></button>
               </div>
             </div>
           )}</Ficha> : <div class="vacio">Elige un fichaje.</div>}
