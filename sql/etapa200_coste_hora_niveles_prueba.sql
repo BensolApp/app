@@ -25,7 +25,7 @@ reset role;
 --     Disparador BEFORE que rellena ámbito y marca (persona → marca del empleado; obra → de la obra; externo → de quien
 --     lo crea; empresa → obligatoria) y, si se mete un coste con fecha pasada antes de otro ya existente, le pone
 --     «hasta» = día anterior al siguiente. Un solo coste por (ámbito, clave, desde).
---  2) cerrar_coste_anterior: cierra el anterior del MISMO nivel y clave (persona, obra, empresa+marca, externo+marca),
+--  2) cerrar_coste_anterior: cierra el anterior del MISMO nivel y clave (persona, obra, empresa+marca, externo como antes),
 --     también si se solapa con uno ya cerrado.
 --  3) Datos: las 4 filas por persona de etapa199 (20,11 €/h) → 1 fila de empresa BENSOL 20,10 €/h desde 01/12/2026.
 --  4) RLS: persona/obra/empresa solo Administración de la marca (private.es_admin_marca(marca)), sin ver_costes
@@ -86,7 +86,7 @@ begin
   -- Alta con fecha pasada delante de otro ya puesto: termina el día antes del siguiente del mismo nivel
   if tg_op = 'INSERT' and new.hasta is null then
     select min(c.desde) into v_sig from public.empleado_costes c
-     where c.ambito = new.ambito and c.marca = new.marca and c.desde > new.desde
+     where c.ambito = new.ambito and (new.ambito = 'externo' or c.marca = new.marca) and c.desde > new.desde
        and c.empleado_id is not distinct from new.empleado_id and c.obra_id is not distinct from new.obra_id
        and c.externo is not distinct from new.externo;
     if v_sig is not null then new.hasta := v_sig - 1; end if;
@@ -106,7 +106,7 @@ begin
   update public.empleado_costes
      set hasta = new.desde - 1
    where id <> new.id and desde < new.desde and (hasta is null or hasta >= new.desde)
-     and ambito = new.ambito and marca = new.marca
+     and ambito = new.ambito and (new.ambito = 'externo' or marca = new.marca)   -- externo: sin marca, como antes
      and empleado_id is not distinct from new.empleado_id
      and obra_id is not distinct from new.obra_id
      and externo is not distinct from new.externo;
@@ -340,10 +340,12 @@ WITH pa AS (
         ), reales AS (
          SELECT h.obra_id,
             sum(h.minutos)::numeric / 60.0 AS horas_reales,
-            sum(h.minutos::numeric / 60.0 * COALESCE((SELECT n.coste FROM private.coste_hora_nivel(h.empleado_id, h.obra_id, h.fecha) n), 0::numeric)) AS coste_mano_obra_real,
-            count(*) FILTER (WHERE (SELECT n.coste FROM private.coste_hora_nivel(h.empleado_id, h.obra_id, h.fecha) n) IS NULL) AS dias_sin_coste,
-            sum(h.minutos) FILTER (WHERE (SELECT n.coste FROM private.coste_hora_nivel(h.empleado_id, h.obra_id, h.fecha) n) IS NULL)::numeric / 60.0 AS horas_sin_coste
+            sum(h.minutos::numeric / 60.0 * COALESCE(x.ch, 0::numeric)) AS coste_mano_obra_real,
+            count(*) FILTER (WHERE x.ch IS NULL) AS dias_sin_coste,
+            sum(h.minutos) FILTER (WHERE x.ch IS NULL)::numeric / 60.0 AS horas_sin_coste
            FROM v_obra_horas_reales h
+             CROSS JOIN LATERAL ( SELECT (SELECT n.coste FROM private.coste_hora_nivel(h.empleado_id, h.obra_id, h.fecha) n) AS ch
+                 OFFSET 0) x
           GROUP BY h.obra_id
         ), extra_filas AS (
          SELECT p.obra_id,
