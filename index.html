@@ -3937,6 +3937,66 @@ A.ficharDeshacer = () => {
 const ficharPendEncolarYa = () => { if (ficharPend) ficharPendGuardar(ficharPend); };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') ficharPendEncolarYa(); });
 window.addEventListener('pagehide', ficharPendEncolarYa);
+/* --- Fichar a toda la cuadrilla (S8, etapa217) ---
+   El jefe ficha entrada o salida a toda la cuadrilla de la obra de hoy en un
+   toque. Cuadrilla = cuadrilla_hoy(obra) en el servidor: planificados hoy en la
+   obra; si no hay plan, quienes ficharon el último día en ella. Lista previa con
+   casillas marcadas (se quita a quien falte). Sin cuadrilla conocida, el equipo
+   entero sin marcar. Cada fichaje entra en la cola local con su id. --- */
+// La obra se puede cambiar en la hoja (por defecto, la de hoy del jefe).
+A.cuadrillaAbrir = async (obraId) => {
+  const oid = obraId || obraDeHoy() || obraPropuesta();
+  V.sheet = { tipo: 'cuadrilla', obraId: oid, cargando: true, cuadrilla: [], origen: null, tipoF: 'entrada', marcados: {} }; render();
+  let filas = [];
+  if (oid && navigator.onLine) { try { const r = await supabase.rpc('cuadrilla_hoy', { p_obra: oid }); if (!r.error) filas = r.data || []; } catch (e) { /* sin la etapa217: lista completa */ } }
+  const s = V.sheet; if (!s || s.tipo !== 'cuadrilla') return;
+  s.cuadrilla = filas.map((f) => (S.users.find((u) => u.empId === f.empleado_id) || {}).id).filter((id) => id && equipo().some((u) => u.id === id));
+  s.origen = s.cuadrilla.length ? filas[0].origen : null;
+  const base = s.cuadrilla.length ? s.cuadrilla : equipo().map((u) => u.id);
+  s.tipoF = base.some((id) => !fichajeAbierto(id)) ? 'entrada' : 'salida';
+  s.cargando = false; cuadrillaMarcarTodos(s); render();
+};
+function candidatosCuadrilla(s) {
+  const base = s.cuadrilla.length ? s.cuadrilla : equipo().map((u) => u.id);
+  return base.filter((id) => (s.tipoF === 'salida') === !!fichajeAbierto(id) && !(ficharPend && ficharPend.userId === id));
+}
+// De la cuadrilla, todos marcados; del equipo entero (sin cuadrilla), ninguno.
+function cuadrillaMarcarTodos(s) { s.marcados = {}; if (s.cuadrilla.length) candidatosCuadrilla(s).forEach((id) => { s.marcados[id] = true; }); }
+A.cuadrillaTipo = (t) => { const s = V.sheet; if (!s || s.tipo !== 'cuadrilla') return; s.tipoF = t === 'salida' ? 'salida' : 'entrada'; cuadrillaMarcarTodos(s); render(); };
+A.cuadrillaMarcar = (id) => { const s = V.sheet; if (!s || s.tipo !== 'cuadrilla') return; s.marcados[id] = !s.marcados[id]; render(); };
+A.cuadrillaFichar = async () => {
+  const s = V.sheet; if (!s || s.tipo !== 'cuadrilla' || s.cargando) return;
+  const ids = candidatosCuadrilla(s).filter((id) => s.marcados[id]);
+  if (!ids.length) return;
+  const hora = new Date().toISOString();
+  // Todos a la cola AL MOMENTO; el GPS (uno, el del móvil del jefe) se apunta después en cada fila.
+  const cola = ids.map((id) => encolarFichaje(s.tipoF, id, hora, null, { gps: 'esperando' }));
+  V.sheet = null;
+  toast(ids.length + (s.tipoF === 'entrada' ? ' entradas' : ' salidas') + ' a las ' + hhmm(hora) + '. Enviando…');
+  render();
+  const donde = dondeDePos(await posicionAhora(10000));
+  cola.forEach((id) => actualizarFichajeCola(id, { donde, gps: null }));
+  enviarColaFichajes();
+};
+function cuadrillaHTML(s) {
+  const cand = s.cargando ? [] : candidatosCuadrilla(s);
+  const n = cand.filter((id) => s.marcados[id]).length;
+  const que = s.cargando ? 'Buscando la cuadrilla…' : s.origen === 'plan' ? 'Planificados hoy en la obra' : s.origen === 'ultimo_dia' ? 'Los que ficharon el último día en la obra' : 'Sin cuadrilla conocida: marca a quién fichar';
+  const pill = (t, l) => `<button class="pill ${s.tipoF === t ? 'pill-verde' : ''}" data-a="cuadrillaTipo" data-v="${t}">${l}</button>`;
+  return `<div class="sheet"><div>
+    <div style="font:600 23px/1.15 var(--cond)">Fichar a la cuadrilla</div>
+    <select class="inp" data-f="cuadrillaObra" aria-label="Obra" style="margin-top:12px;width:100%">
+      ${s.obraId ? '' : '<option value="" selected>Elige la obra…</option>'}${S.obras.filter((x) => !obraCerrada(x) || x.id === s.obraId).map((x) => `<option value="${esc(x.id)}" ${x.id === s.obraId ? 'selected' : ''}>${esc(codigoObra(x) ? codigoObra(x) + ' · ' + nombreObra(x) : nombreObra(x))}</option>`).join('')}
+    </select>
+    <div class="sub" style="margin-top:6px">${que}</div>
+    <div class="row g8" style="margin-top:14px">${pill('entrada', 'Entrada')}${pill('salida', 'Salida')}</div>
+    <div class="col g8" id="cuadrilla-lista" style="margin-top:12px">${cand.map((id) => `<div class="card row" data-a="cuadrillaMarcar" data-id="${esc(id)}" style="padding:10px 12px;cursor:pointer"><input type="checkbox" ${s.marcados[id] ? 'checked' : ''} aria-label="${esc(userById(id).nombre)}" style="width:20px;height:20px;margin:0 10px 0 0;pointer-events:none"><span class="grow">${esc(userById(id).nombre)}</span></div>`).join('') || (s.cargando ? '' : '<div class="tiny">Nadie pendiente de fichar ' + s.tipoF + '.</div>')}</div>
+    <div class="row g8" style="margin-top:18px">
+      <button class="btn btn-gris" data-a="cerrarSheet" style="border-radius:var(--r-0)">Cancelar</button>
+      <button class="btn btn-verde" data-a="cuadrillaFichar" ${n ? '' : 'disabled'}>Fichar ${s.tipoF} (${n})</button>
+    </div>
+  </div></div>`;
+}
 const ficharDeshacerHTML = () => {
   if (!ficharPend) return '';
   const n = ficharPend.userId === V.user.id ? '' : ' de ' + esc(userById(ficharPend.userId).nombre);
@@ -7547,6 +7607,7 @@ function vHoy() {
       <div class="lbl" style="font-weight:600;font-size:12px;color:var(--t2)">Equipo hoy</div>
       <div class="tiny">${sabido ? dentroN + ' de ' + equipo().length + ' fichados' : '…'}</div>
     </div>
+    ${sabido ? '<button class="btn btn-verde" data-a="cuadrillaAbrir" style="margin-bottom:10px">Fichar a la cuadrilla</button>' : ''}
     <div class="col g8">${!sabido ? estadoCargaHTML('fichajes') : equipo().map((x) => {
       const fx = fichajeAbierto(x.id);
       return `<div class="card row" style="padding:12px 14px">
@@ -17427,6 +17488,7 @@ function sheet() {
       <button class="btn btn-verde" data-a="cerrarSheet" style="margin-top:16px">Entendido</button>
     </div></div>`;
   }
+  if (s.tipo === 'cuadrilla') return cuadrillaHTML(s);
   if (s.tipo === 'trasSalida') {
     return `<div class="sheet"><div>
       <div class="av" style="width:52px;height:52px;font-size:22px;background:#e3efe5;color:var(--verde-o)">✓</div>
@@ -18516,6 +18578,10 @@ document.addEventListener('click', (e) => {
   if (a === 'cerrarSheet') return A.cerrarSheet();
   if (a === 'ficharDeshacer') return A.ficharDeshacer();
   if (a === 'imputarTrasSalida') return A.imputarTrasSalida(d.id);
+  if (a === 'cuadrillaAbrir') return A.cuadrillaAbrir();
+  if (a === 'cuadrillaTipo') return A.cuadrillaTipo(d.v);
+  if (a === 'cuadrillaMarcar') return A.cuadrillaMarcar(d.id);
+  if (a === 'cuadrillaFichar') return A.cuadrillaFichar();
   if (a === 'nuevoParteElegir') return A.nuevoParteElegir();
   if (a === 'parteDeHoy') return A.parteDeHoy();
   if (a === 'navPanel') return A.navPanel(d.v);
@@ -18922,6 +18988,7 @@ document.addEventListener('input', (e) => {
   }
   if (!f) return;
   if (f.startsWith('vf')) return A.vf(f, t.dataset, t.value);
+  if (f === 'cuadrillaObra') return t.value && A.cuadrillaAbrir(t.value);
   if (f === 'presuIvaNota') { if (V.presuVer) V.presuVer.ivaNota = t.value; return; }
   if (f === 'presuTlNumero') { clearTimeout(presuTlNumT); presuTlNumT = setTimeout(() => A.presuTlNumero(t.value), 900); return; }
   if (f === 'presuMotivoRechazo') { clearTimeout(V._tRech); V._tRech = setTimeout(() => A.presuMotivoRechazo(t.value), 800); return; }
