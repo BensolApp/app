@@ -95,6 +95,7 @@ const C303 = [
   ['no_sujeta_o_isp_base', 'Emitidas sin IVA (ISP / no sujeta) · base'],
   ['isp_recibido_base', 'ISP recibido · base'], ['isp_autorepercutido_cuota', 'ISP · cuota autorrepercutida'],
   ['soportado_base', 'Soportado deducible · base'], ['soportado_cuota', 'Soportado deducible · cuota'],
+  ['soportado_no_deducible_cuota', 'IVA soportado no deducible (no se declara) · cuota'],
 ];
 const CRET = [['perceptores', 'Perceptores', false], ['base', 'Base de retenciones', true], ['retenciones', 'Retenciones', true]];
 
