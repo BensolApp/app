@@ -71,6 +71,7 @@ const MENU = [
   { h: '#/comercial/agenda', t: 'Agenda', mod: 'comercial', v: ['agenda'], g: '', ico: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z' },
   { h: '#/comercial/administradores', t: 'Administradores', mod: 'comercial', v: ['administradores'], g: '', ico: 'M3 21h18M5 21V5h8v16M13 9h6v12M8 9h2M8 13h2M8 17h2' },
   { h: '#/comercial/indicadores', t: 'Indicadores', mod: 'comercial', v: ['indicadores'], g: '', ico: 'M3 3v18h18M7 15l4-4 3 3 5-6' },
+  { h: '#/comercial/bajas', t: 'Bajas RGPD', mod: 'comercial', v: ['bajas'], g: '', ico: 'M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5zM8 12h8' },
 ];
 // P1: sin administración, Certificaciones va en el lateral (tras Obras) para quien tenga «ver certificaciones»
 // sin «ver obras». El administrador ve el lateral de siempre.
@@ -85,7 +86,7 @@ const VISTAS = {
   obras: 'Obras', personas: 'Personas', empresa: 'Empresa', firmas: 'Firmas pendientes', listados: 'Listados', programados: 'Informes programados',
   usuarios: 'Usuarios y permisos', auditoria: 'Auditoría', reglas: 'Reglas de banco', catalogos: 'Catálogos',
 };
-const VISTAS_COM = { bandeja: 'Bandeja de entradas', embudo: 'Embudo', oportunidad: 'Oportunidad', administradores: 'Administradores', agenda: 'Agenda', indicadores: 'Indicadores' };
+const VISTAS_COM = { bandeja: 'Bandeja de entradas', embudo: 'Embudo', oportunidad: 'Oportunidad', administradores: 'Administradores', agenda: 'Agenda', indicadores: 'Indicadores', bajas: 'Bajas RGPD' };
 const enMenu = (m, ruta) => ruta.mod === m.mod && (!m.v || m.v.includes(ruta.vista));
 function Migas({ ruta, base }) {
   if (ruta.mod === 'comercial') {
@@ -174,6 +175,7 @@ const PANTALLAS = [
   { t: 'Comercial · administradores de fincas', h: '#/comercial/administradores' },
   { t: 'Comercial · agenda de visitas (martes y jueves)', h: '#/comercial/agenda' },
   { t: 'Comercial · indicadores y gasto de campañas', h: '#/comercial/indicadores' },
+  { t: 'Comercial · bajas RGPD (exclusiones de comunicaciones)', h: '#/comercial/bajas' },
 ];
 // Atajos (pantalla «?»). Cada uno tiene también su botón o su enlace.
 const ATAJOS = [

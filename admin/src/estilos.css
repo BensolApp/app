@@ -704,3 +704,7 @@ button.ag-hueco:hover { border-color: var(--tinta); }
   .ind-dos, .form-gasto { grid-template-columns: minmax(0, 1fr); }
   .conversion li { grid-template-columns: 104px minmax(0, 1fr) 88px; }
 }
+
+/* Presupuesto Marès (A6, MAR-SIS-MEM-001 I4): banda «PRECIOS PROVISIONALES» hasta fijar precios, coeficientes, IVA y mínimo */
+.banda-provisional { margin: var(--e-2) 0; padding: var(--e-1) var(--e-3); border: 2px solid var(--ambar-o); background: var(--ambar-cl); color: var(--ambar-o);
+  font-weight: 700; letter-spacing: .08em; text-align: center; }
