@@ -5096,7 +5096,8 @@ A.costeEmpGuardar = async () => {
 };
 function costesListaHTML() {
   const q = String(V.costesBuscar || '').trim().toLowerCase();
-  const gente = empRows.filter((r) => r.activo !== false && r.rol !== 'admin').filter((r) => !q || String(r.nombre || '').toLowerCase().includes(q));
+  // etapa200 (MEM-016): el coste por persona son sueldos, solo Administración; presupuestos ve la mano extra.
+  const gente = esAdmin() ? empRows.filter((r) => r.activo !== false && r.rol !== 'admin').filter((r) => !q || String(r.nombre || '').toLowerCase().includes(q)) : [];
   if (!V.costesEmp && !V.costesEmpError) return '<div class="card"><div class="sub">Cargando…</div></div>';
   // Al final, la mano extra: peón y oficial sin ficha (lo que cobra la empresa
   // de albañilería por hora, por ejemplo). Sus horas van en los partes.
@@ -5112,7 +5113,7 @@ function costesListaHTML() {
       return cab + `<div class="card" style="margin-bottom:10px">
         <div class="row g8" style="align-items:center">
           <div class="grow"><div style="font:600 16px var(--sans)">${esc(r.nombre)}${r.extra ? ' <span class="tiny">externo</span>' : ''}</div>
-            <div class="tiny" style="margin-top:4px">${v ? `Desde ${fechaCorta(v.desde)}${hist.length > 1 ? ' · ' + hist.length + ' tarifas' : ''}` : '<span style="color:var(--rojo)">Sin tarifa · cuenta a 0 €</span>'}</div></div>
+            <div class="tiny" style="margin-top:4px">${v ? `Desde ${fechaCorta(v.desde)}${hist.length > 1 ? ' · ' + hist.length + ' tarifas' : ''}` : r.extra ? '<span style="color:var(--rojo)">Sin tarifa · cuenta a 0 €</span>' : 'Sin coste propio · usa el de la obra o el de la empresa'}</div></div>
           <div class="num" style="font-size:22px">${v ? esc(String(v.coste_hora).replace('.', ',')) + ' €/h' : '—'}</div>
           <button class="pill" data-a="costeEmpNuevo" data-id="${esc(r.id)}" style="padding:8px 12px">${v ? 'Cambiar' : 'Poner'}</button>
         </div>
@@ -5124,7 +5125,7 @@ function vCostesPersonal() {
   return `<div class="hdr">
     <div class="volver" data-a="ir" data-v="ajustes">‹ ${esAdmin() ? 'Ajustes' : 'Perfil'}</div>
     <div class="h1" style="margin-top:6px">Costes de personal</div>
-    <div class="sub" style="margin-top:6px">Lo que cuesta cada hora de cada persona (sueldo, seguros, dietas). Con esto la obra sabe su coste real. Solo lo veis Administración y presupuestos.</div>
+    <div class="sub" style="margin-top:6px">${esAdmin() ? 'Lo que cuesta cada hora de cada persona (sueldo, seguros, dietas). Si no tiene, cuenta el de la obra o el de la empresa (en el panel: Personal › Coste por hora). Solo Administración.' : 'Tarifas de la mano extra (sin ficha). Los costes del personal propio los lleva Administración.'}</div>
     <input class="inp" data-f="costesBuscar" value="${esc(V.costesBuscar || '')}" placeholder="Buscar persona" autocomplete="off" style="margin-top:12px">
   </div>
   <div class="scroll pad pb-nav">

@@ -10,6 +10,7 @@ import { TablaPro } from './tablapro.jsx';
 import { Lineas } from './grafico.jsx';
 import { Gantt } from './planificacion.jsx';
 import { Hoja, numEs } from './hoja.jsx';
+import { CosteObraPersonas } from './coste-hora.jsx';
 
 export const PESTANAS = [['resumen', 'Resumen'], ['presupuesto', 'Presupuesto'], ['coste', 'Coste'], ['mano-obra', 'Mano de obra'], ['compras', 'Compras y gastos'], ['certificaciones', 'Certificaciones'], ['planificacion', 'Planificación'], ['documentos', 'Documentos'], ['historial', 'Historial']];
 const CLASE = { adicional: 'AD', contradictorio: 'PC' };
@@ -619,8 +620,8 @@ export function ManoObra({ id, m }) {
       .then((r) => setFilas(r.map((x) => ({ ...x, id: x.mes })))).catch(() => setFilas([]));
   }, [id]);
   return (
-    <div class="obra-cuerpo">
-      {m.mano_obra_completa === false && <div class="aviso sin-red">Mano de obra incompleta ({num(m.horas_sin_coste, 1)} h sin coste/hora{Number(m.dias_sin_coste) ? `, ${m.dias_sin_coste} días` : ''}): el coste real sale por debajo. <a href="#/personal">Poner el coste/hora en Personal ›</a></div>}
+    <div class={'obra-cuerpo' + (esAdmin() ? ' con-hoja' : '')}>
+      {m.mano_obra_completa === false && <div class="aviso sin-red">Mano de obra incompleta ({num(m.horas_sin_coste, 1)} h sin coste/hora{Number(m.dias_sin_coste) ? `, ${m.dias_sin_coste} días` : ''}): el coste real sale por debajo. <a href={`#/personal/coste/obra.${id}`}>Poner el coste/hora en Personal ›</a></div>}
       {filas && filas.length > 0 && <Lineas titulo="Coste de mano de obra previsto y real por mes" x={filas.map((f) => mesTxt(f.mes))} series={[
         { t: 'Previsto', cls: 'g-venta', v: filas.map((f) => n(f.coste_previsto)) },
         { t: 'Real', cls: 'g-gasto', v: filas.map((f) => n(f.coste_real)) },
@@ -634,6 +635,7 @@ export function ManoObra({ id, m }) {
           { id: 'cr', t: '€ reales', f: (x) => eur(x.coste_real), v: (x) => n(x.coste_real), cls: 'num c-imp', suma: true },
           { id: 'sc', t: 'Avisos', f: (x) => (Number(x.dias_sin_coste) ? <span class="chip chip-aviso">sin coste/h ({x.dias_sin_coste} d)</span> : ''), v: (x) => n(x.dias_sin_coste) },
         ]} />
+      {esAdmin() && <CosteObraPersonas id={id} />}
     </div>
   );
 }
