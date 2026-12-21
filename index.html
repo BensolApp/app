@@ -3604,20 +3604,30 @@ async function empIdParaFichar(nombre) {
   return empIdPorNombre[nombre];
 }
 
-/* --- Cola de fichajes sin conexión ---
-   Si no hay red, el fichaje se guarda en el móvil con su hora y se enseña en
-   Hoy como «pendiente de enviar». Se manda en orden al volver la red, al
-   arrancar con sesión y al volver la app al frente. Si el servidor lo rechaza,
-   se descarta y se avisa. --- */
+/* --- Cola local de fichajes (S8, MEM-021) ---
+   CADA toque de fichar entra al momento en esta cola (localStorage), con su hora
+   y un id propio del móvil, antes de esperar al GPS o a la red. Solo sale de la
+   cola cuando el servidor confirma con la fila. 401 → se renueva la sesión y se
+   reintenta; sin red, 5xx o plazo agotado → reintento con espera creciente,
+   nunca se borra. Un rechazo del servidor (4xx) queda en rojo para reintentar o
+   descartar a mano. El GPS se añade a la fila de la cola cuando llega.
+   Estados: 'espera' (5 s de «Deshacer»), 'pendiente', 'error'.
+   Idempotente: la entrada lleva su id (clave primaria) y la salida su
+   salida_cliente_id (etapa210): reintentar nunca duplica. --- */
 const KEY_COLA_FICH = 'bensol.colaFichajes';
 function colaFichajes() { try { return JSON.parse(localStorage.getItem(KEY_COLA_FICH) || '[]'); } catch (e) { return []; } }
-function guardarColaFichajes(c) { try { localStorage.setItem(KEY_COLA_FICH, JSON.stringify(c)); } catch (e) {} }
-const pendienteDeEnviar = (userId) => colaFichajes().some((c) => c.userId === userId);
-const esErrorDeRed = (e) => !navigator.onLine || /failed to fetch|load failed|networkerror|network request failed|fetcherror/i.test((e && e.message) || '');
+function guardarColaFichajes(c) { try { localStorage.setItem(KEY_COLA_FICH, JSON.stringify(c)); return true; } catch (e) { return false; } }
+const ESPERA_GPS_MS = 20000;   // sin GPS en 20 s desde el toque, se manda sin posición
+const edadCola = (c) => Date.now() - (c.t || Date.parse(c.hora) || 0);
+const enEspera = (c) => c.estado === 'espera' && edadCola(c) < ESPERA_GPS_MS;
+const pendienteDeEnviar = (userId) => colaFichajes().some((c) => c.userId === userId && !enEspera(c));
+const esErrorDeRed = (e) => !navigator.onLine || /failed to fetch|load failed|networkerror|network request failed|fetcherror|aborterror|timeout/i.test((e && e.message) || '');
+function actualizarFichajeCola(id, cambios) { guardarColaFichajes(colaFichajes().map((x) => (x.id === id ? Object.assign(x, cambios) : x))); }
+function quitarFichajeCola(id) { guardarColaFichajes(colaFichajes().filter((x) => x.id !== id)); }
 // Refleja en S.fichajes lo que está en la cola (sin duplicar si ya está puesto).
 function aplicarColaFichajes() {
   for (const c of colaFichajes()) {
-    if (S.fichajes.some((f) => f.cola === c.id || f.colaSalida === c.id)) continue;
+    if (enEspera(c) || S.fichajes.some((f) => f.cola === c.id || f.colaSalida === c.id)) continue;
     if (c.tipo === 'entrada') {
       if (!S.fichajes.some((f) => f.userId === c.userId && !f.salida)) S.fichajes.push({ id: c.id, cola: c.id, userId: c.userId, obraId: null, entrada: c.hora, salida: null });
     } else {
@@ -3626,51 +3636,97 @@ function aplicarColaFichajes() {
     }
   }
 }
-// `donde` (etapa130): posición tomada al fichar sin red (el GPS no necesita
-// datos) o { geo_motivo: 'sin_gps' }. Se sube con la hora del móvil y la marca
-// «diferido»; el servidor calcula la distancia al recibirlo.
-function encolarFichaje(tipo, userId, hora, donde) {
-  const c = colaFichajes();
-  c.push({ id: 'cola-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7), uuid: crypto.randomUUID(), tipo, userId, nombre: (userById(userId) || {}).nombre || '', hora, donde: donde || null, estado: 'pendiente de enviar' });
-  guardarColaFichajes(c);
-  aplicarColaFichajes();
-  toast('Fichaje guardado (' + hhmm(hora) + '). Se enviará al tener conexión.');
-  render();
+// Devuelve el id en la cola. `donde` (etapa130): posición o { geo_motivo: 'sin_gps' };
+// null si el GPS aún no ha contestado (op.gps = 'esperando').
+function encolarFichaje(tipo, userId, hora, donde, op) {
+  const o = op || {};
+  const it = { id: 'cola-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7), uuid: crypto.randomUUID(), tipo, userId,
+    nombre: (userById(userId) || {}).nombre || '', hora, t: Date.now(), donde: donde || null, gps: o.gps || null,
+    estado: o.espera ? 'espera' : 'pendiente', aviso: !!o.aviso, trasSalida: !!o.trasSalida };
+  const c = colaFichajes(); c.push(it);
+  if (!guardarColaFichajes(c)) registrarError('encolarFichaje', new Error('localStorage no disponible'));
+  if (!o.espera) {
+    aplicarColaFichajes();
+    if (!navigator.onLine) toast('Fichaje guardado (' + hhmm(hora) + '). Se enviará al tener conexión.');
+    render();
+  }
+  return it.id;
 }
-let enviandoCola = false;
+let enviandoCola = false, otraVezCola = false, reintentoCola = null, intentosCola = 0, sesionAvisada = false;
+function programarCola(ms) { clearTimeout(reintentoCola); reintentoCola = setTimeout(() => { reintentoCola = null; enviarColaFichajes(); }, ms); }
 async function enviarColaFichajes() {
-  if (enviandoCola || !V.user || !navigator.onLine || !colaFichajes().length) return;
-  enviandoCola = true;
-  let hecho = 0;
+  if (!V.user || !colaFichajes().length) return;
+  if (enviandoCola) { otraVezCola = true; return; }
+  if (!navigator.onLine) return;   // al volver la red ('online') se sigue
+  enviandoCola = true; otraVezCola = false;
+  let hecho = 0, deRed = false, esperando = false;
+  const bloqueados = new Set();   // por persona, en orden: una salida no adelanta a su entrada
   try {
-    for (let c = colaFichajes()[0]; c; c = colaFichajes()[0]) {
-      try {
-        const empId = await empIdParaFichar(c.nombre);
-        if (!empId) throw new Error('Empleado no vinculado.');
-        // Idempotente (dic-2026): la entrada lleva el id generado en el móvil; si
-        // un intento anterior llegó al servidor pero no su respuesta, el
-        // reintento choca con la clave primaria y se da por hecho. Una salida
-        // reintentada sin fichaje abierto también se da por hecha.
-        if (c.tipo === 'entrada') {
-          try { await Bensol.db.ficharEntrada(empId, null, Object.assign({ entrada: c.hora, diferido: true }, c.donde || {}, c.uuid ? { id: c.uuid } : {})); }
-          catch (eE) { if (!(c.uuid && /fichajes_pkey/i.test((eE && eE.message) || ''))) throw eE; }
-        } else {
-          const abierto = await Bensol.db.fichajeAbierto(empId);
-          if (!abierto && !c.intentado) throw new Error('no hay ningún fichaje abierto.');
-          if (abierto) await Bensol.db.ficharSalida(abierto.id, Object.assign({ hora: c.hora, diferido: true }, c.donde || {}));
+    for (const c0 of colaFichajes()) {
+      if (bloqueados.has(c0.userId)) continue;
+      const c = colaFichajes().find((x) => x.id === c0.id);
+      if (!c) continue;   // deshecho mientras tanto
+      if (c.estado === 'error') { bloqueados.add(c.userId); continue; }
+      if (enEspera(c) || (c.gps === 'esperando' && edadCola(c) < ESPERA_GPS_MS)) { bloqueados.add(c.userId); esperando = true; continue; }
+      const tarde = Date.now() - Date.parse(c.hora) > 60000;   // se fichó hace más de 1 min: vale la hora del móvil
+      const donde = c.donde || dondeDePos(null);
+      let renovada = false;
+      for (;;) {
+        try {
+          const empId = await empIdParaFichar(c.nombre);
+          // Con la lista de empleados cargada y sin él: rechazo (en rojo). Sin lista: reintentar.
+          if (!empId) throw Object.assign(new Error('Empleado no vinculado.'), { status: Object.keys(empIdPorNombre).length ? 422 : 0 });
+          let fila;
+          if (c.tipo === 'entrada') {
+            fila = await Bensol.db.colaFicharEntrada(empId, Object.assign({ id: c.uuid }, donde, tarde ? { entrada: c.hora, diferido: true } : {}));
+            const f = S.fichajes.find((x) => x.cola === c.id);
+            if (f) Object.assign(f, mapFichajeDeDB(fila), { cola: null });
+          } else {
+            try { fila = await Bensol.db.colaFicharSalida(empId, c.uuid, Object.assign({}, donde, tarde ? { hora: c.hora, diferido: true } : {})); }
+            catch (eS) { if (!(eS.status === 404 && c.intentado && !c.t)) throw eS; }   // cola de la versión anterior (sin salida_cliente_id): ya se cerró en un intento anterior
+            const f = S.fichajes.find((x) => x.colaSalida === c.id);
+            if (f && fila) Object.assign(f, mapFichajeDeDB(fila), { colaSalida: null });
+          }
+          quitarFichajeCola(c.id); hecho++;
+          if (c.aviso && fila) toast(c.nombre + ' — ' + c.tipo + ' ' + hhmm(c.tipo === 'entrada' ? fila.entrada : fila.salida));
+          if (c.trasSalida && !tarde && puedeCrear() && !V.sheet) V.sheet = { tipo: 'trasSalida', userId: c.userId };
+          break;
+        } catch (e) {
+          const st = e && e.status;
+          if (st === 401 && !renovada) {
+            renovada = true;
+            if (await Bensol.db.renovarSesion()) continue;
+            if (!sesionAvisada) { sesionAvisada = true; avisar('Tu sesión ha caducado: sal y vuelve a entrar con tu PIN. Los fichajes siguen guardados en el móvil y se enviarán después.'); }
+          }
+          bloqueados.add(c.userId);
+          if (st === 0 || st === 401 || st === 408 || st === 429 || st >= 500 || st == null && esErrorDeRed(e)) {
+            deRed = true; actualizarFichajeCola(c.id, { intentado: true, ultimoFallo: (e && e.message) || 'sin respuesta' });
+          } else {
+            registrarError('enviarColaFichajes', e);
+            actualizarFichajeCola(c.id, { estado: 'error', error: (e && e.message) || 'error' });
+            avisar('Fichaje de ' + (c.nombre || '') + ' (' + c.tipo + ' ' + hhmm(c.hora) + ') no aceptado: ' + ((e && e.message) || 'error') + '. Sigue guardado en el móvil.');
+          }
+          break;
         }
-      } catch (e) {
-        if (esErrorDeRed(e)) { guardarColaFichajes(colaFichajes().map((x) => (x.id === c.id ? Object.assign(x, { intentado: true }) : x))); break; }
-        avisar('Fichaje de ' + (c.nombre || '') + ' (' + c.tipo + ' ' + hhmm(c.hora) + ') descartado: ' + ((e && e.message) || 'error'));
       }
-      guardarColaFichajes(colaFichajes().filter((x) => x.id !== c.id));
-      hecho++;
     }
   } finally { enviandoCola = false; }
-  if (hecho) { await sincronizarFichajes(); render(); }
+  if (deRed) { intentosCola++; programarCola(Math.min(1500 * 2 ** (intentosCola - 1), 5 * 60000)); }
+  else { intentosCola = 0; if (esperando) programarCola(3000); }
+  if (hecho) { sesionAvisada = false; render(); sincronizarFichajes().then(render); }
+  else if (deRed) render();
+  if (otraVezCola) enviarColaFichajes();
 }
-window.addEventListener('online', () => enviarColaFichajes());
+window.addEventListener('online', () => { intentosCola = 0; enviarColaFichajes(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') enviarColaFichajes(); });
+A.colaDescartarFichaje = (id) => {
+  if (V.colaBorrar !== id) { V.colaBorrar = id; return render(); }
+  V.colaBorrar = null;
+  quitarFichajeCola(id);
+  S.fichajes = S.fichajes.filter((f) => f.cola !== id);
+  S.fichajes.forEach((f) => { if (f.colaSalida === id) { f.salida = null; f.colaSalida = null; } });
+  render(); sincronizarFichajes().then(render);
+};
 
 /* --- Cola de partes sin conexión (dic-2026, sin-red.js) ---
    Sin red, el parte entero (fotos incluidas) se guarda en IndexedDB con el id
@@ -3746,7 +3802,8 @@ async function enviarColaPartes() {
 }
 A.colaReintentar = async () => {
   for (const it of V.colaPartes) if (it.estado === 'error') await sinRed.marcarParte(it.id, { estado: 'pendiente', error: null });
-  enviarColaFichajes();
+  guardarColaFichajes(colaFichajes().map((x) => (x.estado === 'error' ? Object.assign(x, { estado: 'pendiente', error: null }) : x)));
+  intentosCola = 0; enviarColaFichajes();
   return enviarColaPartes();
 };
 // Descartar borra el parte del móvil: dos toques (el primero solo pregunta).
@@ -3758,15 +3815,19 @@ A.colaDescartar = async (id) => {
 // Cartel fijo arriba: «Pendiente de enviar (N)» y, si algo falló, en rojo con el motivo.
 function cartelColaHTML() {
   if (!V.user) return '';
-  const nf = colaFichajes().length;
+  const fich = colaFichajes().filter((c) => !enEspera(c));
+  const nf = fich.length;
   const cola = V.colaPartes || [];
   const n = cola.length + nf;
   if (!n) return '';
-  const errs = cola.filter((x) => x.estado === 'error');
+  const errs = cola.filter((x) => x.estado === 'error').concat(fich.filter((c) => c.estado === 'error'));
   const nombre = (it) => { const o = obraById(it.draft.obraId); return esc((o ? nombreObra(o) : 'Parte') + ' · ' + fechaCorta(it.draft.fecha)); };
-  const lista = V.colaVer ? cola.map((it) => `<div style="margin-top:6px">${nombre(it)}${it.estado === 'error' ? ' — <b>error:</b> ' + esc(it.error || '') + ` <button class="pill" data-a="colaDescartar" data-id="${esc(it.id)}" style="background:#fff;color:var(--tinta)">${V.colaBorrar === it.id ? '¿Seguro? Descartar' : 'Descartar'}</button>` : ''}</div>`).join('') : '';
+  const texto = [nf ? nf + (nf === 1 ? ' fichaje pendiente' : ' fichajes pendientes') + ' de enviar' : '',
+    cola.length ? cola.length + (cola.length === 1 ? ' parte pendiente' : ' partes pendientes') + ' de enviar' : ''].filter(Boolean).join(' · ');
+  const listaF = V.colaVer ? fich.map((c) => `<div style="margin-top:6px">${esc((c.nombre || '') + ' · ' + c.tipo + ' ' + hhmm(c.hora))}${c.estado === 'error' ? ' — <b>error:</b> ' + esc(c.error || '') + ` <button class="pill" data-a="colaDescartarFichaje" data-id="${esc(c.id)}" style="background:#fff;color:var(--tinta)">${V.colaBorrar === c.id ? '¿Seguro? Descartar' : 'Descartar'}</button>` : ''}</div>`).join('') : '';
+  const lista = listaF + (V.colaVer ? cola.map((it) => `<div style="margin-top:6px">${nombre(it)}${it.estado === 'error' ? ' — <b>error:</b> ' + esc(it.error || '') + ` <button class="pill" data-a="colaDescartar" data-id="${esc(it.id)}" style="background:#fff;color:var(--tinta)">${V.colaBorrar === it.id ? '¿Seguro? Descartar' : 'Descartar'}</button>` : ''}</div>`).join('') : '');
   return `<div class="offline" style="${errs.length ? 'background:var(--rojo);color:#fff' : ''}">
-    <span data-a="colaVer">${errs.length ? 'No se pudo enviar (' + errs.length + ') · ' : ''}Pendiente de enviar (${n})${enviandoPartes ? ' · enviando…' : ''}</span>
+    <span data-a="colaVer" id="cartel-cola">${errs.length ? 'No se pudo enviar (' + errs.length + ') · ' : ''}${texto}${enviandoPartes ? ' · enviando…' : ''}</span>
     ${navigator.onLine && !enviandoPartes ? ' <button class="pill" data-a="colaReintentar" style="margin-left:6px;background:#fff;color:var(--tinta)">Reintentar</button>' : ''}${lista}</div>`;
 }
 window.addEventListener('online', () => enviarColaPartes());
@@ -3784,23 +3845,28 @@ A.confirmarFichaje = async (yaInformado) => {
     render(); return;
   }
   const hora = new Date().toISOString();
+  // A la cola al momento (S8): si la app se cierra mientras busca el GPS, no se pierde.
+  const id = encolarFichaje(salida ? 'salida' : 'entrada', userId, hora, null, { gps: 'esperando', aviso: true, trasSalida: salida });
   V.sheet = { tipo: 'gpsEspera', salida }; render();
   const pos = await posicionAhora(10000);
-  V.sheet = null; render();
-  return ficharConPosicion(userId, salida, hora, pos);
+  if (V.sheet && V.sheet.tipo === 'gpsEspera') V.sheet = null;
+  actualizarFichajeCola(id, { donde: dondeDePos(pos), gps: null });
+  render(); enviarColaFichajes();
 };
-// Fichar en 1 toque: el fichaje espera 5 s con «Deshacer» (barra abajo) y,
-// mientras, se toma la posición. Pasados los 5 s (o al salir de la app) se
-// guarda igual que antes; «Deshacer» lo anula sin que llegue al servidor.
+// Fichar en 1 toque: el fichaje entra AL MOMENTO en la cola local (S8) en
+// espera de 5 s con «Deshacer» (barra abajo) y, mientras, se toma la posición.
+// Pasados los 5 s (o al salir de la app) pasa a pendiente y la cola lo manda
+// en cuanto llega el GPS (máx. 20 s); «Deshacer» lo quita de la cola.
 // La primera vez sigue saliendo la comunicación de geolocalización.
 // (ficharPend se declara junto a V: render() lo lee.)
 A.ficharYa = async () => {
   const { userId, salida, propio } = V.sheet;
-  if (ficharPend) await ficharPendGuardar();   // otro toque con uno en espera: se guarda el primero
+  if (ficharPend) ficharPendGuardar(ficharPend);   // otro toque con uno en espera: el primero sigue (ya está en la cola)
   if (propio && V.geoAvisoAhoraNo !== V.user.id && await geoAvisoPendiente()) return A.confirmarFichaje();
   V.sheet = null;
   const p = { userId, salida, hora: new Date().toISOString(), pos: posicionAhora(10000) };
-  p.t = setTimeout(() => ficharPendGuardar(), 5000);
+  p.cola = encolarFichaje(salida ? 'salida' : 'entrada', userId, p.hora, null, { espera: true, aviso: true, trasSalida: salida });
+  p.t = setTimeout(() => ficharPendGuardar(p), 5000);
   // Geovalla (E17): se avisa al momento si cae fuera del radio de la obra de hoy.
   // Solo informa: el servidor decide y lo dudoso va a la cola de Administración.
   p.pos.then((pos) => { if (ficharPend === p) { p.geo = geoPrevia(pos, userId === V.user.id ? obraDeHoy() : null); render(); } });
@@ -3819,25 +3885,27 @@ function geoPrevia(pos, obraId) {
   if (d > (o.radioM || 100) + Math.min(pos.precision_m || 0, 50)) return { t: 'Parece fuera del radio de ' + cod + ' (' + gfDist(d) + '): lo revisará Administración', alerta: true };
   return { t: 'En ' + cod + ' (a ' + gfDist(d) + ')', alerta: false };
 }
-async function ficharPendGuardar() {
-  const p = ficharPend; if (!p) return;
-  ficharPend = null; clearTimeout(p.t); render();
-  await ficharConPosicion(p.userId, p.salida, p.hora, await p.pos);
+// Fin de los 5 s (o nuevo toque, o la app se oculta): pasa a pendiente y, al
+// llegar el GPS, se apunta la posición en la fila de la cola y se manda.
+async function ficharPendGuardar(p) {
+  if (!p || p.hecho) return;
+  p.hecho = true; clearTimeout(p.t);
+  if (ficharPend === p) ficharPend = null;
+  actualizarFichajeCola(p.cola, { estado: 'pendiente', gps: 'esperando' });
+  aplicarColaFichajes(); render();
+  const pos = await p.pos;
+  actualizarFichajeCola(p.cola, { donde: dondeDePos(pos), gps: null });
+  enviarColaFichajes();
 }
 A.ficharDeshacer = () => {
   const p = ficharPend; if (!p) return;
-  ficharPend = null; clearTimeout(p.t);
+  ficharPend = null; clearTimeout(p.t); p.hecho = true;
+  quitarFichajeCola(p.cola);
   toast(p.salida ? 'Salida anulada.' : 'Entrada anulada.'); render();
 };
-// Si el móvil se bloquea o la app se cierra durante los 5 s (INF-002 §6): el
-// fichaje se ENCOLA en el momento (localStorage, cola sin red) con la hora del
-// toque, sin esperar al GPS ni a la red; la cola lo envía al volver.
-function ficharPendEncolarYa() {
-  const p = ficharPend; if (!p) return;
-  ficharPend = null; clearTimeout(p.t);
-  encolarFichaje(p.salida ? 'salida' : 'entrada', p.userId, p.hora, null);
-  enviarColaFichajes();
-}
+// Si el móvil se bloquea o la app se cierra durante los 5 s (INF-002 §6): ya
+// está en la cola desde el toque; se da por confirmado (sin «Deshacer»).
+const ficharPendEncolarYa = () => { if (ficharPend) ficharPendGuardar(ficharPend); };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') ficharPendEncolarYa(); });
 window.addEventListener('pagehide', ficharPendEncolarYa);
 const ficharDeshacerHTML = () => {
@@ -3846,33 +3914,6 @@ const ficharDeshacerHTML = () => {
   const g = ficharPend.geo;
   return `<div class="deshacer" role="status"><span class="grow">${ficharPend.salida ? 'Salida' : 'Entrada'}${n} a las ${hhmm(ficharPend.hora)}<small class="${g && g.alerta ? 'geo-alerta' : ''}">${g ? g.t : 'Comprobando ubicación…'}</small></span><button data-a="ficharDeshacer">Deshacer</button></div>`;
 };
-async function ficharConPosicion(userId, salida, hora, pos) {
-  const nombre = userById(userId).nombre;
-  const donde = dondeDePos(pos);
-  if (!navigator.onLine) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora, donde);
-  const empId = await empIdParaFichar(nombre);
-  if (!empId) { avisar('Ese empleado no está vinculado en Supabase.'); return; }
-  try {
-    if (salida) {
-      const abierto = await Bensol.db.fichajeAbierto(empId);
-      if (!abierto) { avisar('No hay ningún fichaje abierto.'); await refrescarDatos(); return render(); }
-      const cerrado = await Bensol.db.ficharSalida(abierto.id, donde);
-      await refrescarDatos();
-      toast(nombre + ' — salida ' + hhmm(cerrado.salida));
-      // Jefes: tras cerrar el fichaje, acceso directo a imputar. (Admin no ficha.)
-      if (puedeCrear() && !V.sheet) V.sheet = { tipo: 'trasSalida', userId };
-    } else {
-      const nuevo = await Bensol.db.ficharEntrada(empId, null, donde);
-      await refrescarDatos();
-      toast(nombre + ' — entrada ' + hhmm(nuevo.entrada));
-    }
-    render();
-  } catch (e) {
-    if (esErrorDeRed(e)) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora, donde);
-    avisar('No se pudo fichar: ' + (e && e.message ? e.message : 'error'));
-    await refrescarDatos(); render();
-  }
-}
 
 /* alta de obra (public.obras). La obra NO tiene lista de empleados. */
 A.nuevaObra = () => { V.draft = { cliente: '', dir: '', poblacion: '', email: '', categorias: [], categoriaOtra: '' }; V.crmBuscar = { texto: '', busy: false, hecho: false, error: null, filas: [] }; V.view = 'alta'; render(); };
@@ -18423,6 +18464,7 @@ document.addEventListener('click', (e) => {
   if (a === 'colaVer') { V.colaVer = !V.colaVer; return render(); }
   if (a === 'colaReintentar') return A.colaReintentar();
   if (a === 'colaDescartar') return A.colaDescartar(d.id);
+  if (a === 'colaDescartarFichaje') return A.colaDescartarFichaje(d.id);
   if (a === 'reintentarCarga') { Object.keys(carga).forEach((k) => { if (carga[k] === 'error') delete carga[k]; }); render(); return refrescarDatos().then(render); }
   if (a === 'cerrarObra') return A.cerrarObra(d.id);
   if (a === 'obraRango') return A.obraRango(d.r);

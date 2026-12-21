@@ -343,19 +343,77 @@ export async function ficharEntrada(empleadoId, obraId, donde) {
     .select().single());
 }
 
+const camposSalida = (d) => Object.assign({ salida: d.hora || new Date().toISOString() }, // el trigger reescribe con now() del servidor (salvo jefe/admin)
+  // etapa130: posición tomada al fichar (la distancia la calcula el servidor),
+  // o el motivo de no tenerla, y si se fichó sin conexión (hora del móvil).
+  d.lat != null ? { salida_lat: d.lat, salida_lng: d.lng, salida_precision_m: d.precision_m } : {},
+  d.geo_motivo ? { salida_geo_motivo: d.geo_motivo } : {},
+  d.diferido ? { salida_diferida: true } : {},
+  d.lugar === 'administracion' ? { salida_lugar: 'administracion' } : {});
 export async function ficharSalida(fichajeId, donde) {
-  const d = donde || {};
   return unwrap(await supabase
     .from('fichajes')
-    .update(Object.assign({ salida: d.hora || new Date().toISOString() }, // el trigger reescribe con now() del servidor (salvo jefe/admin)
-      // etapa130: posición tomada al fichar (la distancia la calcula el servidor),
-      // o el motivo de no tenerla, y si se fichó sin conexión (hora del móvil).
-      d.lat != null ? { salida_lat: d.lat, salida_lng: d.lng, salida_precision_m: d.precision_m } : {},
-      d.geo_motivo ? { salida_geo_motivo: d.geo_motivo } : {},
-      d.diferido ? { salida_diferida: true } : {},
-      d.lugar === 'administracion' ? { salida_lugar: 'administracion' } : {}))
+    .update(camposSalida(donde || {}))
     .eq('id', fichajeId)
     .select().single());
+}
+
+/* --- cola local de fichajes (S8, etapa210) ---
+   Cada llamada tiene plazo (20 s) y, si falla, lanza un Error con .status
+   (0 = sin red o plazo agotado; 401 = sesión; 5xx = servidor; resto = rechazo).
+   Solo devuelven algo cuando el servidor confirma con la fila: la cola no quita
+   nada sin esa fila. */
+async function conPlazo(q, ms = 20000) {
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), ms);
+  try { return await q.abortSignal(ac.signal); }
+  catch (e) { return { data: null, error: { message: (e && e.message) || 'sin respuesta' }, status: 0 }; }
+  finally { clearTimeout(t); }
+}
+function errCola(r) {
+  const e = new Error((r.error && r.error.message) || ('error ' + r.status));
+  e.status = r.status || 0; e.code = (r.error && r.error.code) || '';
+  if (/JWT|PGRST30[0-9]/i.test(e.code + ' ' + e.message) && e.status !== 401 && e.status >= 400 && e.status < 500) e.status = 401;
+  return e;
+}
+// Entrada: `campos.id` es el uuid del móvil. Si ya llegó en un intento anterior
+// (choque de clave primaria), se confirma leyendo esa fila.
+export async function colaFicharEntrada(empleadoId, campos) {
+  const r = await conPlazo(supabase.from('fichajes')
+    .insert(Object.assign({ empleado_id: empleadoId, obra_id: null }, campos)).select().single());
+  if (!r.error && r.data) return r.data;
+  if (r.error && r.error.code === '23505') {
+    const g = await conPlazo(supabase.from('fichajes').select('*').eq('id', campos.id).maybeSingle());
+    if (g.error) throw errCola(g);
+    if (g.data) return g.data;
+  }
+  throw errCola(r);
+}
+// Salida: `clienteId` es el uuid del móvil (fichajes.salida_cliente_id). Si ya
+// llegó, se confirma con esa fila; si no, se cierra el fichaje abierto.
+export async function colaFicharSalida(empleadoId, clienteId, donde) {
+  const ya = await conPlazo(supabase.from('fichajes').select('*').eq('salida_cliente_id', clienteId).maybeSingle());
+  // Sin la columna (etapa210 revertida): se cierra el abierto como antes.
+  const sinColumna = !!(ya.error && (ya.error.code === '42703' || /salida_cliente_id/.test(ya.error.message || '')));
+  if (ya.error && !sinColumna) throw errCola(ya);
+  if (ya.data) return ya.data;
+  const ab = await conPlazo(supabase.from('fichajes').select('*').eq('empleado_id', empleadoId).is('salida', null).maybeSingle());
+  if (ab.error) throw errCola(ab);
+  if (!ab.data) throw Object.assign(new Error('no hay ningún fichaje abierto.'), { status: 404 });
+  const r = await conPlazo(supabase.from('fichajes')
+    .update(Object.assign(sinColumna ? {} : { salida_cliente_id: clienteId }, camposSalida(donde || {}))).eq('id', ab.data.id).is('salida', null).select());
+  if (r.error) throw errCola(r);
+  if (r.data && r.data.length) return r.data[0];
+  // 0 filas: o lo cerró otro entre medias (se reintenta) o el servidor no deja cerrarlo (rechazo).
+  const g = await conPlazo(supabase.from('fichajes').select('id, salida').eq('id', ab.data.id).maybeSingle());
+  if (g.error) throw errCola(g);
+  if (g.data && !g.data.salida) throw Object.assign(new Error('el servidor no deja cerrar este fichaje.'), { status: 403 });
+  throw Object.assign(new Error('el fichaje cambió mientras se enviaba'), { status: 0 });
+}
+// 401: renovar la sesión una vez y reintentar. true si se renovó.
+export async function renovarSesion() {
+  try { const { data, error } = await supabase.auth.refreshSession(); return !error && !!(data && data.session); }
+  catch (e) { return false; }
 }
 
 /* --- los datos de la empresa (sql/etapa50): una fila, todos leen, admin escribe --- */
@@ -1029,7 +1087,7 @@ export default {
   listarPlanificacion, crearPlanificacion, actualizarPlanificacion, borrarPlanificacion, obrasSinPlanificar, partesFueraDePlan, revisarParteFueraDePlan,
   listarFases, actualizarFase, crearFase, borrarFase, guardarAvanceParte, avanceDeParte, generarFasesObra, listarPlantillasFases, guardarPlantillaFase,
   empleadosDeObra, listarAsignaciones, asignarEmpleadoAObra, quitarEmpleadoDeObra,
-  fichajeAbierto, ficharEntrada, ficharSalida, corregirFichaje, crearFichajeManual, importarFichajes, anularFichaje,
+  fichajeAbierto, ficharEntrada, ficharSalida, colaFicharEntrada, colaFicharSalida, renovarSesion, corregirFichaje, crearFichajeManual, importarFichajes, anularFichaje,
   fichajesDelDia, listarFichajes, escucharFichajes,
   listarPartes, crearParte, actualizarParte, guardarHorasParte, guardarMaterialesParte,
   listarHorasPartes, listarMaterialesPartes, borrarParte, enviarParteCorreo, crearParteCompleto,
