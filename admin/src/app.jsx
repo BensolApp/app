@@ -67,11 +67,12 @@ const MENU = [
   { grupo: 'Sistema', h: '#/ajustes/usuarios', t: 'Ajustes', mod: 'ajustes', g: 'a', ico: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.8-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.2 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.8 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 20.9 10H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z' },
   // Marès (marca activa MARES): CRM comercial. v: vista que marca la entrada como abierta.
   { grupo: 'Comercial', h: '#/comercial/bandeja', t: 'Bandeja de entradas', mod: 'comercial', v: ['bandeja', ''], g: '', ico: 'M22 12h-6l-2 3h-4l-2-3H2M5.5 5h13L22 12v7H2v-7z' },
-  { h: '#/comercial/embudo', t: 'Embudo', mod: 'comercial', v: ['embudo', 'oportunidad'], g: '', ico: 'M3 4h18l-7 8v6l-4 2v-8z' },
+  { h: '#/comercial/embudo', t: 'Embudo', mod: 'comercial', v: ['embudo', 'oportunidad', 'presupuesto'], g: '', ico: 'M3 4h18l-7 8v6l-4 2v-8z' },
   { h: '#/comercial/agenda', t: 'Agenda', mod: 'comercial', v: ['agenda'], g: '', ico: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z' },
   { h: '#/comercial/administradores', t: 'Administradores', mod: 'comercial', v: ['administradores'], g: '', ico: 'M3 21h18M5 21V5h8v16M13 9h6v12M8 9h2M8 13h2M8 17h2' },
   { h: '#/comercial/indicadores', t: 'Indicadores', mod: 'comercial', v: ['indicadores'], g: '', ico: 'M3 3v18h18M7 15l4-4 3 3 5-6' },
   { h: '#/comercial/bajas', t: 'Bajas RGPD', mod: 'comercial', v: ['bajas'], g: '', ico: 'M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5zM8 12h8' },
+  { h: '#/comercial/precios', t: 'Precios y ajustes', mod: 'comercial', v: ['precios'], g: '', ico: 'M4 21V14M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6' },
 ];
 // P1: sin administración, Certificaciones va en el lateral (tras Obras) para quien tenga «ver certificaciones»
 // sin «ver obras». El administrador ve el lateral de siempre.
@@ -86,13 +87,13 @@ const VISTAS = {
   obras: 'Obras', personas: 'Personas', empresa: 'Empresa', firmas: 'Firmas pendientes', listados: 'Listados', programados: 'Informes programados',
   usuarios: 'Usuarios y permisos', auditoria: 'Auditoría', reglas: 'Reglas de banco', catalogos: 'Catálogos',
 };
-const VISTAS_COM = { bandeja: 'Bandeja de entradas', embudo: 'Embudo', oportunidad: 'Oportunidad', administradores: 'Administradores', agenda: 'Agenda', indicadores: 'Indicadores', bajas: 'Bajas RGPD' };
+const VISTAS_COM = { bandeja: 'Bandeja de entradas', embudo: 'Embudo', oportunidad: 'Oportunidad', administradores: 'Administradores', agenda: 'Agenda', indicadores: 'Indicadores', bajas: 'Bajas RGPD', presupuesto: 'Presupuesto', precios: 'Precios y ajustes' };
 const enMenu = (m, ruta) => ruta.mod === m.mod && (!m.v || m.v.includes(ruta.vista));
 function Migas({ ruta, base }) {
   if (ruta.mod === 'comercial') {
     const t = VISTAS_COM[ruta.vista] || VISTAS_COM.bandeja;
     return <nav class="migas" aria-label="Estás en"><a href="#/comercial/bandeja">Comercial</a><span aria-hidden="true">›</span>
-      {ruta.vista === 'oportunidad' && <><a href="#/comercial/embudo">Embudo</a><span aria-hidden="true">›</span></>}<b aria-current="page">{t}</b></nav>;
+      {['oportunidad', 'presupuesto'].includes(ruta.vista) && <><a href="#/comercial/embudo">Embudo</a><span aria-hidden="true">›</span></>}<b aria-current="page">{t}</b></nav>;
   }
   const m = MENU.find((x) => x.mod === ruta.mod) || (ruta.mod === 'certificaciones' ? { t: 'Certificaciones' } : MENU.find((x) => x.mod === 'tesoreria'));
   const ms = [m.t];
@@ -178,6 +179,7 @@ const PANTALLAS = [
   { t: 'Comercial · agenda de visitas (martes y jueves)', h: '#/comercial/agenda' },
   { t: 'Comercial · indicadores y gasto de campañas', h: '#/comercial/indicadores' },
   { t: 'Comercial · bajas RGPD (exclusiones de comunicaciones)', h: '#/comercial/bajas' },
+  { t: 'Comercial · precios y ajustes del presupuesto (catálogo, precios provisionales)', h: '#/comercial/precios' },
 ];
 // Atajos (pantalla «?»). Cada uno tiene también su botón o su enlace.
 const ATAJOS = [
