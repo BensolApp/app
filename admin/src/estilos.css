@@ -650,3 +650,57 @@ h2 .mas:hover { color: var(--tinta); text-decoration: underline; }
 .kanban-pie .num { font-size: var(--f-xs); }
 .c-cod { width: 130px; white-space: nowrap; }
 .paleta.dialogo input { border: 1px solid var(--l2); height: var(--toque); font-size: inherit; }
+/* Comercial I3: agenda de visitas e indicadores */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.agenda { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--e-2); }
+.ag-dia { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ag-cab { margin: 0; padding: var(--e-2) 0; border: 0; border-bottom: 1px solid var(--tinta); font-size: var(--f-s); text-transform: capitalize; }
+.ag-hoy .ag-cab { box-shadow: inset 0 -3px 0 var(--acento); }
+.ag-hueco { display: flex; flex-direction: column; gap: 2px; min-height: 56px; padding: 6px var(--e-2); border: 1px solid var(--l1); border-radius: var(--r-0); background: var(--papel); text-align: left; font: inherit; color: inherit; }
+button.ag-hueco { cursor: pointer; }
+button.ag-hueco:hover { border-color: var(--tinta); }
+.ag-hueco.libre:not(.disponible) { background: transparent; border-style: dashed; color: var(--t2); }
+.ag-hueco.disponible { background: var(--verde-cl); border-color: var(--verde); }
+.ag-hueco.pasado { opacity: .55; }
+.ag-hueco.ocupado { border-left: 3px solid var(--acento); }
+.ag-hora { font: 600 var(--f-xs) var(--texto); color: var(--t2); font-variant-numeric: tabular-nums; }
+.ag-visita-op { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ag-visita-op .kanban-tit { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-pie { display: flex; justify-content: space-between; align-items: center; gap: var(--e-1); flex-wrap: wrap; }
+.ag-muestra { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; background: var(--verde-cl); border: 1px solid var(--verde); border-radius: 2px; }
+.tarjetas-kpi { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ind-bloque { margin: var(--e-4) 0 0; }
+.ind-dos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--e-4); }
+.gasto-cab { display: flex; align-items: baseline; gap: var(--e-3); flex-wrap: wrap; margin-bottom: var(--e-2); }
+.medidor { position: relative; height: 14px; background: var(--gris); border-radius: 4px; overflow: hidden; }
+.medidor-relleno { height: 100%; border-radius: 0 4px 4px 0; background: var(--barra, #1E5A44); }
+.medidor-relleno.m-av { background: var(--ambar-o); } .medidor-relleno.m-ko { background: var(--rojo); }
+.medidor-marca { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--papel); }
+.medidor-eje { position: relative; height: 18px; font-size: var(--f-xs); color: var(--t2); }
+.medidor-eje span { position: absolute; top: 2px; transform: translateX(-50%); }
+.medidor-eje .m-fin { right: 0; transform: none; }
+.conversion { list-style: none; margin: 0 0 var(--e-2); padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.conversion li { display: grid; grid-template-columns: 130px minmax(0, 1fr) 110px; align-items: center; gap: var(--e-2); min-height: 32px; }
+.conversion li:hover .cv-barra i { filter: brightness(1.15); }
+.cv-t { font-weight: 600; }
+.cv-barra { height: 20px; }
+.cv-barra i { display: block; height: 100%; min-width: 2px; background: var(--barra, #1E5A44); border-radius: 0 4px 4px 0; }
+.cv-n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tabla-scroll { overflow-x: auto; }
+.tabla-origen th, .tabla-gastos th { text-align: left; font: 600 var(--f-xs) var(--texto); color: var(--t2); padding: var(--e-1) var(--e-2) var(--e-1) 0; border-bottom: 1px solid var(--tinta); }
+.tabla-origen th.num, .tabla-gastos th.num { text-align: right; }
+.tabla-origen td, .tabla-gastos td { padding: var(--e-1) var(--e-2) var(--e-1) 0; }
+.tabla-gastos tr.sel td { background: var(--acento-cl); }
+.form-gasto { display: grid; grid-template-columns: 150px 150px minmax(0, 1fr) 120px minmax(0, 1fr) auto; gap: var(--e-2); align-items: end; margin-bottom: var(--e-3); }
+.form-gasto .acciones { margin: 0; }
+:root[data-marca="mares"] { --barra: #1E5A44; }
+@media (prefers-color-scheme: dark) { :root[data-marca="mares"]:not([data-theme="light"]) { --barra: #5FA386; } }
+:root[data-marca="mares"][data-theme="dark"] { --barra: #5FA386; }
+@media (max-width: 900px) {
+  .agenda { grid-template-columns: 1fr; }
+  .ag-hueco.libre:not(.disponible) { display: none; }   /* en el móvil solo huecos de visita y visitas */
+  .ag-hueco { min-height: 44px; }
+  .tarjetas-kpi { grid-template-columns: 1fr 1fr; }
+  .ind-dos, .form-gasto { grid-template-columns: minmax(0, 1fr); }
+  .conversion li { grid-template-columns: 104px minmax(0, 1fr) 88px; }
+}

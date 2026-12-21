@@ -68,7 +68,9 @@ const MENU = [
   // Marès (marca activa MARES): CRM comercial. v: vista que marca la entrada como abierta.
   { grupo: 'Comercial', h: '#/comercial/bandeja', t: 'Bandeja de entradas', mod: 'comercial', v: ['bandeja', ''], g: '', ico: 'M22 12h-6l-2 3h-4l-2-3H2M5.5 5h13L22 12v7H2v-7z' },
   { h: '#/comercial/embudo', t: 'Embudo', mod: 'comercial', v: ['embudo', 'oportunidad'], g: '', ico: 'M3 4h18l-7 8v6l-4 2v-8z' },
+  { h: '#/comercial/agenda', t: 'Agenda', mod: 'comercial', v: ['agenda'], g: '', ico: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z' },
   { h: '#/comercial/administradores', t: 'Administradores', mod: 'comercial', v: ['administradores'], g: '', ico: 'M3 21h18M5 21V5h8v16M13 9h6v12M8 9h2M8 13h2M8 17h2' },
+  { h: '#/comercial/indicadores', t: 'Indicadores', mod: 'comercial', v: ['indicadores'], g: '', ico: 'M3 3v18h18M7 15l4-4 3 3 5-6' },
 ];
 // P1: sin administración, Certificaciones va en el lateral (tras Obras) para quien tenga «ver certificaciones»
 // sin «ver obras». El administrador ve el lateral de siempre.
@@ -83,7 +85,7 @@ const VISTAS = {
   obras: 'Obras', personas: 'Personas', empresa: 'Empresa', firmas: 'Firmas pendientes', listados: 'Listados', programados: 'Informes programados',
   usuarios: 'Usuarios y permisos', auditoria: 'Auditoría', reglas: 'Reglas de banco', catalogos: 'Catálogos',
 };
-const VISTAS_COM = { bandeja: 'Bandeja de entradas', embudo: 'Embudo', oportunidad: 'Oportunidad', administradores: 'Administradores' };
+const VISTAS_COM = { bandeja: 'Bandeja de entradas', embudo: 'Embudo', oportunidad: 'Oportunidad', administradores: 'Administradores', agenda: 'Agenda', indicadores: 'Indicadores' };
 const enMenu = (m, ruta) => ruta.mod === m.mod && (!m.v || m.v.includes(ruta.vista));
 function Migas({ ruta, base }) {
   if (ruta.mod === 'comercial') {
@@ -170,6 +172,8 @@ const PANTALLAS = [
   { t: 'Comercial · bandeja de entradas (nuevas y vencidas)', h: '#/comercial/bandeja' },
   { t: 'Comercial · embudo de oportunidades', h: '#/comercial/embudo' },
   { t: 'Comercial · administradores de fincas', h: '#/comercial/administradores' },
+  { t: 'Comercial · agenda de visitas (martes y jueves)', h: '#/comercial/agenda' },
+  { t: 'Comercial · indicadores y gasto de campañas', h: '#/comercial/indicadores' },
 ];
 // Atajos (pantalla «?»). Cada uno tiene también su botón o su enlace.
 const ATAJOS = [

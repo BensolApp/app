@@ -28,7 +28,8 @@ export async function leerTodo(q, paso = 1000) {
 // P1 (etapa192): entra el administrador o quien tenga al menos un «ver» en BENSOL (usuario_permisos;
 // cada usuario lee solo sus filas). Sin administración, el panel es de solo lectura.
 // Suposición aceptada (P1, 21/12): el ERP es de BENSOL; un administrador solo de Marès no entra.
-export const permisos = { admin: false, ver: new Set(), exportar: new Set(), ver_costes: new Set(), mod: '' };
+// crear/editar/borrar: solo los usa Comercial (los módulos de BENSOL siguen escribiendo solo con esAdmin()).
+export const permisos = { admin: false, ver: new Set(), crear: new Set(), editar: new Set(), borrar: new Set(), exportar: new Set(), ver_costes: new Set(), mod: '' };
 // ¿Puede <accion> en <modulo>? El administrador, siempre. mod: el módulo de la pantalla abierta (app.jsx).
 export const puede = (modulo, accion = 'ver') => permisos.admin || !!(permisos[accion] && permisos[accion].has(modulo));
 export const esAdmin = () => permisos.admin;
@@ -72,7 +73,7 @@ export async function acceso() {
       Object.assign(sesionMarca, { activa: 'MARES', marcas: ['BENSOL', 'MARES'] });
       return { estado: 'ok', emp };
     }
-    permisos.admin = false; for (const k of ['ver', 'exportar', 'ver_costes']) permisos[k].clear();
+    permisos.admin = false; for (const k of ['ver', 'crear', 'editar', 'borrar', 'exportar', 'ver_costes']) permisos[k].clear();
   }
   if (mares) sesionMarca.marcas = ['BENSOL', 'MARES'];
   if (emp.rol === 'admin') { permisos.admin = true; return { estado: 'ok', emp }; }
