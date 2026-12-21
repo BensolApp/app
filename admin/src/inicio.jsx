@@ -57,7 +57,7 @@ export function Inicio({ nombre }) {
 
   const filas = useMemo(() => (obras || []).map((o) => ({ ...o, id: o.obra_id, venta: o.venta_presupuestada })), [obras]);
   const enCurso = filas.filter((o) => o.estado === 'en_curso');
-  const caja = t ? t.caja.reduce((a, c) => a + n(c.saldo), 0) : 0;
+  const caja = t ? t.caja.filter((c) => c.tipo === 'empresa').reduce((a, c) => a + n(c.saldo), 0) : 0;
   const pagoVenc = t && t.pago && n(t.pago.n) ? t.pago : null;
   const rc = t ? resumenCobros(t.cobros) : { pendiente: 0, n: 0, vencido: 0, nVenc: 0 };
   const cobro = rc.pendiente, vencido = rc.vencido;
