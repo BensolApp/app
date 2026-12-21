@@ -310,6 +310,12 @@ function Resumen({ id, m, base }) {
   const [serie, setSerie] = useState(null);
   const [caps, setCaps] = useState(null);
   useEffect(() => { cargarCoste(id).then(setCaps).catch(() => setCaps([])); }, [id]);
+  // Garantía retenida (v_obra_garantia, etapa191): solo informa, no suma a lo exigible. Sin la vista, no sale.
+  const [gar, setGar] = useState(0);
+  useEffect(() => {
+    leer(supabase.from('v_obra_garantia').select('pendiente_facturar').eq('obra_id', id).eq('marca', MARCA))
+      .then((r) => setGar(r.reduce((a, x) => a + (Number(x.pendiente_facturar) || 0), 0))).catch(() => setGar(0));
+  }, [id]);
   useEffect(() => {
     Promise.all([
       leer(supabase.from('certificaciones').select('fecha,importe_actual,estado').eq('obra_id', id).eq('estado', 'emitida')),
@@ -376,6 +382,7 @@ function Resumen({ id, m, base }) {
           <tr><td>Certificaciones</td><td class="num">{m.cert_n || 0}</td></tr>
           <tr><td>Facturado</td><td class="num">{eur(m.facturado)}{Number(m.anticipos) ? ` · anticipos ${eur(m.anticipos)}` : ''}</td></tr>
           {Number(m.facturado_sin_cert) > 0 && <tr><td>Facturado sin certificación</td><td class="num">{eur(m.facturado_sin_cert)}</td></tr>}
+          {gar > 0.005 && <tr><td><a href="#/facturacion/retenciones">Garantía retenida · pendiente de facturar al final</a></td><td class="num">{eur(gar)}</td></tr>}
           <tr><td>Mano de obra · material</td><td class="num">{eur(m.coste_mano_obra_real)} · {eur(m.coste_material_real)}</td></tr>
           <tr><td>Coste objetivo</td><td class="num">{eur(v.coste_objetivo ?? m.coste_previsto)}</td></tr>
           <tr><td>Margen previsto</td><td class="num">{eur(m.margen_previsto)}</td></tr>
@@ -663,7 +670,7 @@ function Certificaciones({ id, m, recargar }) {
   const [busy, setBusy] = useState(false);
   const cargar = () => Promise.all([
     leer(supabase.from('certificaciones').select('*').eq('obra_id', id).eq('marca', MARCA).order('numero')),
-    leer(supabase.from('facturas_emitidas').select('id,serie,numero,fecha,base,tipo_iva,cuota_iva,total,retencion_garantia,estado,certificacion_id,rectifica_id,clave_operacion,vencimiento').eq('obra_id', id).eq('marca', MARCA)),
+    leer(supabase.from('facturas_emitidas').select('id,serie,numero,fecha,base,tipo_iva,cuota_iva,total,estado,certificacion_id,rectifica_id,clave_operacion,vencimiento').eq('obra_id', id).eq('marca', MARCA)),
     cargarPresupuesto(id),
   ]).then(async ([c, f, p]) => {
     const lin = c.length ? await leer(supabase.from('certificacion_lineas').select('id,certificacion_id,partida_id,cantidad_origen,precio,importe_origen').in('certificacion_id', c.map((x) => x.id))) : [];
