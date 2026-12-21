@@ -34,16 +34,19 @@ end $f$;
 
 -- ¿Puede subir un archivo a obra-docs/<obra>/? (INSERT con la RLS del usuario)
 create function pg_temp.p1_subir(p_user uuid, p_obra text) returns boolean language plpgsql as $f$
-declare ok boolean;
+declare ok boolean; v text := p_obra || '/prueba192-subir-' || gen_random_uuid() || '.pdf';
 begin
   perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
   set local role authenticated;
   begin
-    insert into storage.objects (bucket_id, name) values ('obra-docs', p_obra || '/prueba192-' || gen_random_uuid() || '.pdf');
+    insert into storage.objects (bucket_id, name) values ('obra-docs', v);
     ok := true;
   exception when insufficient_privilege then ok := false;
   end;
   reset role; perform set_config('request.jwt.claims', '', true);
+  -- limpieza (como postgres): el archivo subido no debe contar en las lecturas posteriores
+  perform set_config('storage.allow_delete_query', 'true', true);
+  delete from storage.objects where bucket_id = 'obra-docs' and name = v;
   return ok;
 end $f$;
 -- ¿Cuántos borra? (postgres deja un archivo en obra-docs/<obra>/ y el usuario intenta borrarlo)
