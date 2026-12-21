@@ -3,7 +3,7 @@
 // (motivo, autor y fecha). Exporta por trabajador y mes en CSV y PDF, y envía el PDF a «Mis documentos»
 // para que el trabajador firme el acuse (Edge Function firmas-laborales, doc_subir; la misma que Personal).
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { supabase, esAdmin } from './datos.js';
+import { supabase, leerTodo, esAdmin } from './datos.js';
 import { Esqueleto } from './comun.jsx';
 import { cargarJsPDF } from './personal.jsx';
 
@@ -92,9 +92,11 @@ export function RegistroJornada({ base }) {
   const cargar = async () => {
     setFilas(null); setAviso('');
     try {
-      let q = supabase.from('v_registro_jornada').select('*').gte('dia', mes + '-01').lt('dia', finMes(mes)).order('entrada').limit(10000);
-      if (emp) q = q.eq('empleado_id', emp);
-      const [f, d] = await Promise.all([q.then(ok), supabase.from('documentos_laborales').select('id,empleado_id,titulo,firmado_en,visto_en').eq('titulo', tituloRegistro(mes)).then(ok)]);
+      const q = () => {
+        const c = supabase.from('v_registro_jornada').select('*').gte('dia', mes + '-01').lt('dia', finMes(mes));
+        return (emp ? c.eq('empleado_id', emp) : c).order('entrada').order('fichaje_id');
+      };
+      const [f, d] = await Promise.all([leerTodo(q), supabase.from('documentos_laborales').select('id,empleado_id,titulo,firmado_en,visto_en').eq('titulo', tituloRegistro(mes)).then(ok)]);
       setFilas(f); setDocs(d);
     } catch (e) { setAviso('No se pudo cargar: ' + e.message); setFilas([]); }
   };

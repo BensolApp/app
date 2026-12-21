@@ -1,6 +1,7 @@
 // Tesorería (solo Administración): lee el extracto .xlsx en el navegador,
 // propone la clasificación de cada movimiento y guarda en las tablas teso_*
 // (etapa133). El archivo no sale del dispositivo: solo se guardan las filas.
+import { leerTodo } from './paginar.js';
 
 export const TIPOS = {
   material: 'Material', subcontrata: 'Subcontrata', nomina: 'Nómina', adelanto: 'Adelanto',
@@ -195,16 +196,16 @@ export async function clasificarMovimiento(supabase, id, datos, regla = null) {
 }
 // Estado de pago de cada factura recibida (v_factura_pago, etapa141): Map factura_id → { estado_pago, pagado, pendiente, ultimo_pago }.
 export async function pagosFacturas(supabase, marca = 'BENSOL') {
-  const filas = ok(await supabase.from('v_factura_pago').select('factura_id,estado_pago,pagado,pendiente,ultimo_pago').eq('marca', marca).limit(5000));
+  const filas = await leerTodo(() => supabase.from('v_factura_pago').select('factura_id,estado_pago,pagado,pendiente,ultimo_pago').eq('marca', marca).order('factura_id'));
   return new Map(filas.map((x) => [x.factura_id, x]));
 }
 // Facturas revisadas que aún no están pagadas: las que se proponen al clasificar un movimiento.
 export async function facturasPorPagar(supabase, marca = 'BENSOL') {
   const [f, pagos] = await Promise.all([
-    supabase.from('facturas_recibidas').select('*').eq('marca', marca).neq('estado', 'pendiente_revision').order('creado_en', { ascending: false }).limit(500),
+    leerTodo(() => supabase.from('facturas_recibidas').select('*').eq('marca', marca).neq('estado', 'pendiente_revision').order('creado_en', { ascending: false }).order('id')),
     pagosFacturas(supabase, marca),
   ]);
-  return ok(f).filter((x) => (pagos.get(x.id) || {}).estado_pago !== 'pagada');
+  return f.filter((x) => (pagos.get(x.id) || {}).estado_pago !== 'pagada');
 }
 export async function borrar(supabase, tabla, id) {
   ok(await supabase.from('teso_' + tabla).delete().eq('id', id));
@@ -214,8 +215,8 @@ export async function movimientos(supabase, { cuentaId, estado, limite = 300 }) 
     .order('f_operacion', { ascending: false }).order('creado_en', { ascending: false }).limit(limite));
 }
 export async function huellasGuardadas(supabase, cuentaId, desde, hasta) {
-  const filas = ok(await supabase.from('teso_movimientos').select('huella').eq('cuenta_id', cuentaId)
-    .gte('f_operacion', desde).lte('f_operacion', hasta).limit(10000));
+  const filas = await leerTodo(() => supabase.from('teso_movimientos').select('huella').eq('cuenta_id', cuentaId)
+    .gte('f_operacion', desde).lte('f_operacion', hasta).order('id'));
   return new Set(filas.map((f) => f.huella));
 }
 // movs: filas listas para teso_movimientos (sin cuenta ni importación). Devuelve cuántas se guardan.
@@ -244,10 +245,12 @@ export function periodo(clave, hoy = new Date()) {
   return { desde: '', hasta: '' };
 }
 export async function movimientosPeriodo(supabase, { desde, hasta }) {
-  let q = supabase.from('teso_movimientos').select('id,cuenta_id,f_operacion,importe,saldo,tipo,tercero_id,obra_id,factura_id,base,estado');
-  if (desde) q = q.gte('f_operacion', desde);
-  if (hasta) q = q.lte('f_operacion', hasta);
-  return ok(await q.neq('estado', 'ignorado').order('f_operacion', { ascending: false }).order('creado_en', { ascending: false }).limit(10000));
+  return leerTodo(() => {
+    let q = supabase.from('teso_movimientos').select('id,cuenta_id,f_operacion,importe,saldo,tipo,tercero_id,obra_id,factura_id,base,estado');
+    if (desde) q = q.gte('f_operacion', desde);
+    if (hasta) q = q.lte('f_operacion', hasta);
+    return q.neq('estado', 'ignorado').order('f_operacion', { ascending: false }).order('creado_en', { ascending: false }).order('id');
+  });
 }
 // Pagado (en positivo), cobrado, base e IVA agrupado por tipo, tercero y obra.
 // IVA solo cuando hay base (factura enlazada); sin factura, todo el importe es base.
@@ -298,11 +301,13 @@ const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 export const lineasCuadran = (base, lineas) => Math.abs(r2(lineas.reduce((a, l) => a + (Number(l.importe) || 0), 0)) - r2(base)) < 0.011;
 
 export async function gastos(supabase, { desde, hasta, marca }) {
-  let q = supabase.from('teso_gastos').select('*, lineas:teso_gasto_lineas(*), conc:teso_conciliacion(id, importe, movimiento_id, mov:teso_movimientos(f_operacion, concepto, importe))');
-  if (marca) q = q.eq('marca', marca);   // el panel filtra en la consulta, no en el navegador
-  if (desde) q = q.gte('fecha', desde);
-  if (hasta) q = q.lte('fecha', hasta);
-  return ok(await q.order('fecha', { ascending: false }).order('creado_en', { ascending: false }).limit(5000));
+  return leerTodo(() => {
+    let q = supabase.from('teso_gastos').select('*, lineas:teso_gasto_lineas(*), conc:teso_conciliacion(id, importe, movimiento_id, mov:teso_movimientos(f_operacion, concepto, importe))');
+    if (marca) q = q.eq('marca', marca);   // el panel filtra en la consulta, no en el navegador
+    if (desde) q = q.gte('fecha', desde);
+    if (hasta) q = q.lte('fecha', hasta);
+    return q.order('fecha', { ascending: false }).order('creado_en', { ascending: false }).order('id');
+  });
 }
 // f: { obra: '' | 'sin' | id, estado: '' | 'pendiente_factura' | 'sin_banco', pagador, texto }. Totales sobre lo filtrado.
 export function filtrarGastos(lista, f = {}, terceros = []) {
@@ -385,7 +390,7 @@ export async function desconciliar(supabase, id) { ok(await supabase.from('teso_
 /* --- cola de conciliación (D7, etapa152) ----------------------------------- */
 // Propuestas gasto ↔ movimiento (mismo importe ±0,01, fecha ±45 días, sin tercero contradictorio).
 export async function propuestasConciliacion(supabase, marca = 'BENSOL') {
-  return ok(await supabase.from('v_conciliacion_propuestas').select('*').eq('marca', marca).order('gasto_fecha', { ascending: false }).order('rango').limit(5000));
+  return leerTodo(() => supabase.from('v_conciliacion_propuestas').select('*').eq('marca', marca).order('gasto_fecha', { ascending: false }).order('rango').order('gasto_id').order('movimiento_id'));
 }
 // pares: [{ gasto_id, movimiento_id }]. Todo o nada, en el servidor. Devuelve { hechos, saltados }.
 export async function conciliarLote(supabase, pares) {
@@ -393,7 +398,7 @@ export async function conciliarLote(supabase, pares) {
 }
 // Facturas revisadas sin gasto, con el gasto sin factura que mejor encaja (o ninguno).
 export async function facturasSinGasto(supabase, marca = 'BENSOL') {
-  return ok(await supabase.from('v_facturas_sin_gasto').select('*').eq('marca', marca).order('fecha', { ascending: false }).limit(1000));
+  return leerTodo(() => supabase.from('v_facturas_sin_gasto').select('*').eq('marca', marca).order('fecha', { ascending: false }).order('factura_id'));
 }
 // Enlaza la factura con un gasto existente (gastoId) o crea su gasto con una línea imputada.
 export async function facturaAGasto(supabase, facturaId, { gastoId = null, categoria = null, obraId = null, motivo = null } = {}) {
@@ -405,10 +410,10 @@ export async function facturaAGasto(supabase, facturaId, { gastoId = null, categ
 const PAGO_DE_GASTO = ['material', 'subcontrata', 'alquiler', 'otro'];
 export async function datosAvisos(supabase) {
   const [movs, gs] = await Promise.all([
-    supabase.from('teso_movimientos').select('id,cuenta_id,f_operacion,concepto,importe,base,tipo,estado,obra_id,tercero_id,factura_id').neq('estado', 'ignorado').limit(10000),
+    leerTodo(() => supabase.from('teso_movimientos').select('id,cuenta_id,f_operacion,concepto,importe,base,tipo,estado,obra_id,tercero_id,factura_id').neq('estado', 'ignorado').order('id')),
     gastos(supabase, {}),
   ]);
-  return { movs: ok(movs), gastos: gs };
+  return { movs, gastos: gs };
 }
 // Cuenta con el socio. saldo > 0: BENSOL debe al socio; < 0: el socio debe a BENSOL.
 // Suma: gastos de la empresa pagados por el socio + préstamos del socio; resta: devoluciones y préstamos al socio
