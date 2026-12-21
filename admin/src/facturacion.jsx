@@ -15,18 +15,19 @@ const r2 = (x) => Math.round(x * 100) / 100;
 const dias = (desde, hoy) => Math.round((new Date(hoy + 'T12:00') - new Date(String(desde).slice(0, 10) + 'T12:00')) / 864e5);
 const msg = (e) => (e && e.message) || String(e);
 
-// Cobro de cada factura emitida (v_emitida_cobro) con su PDF, la garantía y la factura que rectifica.
-// v_emitida_cobro.pendiente = total − retención IRPF − cobrado (la garantía NO va restada: se aparta aquí, una vez).
+// Cobro de cada factura emitida (v_emitida_cobro) con su PDF y la factura que rectifica.
+// v_emitida_cobro.pendiente = total − retención IRPF − cobrado. La garantía no va en las facturas (se resta
+// antes de facturar): se lleva por obra en v_obra_garantia (G1) y nunca suma aquí.
 // · Una rectificativa que resta (pendiente negativo) compensa solo el pendiente de la factura que rectifica
 //   (rectifica_id), hasta dejarlo a cero; lo que sobra, o si no tiene original enlazada, va a «A devolver al cliente».
 // · cobro: lo que falta por cobrar de cada factura (≥ 0); devolver: lo que hay que devolver (≥ 0);
 //   saldo = cobro − devolver (la suma de saldos es la suma de pendientes de la vista).
-// · exigible: cobro menos la garantía que se estima aún retenida (sin registro de devolución).
+// · exigible: lo que falta por cobrar (= cobro).
 // La usan Facturación y el Panel, para que las dos den las mismas cifras.
 export async function cargarCobros() {
   const [v, f] = await Promise.all([
     leerTodo(() => supabase.from('v_emitida_cobro').select('*').eq('marca', MARCA).order('factura_id')),
-    leerTodo(() => supabase.from('facturas_emitidas').select('id,rectifica_id,drive_url,retencion,retencion_garantia,base,tipo_iva,cuota_iva').eq('marca', MARCA).eq('estado', 'emitida').order('id')),
+    leerTodo(() => supabase.from('facturas_emitidas').select('id,rectifica_id,drive_url,retencion,base,tipo_iva,cuota_iva').eq('marca', MARCA).eq('estado', 'emitida').order('id')),
   ]);
   const extra = new Map(f.map((x) => [x.id, x]));
   const filas = v.map((x) => {
@@ -36,13 +37,12 @@ export async function cargarCobros() {
   const por = new Map(filas.map((x) => [x.id, x]));
   const hueco = new Map(filas.filter((x) => !x.resta).map((x) => [x.id, Math.max(0, n(x.pendiente))]));   // lo que aún puede compensarse
   const comp = new Map();   // compensado en cada original
-  const garRect = new Map();   // garantía (negativa) de sus rectificativas
   const aplicado = new Map();
   filas.filter((x) => x.resta).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || String(a.numero).localeCompare(String(b.numero), 'es', { numeric: true }))
     .forEach((x) => {
       const o = x.rectifica_id && hueco.has(x.rectifica_id) ? x.rectifica_id : null;
       const ap = o ? Math.min(hueco.get(o), -n(x.pendiente)) : 0;
-      if (o) { hueco.set(o, hueco.get(o) - ap); comp.set(o, (comp.get(o) || 0) + ap); garRect.set(o, (garRect.get(o) || 0) + n(x.retencion_garantia)); }
+      if (o) { hueco.set(o, hueco.get(o) - ap); comp.set(o, (comp.get(o) || 0) + ap); }
       aplicado.set(x.id, ap);
     });
   const hoy = hoyIso();
@@ -51,12 +51,11 @@ export async function cargarCobros() {
     const r = { ...x, rect: x.rectifica_id ? por.get(x.rectifica_id) || null : null, dias: x.vencimiento ? dias(x.vencimiento, hoy) : 0 };
     if (x.resta) {
       const ap = aplicado.get(x.id);
-      return { ...r, compensado: r2(ap), cobro: 0, devolver: r2(-p - ap), saldo: r2(p + ap) || 0, garPend: 0, exigible: 0 };
+      return { ...r, compensado: r2(ap), cobro: 0, devolver: r2(-p - ap), saldo: r2(p + ap) || 0, exigible: 0 };
     }
     const cm = comp.get(x.id) || 0;
     const cobro = r2(Math.max(0, p) - cm), devolver = r2(Math.max(0, -p));
-    const garPend = r2(Math.min(Math.max(0, n(x.retencion_garantia) + (garRect.get(x.id) || 0)), cobro));
-    return { ...r, compensado: r2(cm), cobro, devolver, saldo: r2(cobro - devolver), garPend, exigible: r2(cobro - garPend) };
+    return { ...r, compensado: r2(cm), cobro, devolver, saldo: r2(cobro - devolver), exigible: cobro };
   });
 }
 // Resumen para las tarjetas (Facturación y Panel)
@@ -74,12 +73,14 @@ export const estadoCobro = (x) => {
   if (x.devolver > 0.005) return ['av', 'A devolver al cliente'];
   if (x.resta) return ['in', 'Rectificativa · compensada'];
   if (Math.abs(x.saldo) < 0.01) return ['ok', x.compensado > 0.005 ? 'Compensada con rectificativa' : x.rectificativa ? 'Saldada' : 'Cobrada'];
-  if (x.exigible < 0.01) return ['in', 'Falta la garantía'];
   const v = x.dias > 0;
   if (n(x.cobrado) > 0.005 || x.compensado > 0.005) return [v ? 'ko' : 'av', v ? `Parcial · vencida ${x.dias} d` : 'Cobro parcial'];
   return [v ? 'ko' : 'av', v ? `Vencida · ${x.dias} d` : 'Pendiente'];
 };
 const EstadoCobro = ({ x }) => { const [t, s] = estadoCobro(x); return <Estado tono={t}>{s}</Estado>; };
+
+// Garantía retenida por obra (v_obra_garantia, etapa191). Si la vista aún no existe, lista vacía.
+export const cargarGarantias = () => leerTodo(() => supabase.from('v_obra_garantia').select('*').eq('marca', MARCA).order('obra_id')).catch(() => []);
 
 // Antigüedad de lo vencido
 const TRAMOS = [['sin', 'Sin vencer', 0], ['t30', '1 a 30 días', 30], ['t60', '31 a 60 días', 60], ['t90', '61 a 90 días', 90], ['mas', 'Más de 90 días', Infinity]];
@@ -88,13 +89,16 @@ const tramo = (d) => TRAMOS.find(([, , h]) => d <= h)[0];
 export function Facturacion({ base, vista, foco }) {
   const v = PESTANAS.some(([k]) => k === vista) ? vista : 'emitidas';
   const [c, setC] = useState(null);
+  const [g, setG] = useState(null);
   const [aviso, setAviso] = useState('');
   useEffect(() => { cargarCobros().then(setC).catch((e) => { setAviso('No se pudieron cargar las facturas emitidas: ' + msg(e)); setC([]); }); }, []);
+  useEffect(() => { cargarGarantias().then(setG); }, []);
+  const gar = g ? r2(g.reduce((a, x) => a + n(x.pendiente_facturar), 0)) : null;
   const k = useMemo(() => {
     if (!c) return null;
     const trim = trimestre(hoyIso());
     const del = c.filter((x) => trimestre(x.fecha) === trim);
-    return { ...resumenCobros(c), trim, fact: r2(del.reduce((a, x) => a + n(x.total), 0)), nFact: del.length, gar: r2(c.reduce((a, x) => a + x.garPend, 0)) };
+    return { ...resumenCobros(c), trim, fact: r2(del.reduce((a, x) => a + n(x.total), 0)), nFact: del.length };
   }, [c]);
   return (
     <>
@@ -106,7 +110,7 @@ export function Facturacion({ base, vista, foco }) {
         <Kpi href="#/facturacion/emitidas" e="Pendiente de cobro" v={k ? eur(k.pendiente) : '…'} nota={k ? `${k.n} ${k.n === 1 ? 'factura' : 'facturas'}${k.devolver > 0.005 ? ` · ${eur(k.devolver)} a devolver` : ''}` : ''} />
         <Kpi href="#/facturacion/vencidos" e="Vencido" v={k ? eur(k.vencido) : '…'} aviso={!!k && k.vencido > 0.005} falta={!!k && k.vencido > 0.005} nota={k ? (k.nVenc ? `${k.nVenc} ${k.nVenc === 1 ? 'factura' : 'facturas'}` : 'nada vencido') : ''} />
         <Kpi e={k ? `Facturado del ${k.trim.slice(-1)}.º trimestre` : 'Facturado del trimestre'} v={k ? eur(k.fact) : '…'} nota={k ? `${k.nFact} ${k.nFact === 1 ? 'factura' : 'facturas'} · con IVA` : ''} />
-        <Kpi href="#/facturacion/retenciones" e="Garantía pendiente" v={k ? eur(k.gar) : '…'} nota="estimado, sin registro de devolución" />
+        <Kpi href="#/facturacion/retenciones" e="Garantía retenida" v={gar == null ? '…' : eur(gar)} nota="pendiente de facturar al final · no suma al cobro" />
       </div>
       <nav class="pestanas pestanas-obra" aria-label="Facturación">
         {PESTANAS.map(([id, t]) => <a href={`#/facturacion/${id}`} class={v === id ? 'on' : ''} aria-current={v === id ? 'page' : undefined}>{t}</a>)}
@@ -115,7 +119,7 @@ export function Facturacion({ base, vista, foco }) {
         : !c ? <Esqueleto n={8} />
         : v === 'libro' ? <Libro c={c} />
         : v === 'vencidos' ? <Vencidos c={c} />
-        : v === 'retenciones' ? <Retenciones c={c} base={base} />
+        : v === 'retenciones' ? <Retenciones g={g} base={base} />
         : <Emitidas key={foco || ''} c={c} base={base} foco={foco} />}
     </>
   );
@@ -204,7 +208,6 @@ function FichaEmitida({ f, obra, verPdf }) {
         <Dato k={f.devolver > 0.005 ? 'A devolver' : 'Por cobrar'}>{eur(f.devolver > 0.005 ? f.devolver : f.cobro)}</Dato>
         {f.compensado > 0.005 ? <Dato k={f.resta ? 'Compensa a su factura' : 'Compensado por rectificativa'}>{eur(f.compensado)}</Dato> : null}
         {n(f.retencion) ? <Dato k="Retención IRPF">{eur(f.retencion)}</Dato> : null}
-        {n(f.retencion_garantia) ? <Dato k="Retención en garantía">{`${eur(f.retencion_garantia)}${f.garPend ? ` · pendiente (estimado) ${eur(f.garPend)}` : ''}`}</Dato> : null}
         {f.rect && <Dato k="Rectifica a">{`Factura ${numero(f.rect)} del ${fecha(f.rect.fecha)}`}</Dato>}
         <Dato k="Obra">{obra || null}</Dato>
       </div>
@@ -246,7 +249,7 @@ function Vencidos({ c }) {
         {TRAMOS.map(([t, e]) => <Kpi e={e} v={eur(tot(t))} aviso={t !== 'sin' && tot(t) > 0.005} nota={nf(vivas.filter((x) => x.tramo === t).length)} />)}
         <Kpi href="#/facturacion/emitidas" e="A devolver al cliente" v={eur(totDev)} nota={`${nf(dev.length)} · aparte, no resta del vencido`} />
       </div>
-      <p class="sub">Lo que falta por cobrar, sin la garantía retenida. Cada rectificativa compensa solo su factura, hasta dejarla a cero; lo que sobra va a «A devolver al cliente».</p>
+      <p class="sub">Lo que falta por cobrar. La garantía retenida no está aquí: se factura al final de la obra (Retenciones). Cada rectificativa compensa solo su factura, hasta dejarla a cero; lo que sobra va a «A devolver al cliente».</p>
       <h2>Por cliente</h2>
       <TablaPro id="fact-vencidos-clientes" filas={clientes} sel={cli} onSel={setCli} vacio="Nada pendiente de cobro."
         cols={[
@@ -267,33 +270,39 @@ function Vencidos({ c }) {
   );
 }
 
-/* --- retenciones en garantía --------------------------------------------- */
-function Retenciones({ c, base }) {
-  const filas = c.filter((x) => n(x.retencion_garantia));
+/* --- retenciones en garantía (v_obra_garantia) -------------------------- */
+// Por obra: retenido en certificaciones + en anticipos u otras facturas (obra_garantias), lo que queda por
+// facturar al final y, cuando exista la factura de devolución, su cobro. Nunca suma a lo exigible.
+function Retenciones({ g, base }) {
   const [sel, setSel] = useState(null);
+  if (!g) return <Esqueleto n={4} />;
+  const filas = g.map((x) => ({ ...x, id: x.obra_id, retenido: r2(n(x.retenido_certificaciones) + n(x.retenido_manual)) }));
   const obra = (x) => nombreObra(porId(base.obras, x.obra_id)) || 'Sin obra';
-  const ret = r2(filas.reduce((a, x) => a + n(x.retencion_garantia), 0));
-  const porCobrar = r2(filas.reduce((a, x) => a + x.garPend, 0));
+  const suma = (k) => r2(filas.reduce((a, x) => a + n(x[k]), 0));
+  const ret = suma('retenido'), pend = suma('pendiente_facturar'), cobro = suma('pendiente_cobro');
   return (
     <div class="contab">
       <div class="tarjetas tarjetas-2">
-        <Kpi e="Retenido" v={eur(ret)} nota={`${filas.length} ${filas.length === 1 ? 'factura' : 'facturas'}`} />
-        <Kpi e="Pendiente (estimado)" v={eur(porCobrar)} aviso={porCobrar > 0.005} nota="sin registro de devolución" />
+        <Kpi e="Retenido" v={eur(ret)} nota={`${filas.length} ${filas.length === 1 ? 'obra' : 'obras'} · certificaciones y anticipos`} />
+        <Kpi e="Pendiente de facturar al final" v={eur(pend)} aviso={pend > 0.005} nota="no suma al cobro ni a vencidos" />
+        <Kpi e="Devolución por cobrar" v={eur(cobro)} aviso={cobro > 0.005} nota="facturada y aún sin cobrar" />
       </div>
-      <p class="sub">La garantía se guarda al facturar una certificación con «Retención en garantía (%)». La devolución no se registra: el pendiente es una estimación con lo que falta por cobrar de cada factura.</p>
-      <TablaPro id="fact-retenciones" filas={filas} sel={sel} onSel={setSel} vacio="Ninguna factura emitida lleva retención en garantía."
+      <p class="sub">La garantía se resta antes de facturar: la de las certificaciones sale de su «Retención en garantía (%)» y la de anticipos u otras facturas, de los apuntes de la obra. Se factura al final y entonces se sigue su cobro.</p>
+      <TablaPro id="fact-retenciones-obra" filas={filas} sel={sel} onSel={setSel} vacio="Ninguna obra tiene garantía retenida."
         cols={[
-          { id: 'obra', t: 'Obra', f: (x) => <div class="trunc">{obra(x)}</div>, v: obra, cls: 'c-ancha', agrupar: true },
-          { id: 'fecha', t: 'Fecha', f: (x) => fecha(x.fecha), v: (x) => x.fecha, cls: 'c-fecha' },
-          { id: 'numero', t: 'Número', f: enlace, v: (x) => x.numero, cls: 'trunc c-numero' },
-          { id: 'cliente', t: 'Cliente', f: (x) => <div class="trunc">{x.cliente_nombre || '—'}</div>, v: (x) => x.cliente_nombre, agrupar: true },
-          { id: 'retenido', t: 'Retenido', f: (x) => eur(x.retencion_garantia), v: (x) => n(x.retencion_garantia), cls: 'num c-imp', suma: true },
-          { id: 'pend', t: 'Pendiente (estimado)', f: (x) => eur(x.garPend), v: (x) => x.garPend, cls: 'num c-imp', suma: true },
-          { id: 'estado', t: 'Estado', f: (x) => (x.garPend > 0.005 ? <Estado tono="av">Pendiente (estimado)</Estado> : <Estado tono="gr">Sin pendiente</Estado>), v: (x) => (x.garPend > 0.005 ? 'Pendiente (estimado)' : 'Sin pendiente'), cls: 'c-media', agrupar: true },
+          { id: 'obra', t: 'Obra', f: (x) => <a class="trunc" href={`#/obra/${x.obra_id}`}>{obra(x)}</a>, v: obra, cls: 'c-ancha' },
+          { id: 'cert', t: 'Retenido en certificaciones', f: (x) => eur(x.retenido_certificaciones), v: (x) => n(x.retenido_certificaciones), cls: 'num c-imp', suma: true },
+          { id: 'man', t: 'Retenido en anticipos', f: (x) => eur(x.retenido_manual), v: (x) => n(x.retenido_manual), cls: 'num c-imp', suma: true },
+          { id: 'pend', t: 'Pendiente de facturar al final', f: (x) => eur(x.pendiente_facturar), v: (x) => n(x.pendiente_facturar), cls: 'num c-imp', suma: true },
+          { id: 'fact', t: 'Devolución facturada', f: (x) => eur(x.devuelto_facturado), v: (x) => n(x.devuelto_facturado), cls: 'num c-imp', suma: true },
+          { id: 'cob', t: 'Devolución por cobrar', f: (x) => eur(x.pendiente_cobro), v: (x) => n(x.pendiente_cobro), cls: 'num c-imp', suma: true },
+          { id: 'estado', t: 'Estado', f: (x) => <Estado tono={estadoGar(x)[0]}>{estadoGar(x)[1]}</Estado>, v: (x) => estadoGar(x)[1], cls: 'c-media', agrupar: true },
         ]} />
     </div>
   );
 }
+const estadoGar = (x) => (n(x.pendiente_facturar) > 0.005 ? ['av', 'Por facturar al final']
+  : n(x.pendiente_cobro) > 0.005 ? ['av', 'Facturada · por cobrar'] : ['ok', 'Devuelta']);
 
 /* --- libro de emitidas (v_libro_emitidas_aeat) ---------------------------- */
 // Clave de operación de la AEAT en palabras (en pantalla); el CSV lleva la clave para la gestoría.
