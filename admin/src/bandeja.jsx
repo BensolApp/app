@@ -20,8 +20,11 @@ export function Bandeja({ base }) {
     cargarBandeja().then((x) => ({ x }), (e) => ({ e })),
     cargarCola(base).then((f) => ({ f }), (e) => ({ e })),
   ]).then(([r, c]) => {
-    setFallos([r.e && ['Resumen de pendientes', r.e.message], c.e && ['Fichajes por revisar', c.e.message]].filter(Boolean));
-    setB(r.e ? [] : r.x.filter((i) => Number(i.n) > 0)); setFich(c.f || []);
+    // La cola de fichajes solo cuenta como fallo si hay fichajes pendientes (o no se sabe porque el resumen falló)
+    const hayFich = r.e || r.x.some((i) => i.tipo === 'fichajes' && Number(i.n) > 0);
+    setFallos([r.e && ['Resumen de pendientes', r.e.message], c.e && hayFich && ['Fichajes por revisar', c.e.message]].filter(Boolean));
+    // Si falla el resumen pero la cola sí llegó, los fichajes se siguen pudiendo aceptar aquí
+    setB(r.e ? (c.f && c.f.length ? [{ tipo: 'fichajes', n: c.f.length }] : []) : r.x.filter((i) => Number(i.n) > 0)); setFich(c.f || []);
   });
   const reintentar = () => { setB(null); setFallos([]); cargar(); };
   useEffect(() => { cargar(); }, []);

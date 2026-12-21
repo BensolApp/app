@@ -1,10 +1,18 @@
 -- etapa204 · prueba (BEGIN…ROLLBACK): mismos recuentos y mismo contenido (hash) por rol y marca antes y después.
--- Usuarios: admin (BENSOL+MARES), jefe, presupuestos y operario (solo BENSOL, sin MARES).
+-- Usuarios reales elegidos por rol dentro de la transacción: admin con BENSOL y MARES; jefe, presupuestos y operario sin MARES.
 begin;
 set local statement_timeout = '120s';
+create temp table usuarios on commit drop as
+  select 'admin' as rol, (select e.user_id from public.empleados e where e.rol='admin' and e.activo and e.user_id is not null
+     and exists (select 1 from public.usuario_marcas um where um.user_id=e.user_id and um.marca='MARES') limit 1) as uid
+  union all
+  select r, (select e.user_id from public.empleados e where e.rol=r and e.activo and e.user_id is not null
+     and not exists (select 1 from public.usuario_marcas um where um.user_id=e.user_id and um.marca='MARES') limit 1)
+  from unnest(array['jefe','presupuestos','operario']) r;
+do $$ begin if exists (select 1 from pg_temp.usuarios where uid is null) then raise exception 'PRUEBA_FALLO: falta un usuario de prueba por rol'; end if; end $$;
 create temp table recuento (fase text, rol text, obj text, n bigint, h bigint) on commit drop;
 grant all on pg_temp.recuento to authenticated;
-select set_config('request.jwt.claims', json_build_object('sub','aec24e15-8bc0-4bce-abd6-9294ed695ea3','role','authenticated')::text, true);
+select set_config('request.jwt.claims', json_build_object('sub',(select uid from pg_temp.usuarios where rol='admin'),'role','authenticated')::text, true);
 set local role authenticated;
 insert into pg_temp.recuento select 'antes','admin','teso_conciliacion', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_conciliacion x;
 insert into pg_temp.recuento select 'antes','admin','teso_cuentas', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_cuentas x;
@@ -14,7 +22,7 @@ insert into pg_temp.recuento select 'antes','admin','teso_terceros', count(*), c
 insert into pg_temp.recuento select 'antes','admin','v_conciliacion_propuestas', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.v_conciliacion_propuestas x;
 insert into pg_temp.recuento select 'antes','admin','v_inicio_bandeja', sum(n), sum(hashtext(tipo||n)::bigint) from public.v_inicio_bandeja;
 reset role;
-select set_config('request.jwt.claims', json_build_object('sub','0b9311e2-f589-4374-ae77-28ea21b31b72','role','authenticated')::text, true);
+select set_config('request.jwt.claims', json_build_object('sub',(select uid from pg_temp.usuarios where rol='jefe'),'role','authenticated')::text, true);
 set local role authenticated;
 insert into pg_temp.recuento select 'antes','jefe','teso_conciliacion', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_conciliacion x;
 insert into pg_temp.recuento select 'antes','jefe','teso_cuentas', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_cuentas x;
@@ -24,7 +32,7 @@ insert into pg_temp.recuento select 'antes','jefe','teso_terceros', count(*), co
 insert into pg_temp.recuento select 'antes','jefe','v_conciliacion_propuestas', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.v_conciliacion_propuestas x;
 insert into pg_temp.recuento select 'antes','jefe','v_inicio_bandeja', sum(n), sum(hashtext(tipo||n)::bigint) from public.v_inicio_bandeja;
 reset role;
-select set_config('request.jwt.claims', json_build_object('sub','a1a89f66-d76c-4200-8897-b605586b2ccb','role','authenticated')::text, true);
+select set_config('request.jwt.claims', json_build_object('sub',(select uid from pg_temp.usuarios where rol='presupuestos'),'role','authenticated')::text, true);
 set local role authenticated;
 insert into pg_temp.recuento select 'antes','presupuestos','teso_conciliacion', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_conciliacion x;
 insert into pg_temp.recuento select 'antes','presupuestos','teso_cuentas', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_cuentas x;
@@ -34,7 +42,7 @@ insert into pg_temp.recuento select 'antes','presupuestos','teso_terceros', coun
 insert into pg_temp.recuento select 'antes','presupuestos','v_conciliacion_propuestas', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.v_conciliacion_propuestas x;
 insert into pg_temp.recuento select 'antes','presupuestos','v_inicio_bandeja', sum(n), sum(hashtext(tipo||n)::bigint) from public.v_inicio_bandeja;
 reset role;
-select set_config('request.jwt.claims', json_build_object('sub','bb0a0c39-ab2e-4a48-9601-c2fda3b17ec9','role','authenticated')::text, true);
+select set_config('request.jwt.claims', json_build_object('sub',(select uid from pg_temp.usuarios where rol='operario'),'role','authenticated')::text, true);
 set local role authenticated;
 insert into pg_temp.recuento select 'antes','operario','teso_conciliacion', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_conciliacion x;
 insert into pg_temp.recuento select 'antes','operario','teso_cuentas', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_cuentas x;
@@ -63,7 +71,7 @@ alter policy teso_movimientos_escribir on public.teso_movimientos
   with check ((select public.es_admin()) and not public.teso_cuenta_ajena(cuenta_id));
 alter policy teso_terceros_admin on public.teso_terceros using ((select public.es_admin())) with check ((select public.es_admin()));
 
-select set_config('request.jwt.claims', json_build_object('sub','aec24e15-8bc0-4bce-abd6-9294ed695ea3','role','authenticated')::text, true);
+select set_config('request.jwt.claims', json_build_object('sub',(select uid from pg_temp.usuarios where rol='admin'),'role','authenticated')::text, true);
 set local role authenticated;
 insert into pg_temp.recuento select 'despues','admin','teso_conciliacion', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_conciliacion x;
 insert into pg_temp.recuento select 'despues','admin','teso_cuentas', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_cuentas x;
@@ -73,7 +81,7 @@ insert into pg_temp.recuento select 'despues','admin','teso_terceros', count(*),
 insert into pg_temp.recuento select 'despues','admin','v_conciliacion_propuestas', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.v_conciliacion_propuestas x;
 insert into pg_temp.recuento select 'despues','admin','v_inicio_bandeja', sum(n), sum(hashtext(tipo||n)::bigint) from public.v_inicio_bandeja;
 reset role;
-select set_config('request.jwt.claims', json_build_object('sub','0b9311e2-f589-4374-ae77-28ea21b31b72','role','authenticated')::text, true);
+select set_config('request.jwt.claims', json_build_object('sub',(select uid from pg_temp.usuarios where rol='jefe'),'role','authenticated')::text, true);
 set local role authenticated;
 insert into pg_temp.recuento select 'despues','jefe','teso_conciliacion', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_conciliacion x;
 insert into pg_temp.recuento select 'despues','jefe','teso_cuentas', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_cuentas x;
@@ -83,7 +91,7 @@ insert into pg_temp.recuento select 'despues','jefe','teso_terceros', count(*), 
 insert into pg_temp.recuento select 'despues','jefe','v_conciliacion_propuestas', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.v_conciliacion_propuestas x;
 insert into pg_temp.recuento select 'despues','jefe','v_inicio_bandeja', sum(n), sum(hashtext(tipo||n)::bigint) from public.v_inicio_bandeja;
 reset role;
-select set_config('request.jwt.claims', json_build_object('sub','a1a89f66-d76c-4200-8897-b605586b2ccb','role','authenticated')::text, true);
+select set_config('request.jwt.claims', json_build_object('sub',(select uid from pg_temp.usuarios where rol='presupuestos'),'role','authenticated')::text, true);
 set local role authenticated;
 insert into pg_temp.recuento select 'despues','presupuestos','teso_conciliacion', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_conciliacion x;
 insert into pg_temp.recuento select 'despues','presupuestos','teso_cuentas', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_cuentas x;
@@ -93,7 +101,7 @@ insert into pg_temp.recuento select 'despues','presupuestos','teso_terceros', co
 insert into pg_temp.recuento select 'despues','presupuestos','v_conciliacion_propuestas', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.v_conciliacion_propuestas x;
 insert into pg_temp.recuento select 'despues','presupuestos','v_inicio_bandeja', sum(n), sum(hashtext(tipo||n)::bigint) from public.v_inicio_bandeja;
 reset role;
-select set_config('request.jwt.claims', json_build_object('sub','bb0a0c39-ab2e-4a48-9601-c2fda3b17ec9','role','authenticated')::text, true);
+select set_config('request.jwt.claims', json_build_object('sub',(select uid from pg_temp.usuarios where rol='operario'),'role','authenticated')::text, true);
 set local role authenticated;
 insert into pg_temp.recuento select 'despues','operario','teso_conciliacion', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_conciliacion x;
 insert into pg_temp.recuento select 'despues','operario','teso_cuentas', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.teso_cuentas x;
@@ -103,7 +111,6 @@ insert into pg_temp.recuento select 'despues','operario','teso_terceros', count(
 insert into pg_temp.recuento select 'despues','operario','v_conciliacion_propuestas', count(*), coalesce(sum(hashtext(x::text)::bigint),0) from public.v_conciliacion_propuestas x;
 insert into pg_temp.recuento select 'despues','operario','v_inicio_bandeja', sum(n), sum(hashtext(tipo||n)::bigint) from public.v_inicio_bandeja;
 reset role;
-select set_config('request.jwt.claims', json_build_object('sub','aec24e15-8bc0-4bce-abd6-9294ed695ea3','role','authenticated')::text, true);
 do $$
 declare d int; a int;
 begin
@@ -111,7 +118,6 @@ begin
   select count(*) into d from pg_temp.recuento a join pg_temp.recuento b on b.rol=a.rol and b.obj=a.obj and b.fase='despues'
    where a.fase='antes' and a.n is not distinct from b.n and a.h is not distinct from b.h;
   if a <> 28 or d <> a then raise exception 'PRUEBA_FALLO: % de % recuentos iguales', d, a; end if;
-  -- el admin sigue viendo MARES y el jefe sigue sin verlo
   if not exists (select 1 from pg_temp.recuento where fase='despues' and rol='admin' and obj='teso_gastos' and n>0) then raise exception 'PRUEBA_FALLO admin sin gastos'; end if;
   raise notice 'PRUEBA_OK_TODO (% recuentos iguales)', d;
 end $$;
