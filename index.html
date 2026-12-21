@@ -3937,7 +3937,7 @@ A.ficharDeshacer = () => {
 const ficharPendEncolarYa = () => { if (ficharPend) ficharPendGuardar(ficharPend); };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') ficharPendEncolarYa(); });
 window.addEventListener('pagehide', ficharPendEncolarYa);
-/* --- Fichar a toda la cuadrilla (S8, etapa211) ---
+/* --- Fichar a toda la cuadrilla (S8, etapa217) ---
    El jefe ficha entrada o salida a toda la cuadrilla de la obra de hoy en un
    toque. Cuadrilla = cuadrilla_hoy(obra) en el servidor: planificados hoy en la
    obra; si no hay plan, quienes ficharon el último día en ella. Lista previa con
@@ -3948,7 +3948,7 @@ A.cuadrillaAbrir = async (obraId) => {
   const oid = obraId || obraDeHoy() || obraPropuesta();
   V.sheet = { tipo: 'cuadrilla', obraId: oid, cargando: true, cuadrilla: [], origen: null, tipoF: 'entrada', marcados: {} }; render();
   let filas = [];
-  if (oid && navigator.onLine) { try { const r = await supabase.rpc('cuadrilla_hoy', { p_obra: oid }); if (!r.error) filas = r.data || []; } catch (e) { /* sin la etapa211: lista completa */ } }
+  if (oid && navigator.onLine) { try { const r = await supabase.rpc('cuadrilla_hoy', { p_obra: oid }); if (!r.error) filas = r.data || []; } catch (e) { /* sin la etapa217: lista completa */ } }
   const s = V.sheet; if (!s || s.tipo !== 'cuadrilla') return;
   s.cuadrilla = filas.map((f) => (S.users.find((u) => u.empId === f.empleado_id) || {}).id).filter((id) => id && equipo().some((u) => u.id === id));
   s.origen = s.cuadrilla.length ? filas[0].origen : null;

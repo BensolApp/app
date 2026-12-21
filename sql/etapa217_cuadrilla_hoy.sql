@@ -1,4 +1,4 @@
--- etapa211_cuadrilla_hoy (S8 · «Fichar a toda la cuadrilla», MEM-021)
+-- etapa217_cuadrilla_hoy (S8 · «Fichar a toda la cuadrilla», MEM-021)
 -- Qué hace: función public.cuadrilla_hoy(p_obra) para el jefe de obra: devuelve quién forma
 --   la cuadrilla de esa obra HOY, para fichar a todos en un toque (la app enseña la lista con
 --   casillas y cada fichaje entra en la cola local con su id).
@@ -10,7 +10,7 @@
 -- Seguridad: SECURITY DEFINER (el jefe no ve la planificación de otros por RLS), con guarda:
 --   solo es_jefe() o es_admin(), que vea la obra (ve_obra) y de una marca suya. Devuelve solo
 --   id y nombre. EXECUTE solo para authenticated (anon y public, revocado).
--- Bajada: etapa211_cuadrilla_hoy_down.sql
+-- Bajada: etapa217_cuadrilla_hoy_down.sql
 create or replace function public.cuadrilla_hoy(p_obra uuid)
 returns table (empleado_id uuid, nombre text, origen text)
 language plpgsql stable security definer
@@ -46,4 +46,4 @@ begin
 end $$;
 revoke all on function public.cuadrilla_hoy(uuid) from public, anon;
 grant execute on function public.cuadrilla_hoy(uuid) to authenticated;
-comment on function public.cuadrilla_hoy(uuid) is 'Cuadrilla de hoy de una obra (plan de hoy; si no, quienes ficharon el último día en ella). etapa211.';
+comment on function public.cuadrilla_hoy(uuid) is 'Cuadrilla de hoy de una obra (plan de hoy; si no, quienes ficharon el último día en ella). etapa217.';

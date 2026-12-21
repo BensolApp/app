@@ -1,4 +1,4 @@
--- Prueba de etapa211 (BEGIN … ROLLBACK, no deja rastro). Necesita etapa211 aplicada.
+-- Prueba de etapa217 (BEGIN … ROLLBACK, no deja rastro). Necesita etapa217 aplicada.
 --   1) anon no puede ejecutarla; 2) un operario (no jefe) recibe 'No autorizado';
 --   3) un jefe recibe la cuadrilla planificada hoy en una obra de prueba (2 personas, origen 'plan');
 --   4) sin plan, devuelve quienes ficharon el último día en esa obra (origen 'ultimo_dia');
@@ -16,7 +16,7 @@ begin
      and not exists (select 1 from public.fichajes f where f.empleado_id = e.id and f.salida is null) order by e.id limit 1;
   select e.id into v_b from public.empleados e where e.activo and private.marca_empleado(e.id) = 'BENSOL' and e.id not in (v_jefe.id, v_a) order by e.id limit 1;
   if v_jefe.id is null or v_op.id is null or v_b is null then raise exception 'FALLO: faltan empleados de prueba'; end if;
-  insert into public.obras (nombre, marca, numero) values ('PRUEBA etapa211', 'BENSOL', (select coalesce(max(numero), 0) + 1000 from public.obras)) returning id into v_obra;
+  insert into public.obras (nombre, marca, numero) values ('PRUEBA etapa217', 'BENSOL', (select coalesce(max(numero), 0) + 1000 from public.obras)) returning id into v_obra;
   insert into public.obra_empleados (obra_id, empleado_id) values (v_obra, v_jefe.id);
   -- 2) operario
   perform set_config('request.jwt.claims', json_build_object('sub', v_op.user_id, 'role', 'authenticated')::text, true);
@@ -38,6 +38,6 @@ begin
   select count(*), count(*) filter (where origen = 'plan') into n, m from public.cuadrilla_hoy(v_obra);
   reset role;
   if n <> 2 or m <> 2 then raise exception 'FALLO: plan de hoy (% / %)', n, m; end if;
-  raise notice 'etapa211 OK';
+  raise notice 'etapa217 OK';
 end $$;
 rollback;
