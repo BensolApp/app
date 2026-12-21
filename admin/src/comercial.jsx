@@ -28,8 +28,9 @@ const SEL_OP = '*, empresa:crm_empresas(id,nombre), contacto:crm_contactos(id,no
 const cargarOps = () => leerTodo(() => supabase.from('crm_oportunidades').select(SEL_OP).eq('marca', marcaActiva()).order('creado_en', { ascending: false }).order('id'));
 const cargarEmpresas = () => leerTodo(() => supabase.from('crm_empresas').select('id,nombre,segmento,telefono,email,telefono_norm,email_norm,web,municipio,n_comunidades,prioridad,estado,proximo_seguimiento,notas').eq('marca', marcaActiva()).order('nombre').order('id'));
 
-// Bajas RGPD (A7): teléfonos y correos excluidos (crm_exclusiones, normalizados por la base). Quien está aquí no se
-// llama ni se escribe: se marca «Baja» y se quitan los enlaces de llamar y escribir.
+// Bajas RGPD (A7): teléfonos y correos excluidos (crm_exclusiones, normalizados por la base). Quien está aquí no recibe
+// comunicaciones comerciales: se marca «Baja» y se quitan los enlaces de llamar y escribir, salvo en una oportunidad
+// abierta que pidió la propia persona (Ficha, «pidio»).
 const cargarExclusiones = () => leerTodo(() => supabase.from('crm_exclusiones').select('id,email_norm,telefono_norm,empresa,motivo,canal,at').eq('marca', marcaActiva()).order('at', { ascending: false }).order('id'));
 const juegoBajas = (exc) => new Set((exc || []).flatMap((x) => [x.email_norm && 'e:' + x.email_norm, x.telefono_norm && 't:' + x.telefono_norm]).filter(Boolean));
 const deBaja = (bajas, x) => !!x && ((!!x.email_norm && bajas.has('e:' + x.email_norm)) || (!!x.telefono_norm && bajas.has('t:' + x.telefono_norm)));
@@ -38,6 +39,21 @@ const MOTIVOS_BAJA = { baja: 'Baja (no quiere comunicaciones)', queja: 'Queja', 
 // Vencida: «nuevo» sin contactar más de 24 h, o presupuesto fuera de plazo tras agendar o hacer la visita.
 export const vencida = (o, ahora = Date.now()) => (o.etapa === 'nuevo' && ahora - new Date(o.creado_en).getTime() > H24)
   || (['visita_agendada', 'visitado'].includes(o.etapa) && !!o.presupuesto_limite && o.presupuesto_limite < hoyIso());
+// Avisos de seguimiento (S10, INF-007 D07/D08): respuesta nueva del mismo contacto (novedad_at, la pone la base y se borra
+// al cambiar de etapa o con «Atendida»), próxima fecha cumplida, y contactado o presupuesto enviado hace más de
+// DIAS_SIN_RESPUESTA días sin próxima fecha futura. Mismo criterio en la Edge crm-resumen.
+export const DIAS_SIN_RESPUESTA = 7;
+const abierta = (o) => !['ganado', 'perdido'].includes(o.etapa);
+export const seguimiento = (o, hoy = hoyIso()) => abierta(o) && !!o.proxima_fecha && o.proxima_fecha <= hoy;
+export const sinRespuesta = (o, ahora = Date.now()) => {
+  const t = o.etapa === 'presupuesto_enviado' ? o.presupuesto_enviado_at : o.etapa === 'contactado' ? o.contactado_at : null;
+  return !!t && !o.proxima_fecha && ahora - new Date(t).getTime() > DIAS_SIN_RESPUESTA * H24;
+};
+// Aviso principal de una oportunidad (orden de prioridad), '' si no necesita nada
+export const avisoOp = (o) => (vencida(o) ? 'vencida' : abierta(o) && o.novedad_at ? 'novedad' : seguimiento(o) ? 'seguimiento'
+  : abierta(o) && sinRespuesta(o) ? 'sin_respuesta' : o.etapa === 'nuevo' ? 'nueva' : '');
+const AVISOS = { vencida: ['ko', 'Vencida'], novedad: ['in', 'Respuesta nueva'], seguimiento: ['av', 'Seguimiento'], sin_respuesta: ['av', `Sin respuesta +${DIAS_SIN_RESPUESTA} días`], nueva: ['in', 'Nueva'] };
+const ORDEN_AVISO = Object.keys(AVISOS);
 const fechaHora = (t) => (t ? new Date(t).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
 const aLocal = (t) => { if (!t) return ''; const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const deLocal = (v) => (v ? new Date(v).toISOString() : null);
@@ -206,8 +222,8 @@ function Bandeja() {
   const [busy, setBusy] = useState(false);
   const cargar = () => cargarOps().then(setOps).catch((e) => setError(msg(e)));
   useEffect(() => { cargar(); }, []);
-  const filas = useMemo(() => ops && ops.filter((o) => o.etapa === 'nuevo' || vencida(o))
-    .sort((a, b) => (vencida(b) - vencida(a)) || String(a.creado_en).localeCompare(String(b.creado_en))), [ops]);
+  const filas = useMemo(() => ops && ops.filter((o) => avisoOp(o))
+    .sort((a, b) => (ORDEN_AVISO.indexOf(avisoOp(a)) - ORDEN_AVISO.indexOf(avisoOp(b))) || String(a.creado_en).localeCompare(String(b.creado_en))), [ops]);
   const o = filas && filas.find((x) => x.id === sel);
   const edita = puede('comercial', 'editar');
   const contactado = async () => {
@@ -215,25 +231,32 @@ function Bandeja() {
     try { await moverEtapa(o, 'contactado'); setAviso(`${o.codigo} pasa a «contactado».`); await cargar(); } catch (e) { setError(msg(e)); }
     setBusy(false);
   };
+  const atendida = async () => {
+    setBusy(true); setError('');
+    try { await actualizar('crm_oportunidades', o.id, { novedad_at: null }); setAviso(`${o.codigo}: respuesta atendida.`); await cargar(); } catch (e) { setError(msg(e)); }
+    setBusy(false);
+  };
   const nV = filas ? filas.filter((x) => vencida(x)).length : 0;
+  const nS = filas ? filas.filter((x) => ['novedad', 'seguimiento', 'sin_respuesta'].includes(avisoOp(x))).length : 0;
   return (
     <>
       <header class="cab">
-        <div><h1>Bandeja de entradas</h1><span class="sub">Oportunidades nuevas y vencidas (sin contactar en 24 h o presupuesto fuera de plazo)</span></div>
+        <div><h1>Bandeja de entradas</h1><span class="sub">Nuevas, vencidas (sin contactar en 24 h o presupuesto fuera de plazo), respuestas nuevas del mismo contacto y seguimientos (próxima fecha cumplida o sin respuesta en {DIAS_SIN_RESPUESTA} días)</span></div>
         {puede('comercial', 'crear') && <button class="btn btn-pri" onClick={() => setDialogo('nueva')}>Nueva oportunidad</button>}
       </header>
       {filas && <div class="tarjetas tarjetas-com">
         <Kpi e="En la bandeja" v={filas.length} />
         <Kpi e="Vencidas" v={nV} aviso={nV > 0} nota={nV ? 'atender primero' : 'al día'} />
+        <Kpi e="Seguimientos" v={nS} aviso={nS > 0} nota={nS ? 'respuestas y fechas' : 'al día'} />
         <Kpi e="Nuevas hoy" v={filas.filter((x) => String(x.creado_en).slice(0, 10) === hoyIso()).length} />
       </div>}
       {error && <div class="aviso aviso-error" role="alert">{error}</div>}
       {aviso && <div class="aviso aviso-ok" role="status">{aviso}</div>}
       <Dividido>
-        <TablaPro id="crm-bandeja" filas={filas} sel={sel} onSel={setSel} vacio="Bandeja al día: no hay oportunidades nuevas ni vencidas."
+        <TablaPro id="crm-bandeja" filas={filas} sel={sel} onSel={setSel} vacio="Bandeja al día: no hay oportunidades nuevas, vencidas ni seguimientos pendientes."
           pie={filas && `${filas.length} ${filas.length === 1 ? 'oportunidad' : 'oportunidades'}`}
           cols={[
-            { id: 'estado', t: 'Estado', f: (x) => (vencida(x) ? <Estado tono="ko">Vencida</Estado> : <Estado tono="in">Nueva</Estado>), v: (x) => (vencida(x) ? 'Vencida' : 'Nueva'), cls: 'c-gasto', agrupar: true },
+            { id: 'estado', t: 'Estado', f: (x) => { const [t, e] = AVISOS[avisoOp(x)]; return <Estado tono={t}>{e}</Estado>; }, v: (x) => AVISOS[avisoOp(x)][1], cls: 'c-ancha', agrupar: true },
             { id: 'codigo', t: 'Código', f: (x) => x.codigo, v: (x) => x.codigo, cls: 'c-cod' },
             { id: 'titulo', t: 'Edificio', f: (x) => <div class="trunc" title={nombreOp(x)}>{nombreOp(x)}</div>, v: nombreOp },
             { id: 'municipio', t: 'Municipio', f: (x) => x.municipio, v: (x) => x.municipio, cls: 'c-numero', agrupar: true, oculta: true },
@@ -241,6 +264,7 @@ function Bandeja() {
             { id: 'contacto', t: 'Contacto', f: (x) => <div class="trunc">{(x.contacto && x.contacto.nombre) || '—'}</div>, v: (x) => x.contacto && x.contacto.nombre, cls: 'c-media' },
             { id: 'telefono', t: 'Teléfono', f: (x) => x.contacto && x.contacto.telefono, v: (x) => x.contacto && x.contacto.telefono, cls: 'c-numero', oculta: true },
             { id: 'etapa', t: 'Etapa', f: (x) => ETAPA[x.etapa], v: (x) => ETAPA[x.etapa], cls: 'c-media', oculta: true },
+            { id: 'proxima', t: 'Próxima', f: (x) => <span class={seguimiento(x) ? 'falta' : ''} title={x.proxima_accion || ''}>{fecha(x.proxima_fecha)}</span>, v: (x) => x.proxima_fecha, cls: 'c-fecha', oculta: true },
             { id: 'entrada', t: 'Entrada', f: (x) => <span title={fechaHora(x.creado_en)}>{hace(x.creado_en)}</span>, v: (x) => x.creado_en, cls: 'c-numero' },
           ]} />
         <aside class="detalle" aria-label="Oportunidad seleccionada">
@@ -255,10 +279,13 @@ function Bandeja() {
               <Dato k="Administrador">{o.empresa && o.empresa.nombre}</Dato>
               <Dato k="Entrada">{fechaHora(o.creado_en)}</Dato>
               <Dato k="Etapa">{ETAPA[o.etapa]}{o.presupuesto_limite && o.etapa !== 'nuevo' ? ` · presupuesto antes del ${fecha(o.presupuesto_limite)}` : ''}</Dato>
+              {(o.proxima_fecha || o.proxima_accion) && <Dato k="Próxima acción">{[fecha(o.proxima_fecha), o.proxima_accion].filter(Boolean).join(' · ')}</Dato>}
             </div>
-            {o.contacto && o.contacto.baja_at && <div class="aviso aviso-error">Contacto dado de baja (RGPD) el {fecha(o.contacto.baja_at)}: no enviar comunicaciones.</div>}
+            {o.novedad_at && <div class="aviso aviso-confirmar">Nueva entrada del mismo contacto ({hace(o.novedad_at)}): mira el historial de la ficha.</div>}
+            {o.contacto && o.contacto.baja_at && <div class="aviso aviso-error">Contacto dado de baja (RGPD) el {fecha(o.contacto.baja_at)}: atender solo lo que ha pedido, sin comunicaciones comerciales.</div>}
             <div class="acciones">
               {edita && o.etapa === 'nuevo' && <button class="btn btn-pri" disabled={busy} onClick={contactado}>Pasar a contactado</button>}
+              {edita && o.novedad_at && abierta(o) && <button class="btn btn-pri" disabled={busy} onClick={atendida}>Atendida</button>}
               {edita && <button class="btn btn-sec" disabled={busy} onClick={() => setDialogo({ op: o, etapa: 'visita_agendada' })}>Agendar visita</button>}
               {edita && <button class="btn btn-sec" disabled={busy} onClick={() => setDialogo({ op: o, etapa: 'perdido' })}>Descartar…</button>}
               <a class="btn btn-sec" href={`#/comercial/oportunidad/${o.id}`}>Abrir ficha</a>
@@ -322,7 +349,8 @@ function Embudo() {
                       <span class="chip">{ORIGENES[o.origen]}</span>
                       {o.importe_estimado != null && <b class="num">{eur(o.importe_estimado)}</b>}
                     </div>
-                    {vencida(o) && <Estado tono="ko">{o.etapa === 'nuevo' ? 'Sin contactar +24 h' : 'Presupuesto fuera de plazo'}</Estado>}
+                    {vencida(o) ? <Estado tono="ko">{o.etapa === 'nuevo' ? 'Sin contactar +24 h' : 'Presupuesto fuera de plazo'}</Estado>
+                      : ['novedad', 'seguimiento', 'sin_respuesta'].includes(avisoOp(o)) && <Estado tono={AVISOS[avisoOp(o)][0]}>{AVISOS[avisoOp(o)][1]}</Estado>}
                     {o.visita_at && o.etapa === 'visita_agendada' && <div class="sub">Visita: {fechaHora(o.visita_at)}</div>}
                     {edita && <select class="kanban-mover" aria-label={`Mover ${o.codigo} a otra etapa`} value="" onChange={(e) => mover(o, e.target.value)}>
                       <option value="">Mover a…</option>{ETAPAS.filter(([e]) => e !== o.etapa).map(([e, et]) => <option value={e}>{et}</option>)}</select>}
@@ -400,6 +428,12 @@ function Ficha({ id }) {
   }, 'Baja registrada: el contacto queda excluido de comunicaciones.');
   const ctBaja = !!ct && (!!ct.baja_at || deBaja(bajas, ct));
   const empBaja = deBaja(bajas, o.empresa);
+  // Regla única de bajas (S10): la baja impide comunicaciones comerciales, no atender lo que la persona pide después
+  // de darse de baja (oportunidad abierta que entró por web, llamada IA o correo después de la baja, o actividad
+  // «Ha vuelto a pedir» posterior). Entonces se puede llamar/escribir, con aviso.
+  const tBaja = ct && ct.baja_at ? new Date(ct.baja_at).getTime() : null;
+  const pidio = abierta(o) && tBaja != null && ((['web', 'email', 'llamada_ia'].includes(o.origen) && new Date(o.creado_en).getTime() >= tBaja)
+    || acts.some((a) => a.tipo !== 'cambio_etapa' && (a.texto || '').startsWith('Ha vuelto a pedir') && new Date(a.at).getTime() >= tBaja));
   // A6: presupuesto Marès (fila en presupuestos, marca MARES, sin cliente). Precios provisionales hasta que Benjamín
   // fije precios, coeficientes, IVA y mínimo; el importe se registra a mano y la etapa se pasa a «Presupuesto enviado».
   const crearPresupuesto = () => hacer(async () => { await leer(supabase.rpc('crm_crear_presupuesto', { p_oportunidad: o.id })); }, 'Presupuesto Marès creado y enlazado.');
@@ -410,6 +444,8 @@ function Ficha({ id }) {
       <div class="ficha-cab">
         <div class="cab"><div><span class="sub">{o.codigo} · {ORIGENES[o.origen]}</span><h1>{nombreOp(o)}</h1></div>
           <Estado tono={vencida(o) ? 'ko' : TONO[o.etapa]}>{ETAPA[o.etapa]}{vencida(o) ? ' · vencida' : ''}</Estado>
+          {['novedad', 'seguimiento', 'sin_respuesta'].includes(avisoOp(o)) && <Estado tono={AVISOS[avisoOp(o)][0]}>{AVISOS[avisoOp(o)][1]}</Estado>}
+          {edita && o.novedad_at && abierta(o) && <button class="btn btn-sec btn-peq" disabled={busy} onClick={() => hacer(() => actualizar('crm_oportunidades', o.id, { novedad_at: null }), 'Respuesta atendida.')}>Atendida</button>}
           {edita && <select class="ficha-etapa" aria-label="Cambiar etapa" value="" onChange={(e) => { const et = e.target.value; if (!et) return; if (pideDatos(et)) setDialogo({ etapa: et }); else hacer(() => moverEtapa(o, et), `Etapa: ${ETAPA[et].toLowerCase()}.`); }}>
             <option value="">Cambiar etapa…</option>{ETAPAS.filter(([e]) => e !== o.etapa).map(([e, t]) => <option value={e}>{t}</option>)}</select>}
         </div>
@@ -464,16 +500,16 @@ function Ficha({ id }) {
 
         <section class="detalle">
           <h2>Contacto</h2>
-          {ctBaja && <div class="aviso aviso-error">Baja RGPD{ct.baja_at ? ` el ${fecha(ct.baja_at)}` : ''}: no llamar ni enviar comunicaciones comerciales.</div>}
+          {ctBaja && <div class="aviso aviso-error">Baja RGPD{ct.baja_at ? ` el ${fecha(ct.baja_at)}` : ''}: {pidio ? 'ha pedido presupuesto él mismo; atender solo esta solicitud, sin comunicaciones comerciales.' : 'no llamar ni enviar comunicaciones comerciales.'}</div>}
           <fieldset disabled={busy || (ct ? !edita : !(crea && edita))} class="sin-borde">
             <label class="campo"><span class="etq">Nombre</span><input value={c.nombre} onInput={pc('nombre')} /></label>
             <div class="dos"><label class="campo"><span class="etq">Teléfono</span><input type="tel" value={c.telefono} onInput={pc('telefono')} /></label>
               <label class="campo"><span class="etq">Correo</span><input type="email" value={c.email} onInput={pc('email')} /></label></div>
             <div class="acciones">
               {(ct ? edita : crea && edita) && <button class="btn btn-sec" disabled={ct ? !Object.keys(cambiosC).length : !(c.nombre.trim() || c.telefono.trim() || c.email.trim())} onClick={guardarContacto}>{ct ? 'Guardar contacto' : 'Añadir contacto'}</button>}
-              {ct && ct.telefono && (ctBaja ? <button type="button" class="btn btn-sec" disabled title="Contacto de baja (RGPD)">Llamar</button>
+              {ct && ct.telefono && (ctBaja && !pidio ? <button type="button" class="btn btn-sec" disabled title="Contacto de baja (RGPD)">Llamar</button>
                 : <a class="btn btn-sec" href={`tel:${ct.telefono.replace(/\s/g, '')}`}>Llamar</a>)}
-              {ct && ct.email && (ctBaja ? <button type="button" class="btn btn-sec" disabled title="Contacto de baja (RGPD)">Escribir</button>
+              {ct && ct.email && (ctBaja && !pidio ? <button type="button" class="btn btn-sec" disabled title="Contacto de baja (RGPD)">Escribir</button>
                 : <a class="btn btn-sec" href={`mailto:${ct.email}`}>Escribir</a>)}
               {ct && !ctBaja && crea && edita && <button class="btn btn-ter" disabled={!ct.email_norm && !ct.telefono_norm} title={!ct.email_norm && !ct.telefono_norm ? 'Sin teléfono ni correo que excluir' : 'Excluir de comunicaciones (RGPD)'} onClick={() => setDialogo({ baja: true })}>Baja RGPD</button>}
             </div>
@@ -548,6 +584,7 @@ function Administradores({ foco }) {
           pie={filas && `${filas.length} de ${emps.length}`}
           cols={[
             { id: 'nombre', t: 'Nombre', f: (x) => <div class="trunc" title={x.nombre}>{deBaja(bajas, x) && <span class="chip chip-ko">Baja</span>} {x.nombre}</div>, v: (x) => x.nombre },
+            { id: 'baja', t: 'Baja RGPD', f: (x) => (deBaja(bajas, x) ? 'Sí' : ''), v: (x) => (deBaja(bajas, x) ? 'Sí' : 'No'), cls: 'c-corta', agrupar: true },
             { id: 'segmento', t: 'Segmento', f: (x) => SEGMENTOS[x.segmento], v: (x) => SEGMENTOS[x.segmento], cls: 'c-numero', agrupar: true, oculta: true },
             { id: 'municipio', t: 'Municipio', f: (x) => x.municipio, v: (x) => x.municipio, cls: 'c-numero', agrupar: true },
             { id: 'prioridad', t: 'Prior.', f: (x) => PRIORIDADES[x.prioridad] || '—', v: (x) => ({ alta: 1, media: 2, baja: 3 }[x.prioridad] || 9), cls: 'c-corta', agrupar: true },
@@ -835,8 +872,8 @@ function Gastos({ gastos, recargar }) {
 // ---------- 7. Bajas RGPD (crm_exclusiones, A7) ----------
 // Lista de teléfonos y correos excluidos de toda comunicación comercial de Marès y alta manual. La base normaliza el
 // dato (mismo criterio que los contactos) y marca la baja en los contactos con ese teléfono o correo (también en los
-// que se creen después). Las entradas por llamada IA o correo de un excluido solo dejan constancia (sin contenido) y
-// no crean oportunidad; el formulario web sí la crea (lo pide la propia persona), con el contacto marcado de baja.
+// que se creen después). Regla única (S10, etapa215): si la propia persona vuelve a pedir (web, llamada IA o correo) se
+// crea o actualiza la oportunidad con el aviso «ha vuelto a pedir»; el contacto sigue de baja para campañas.
 function Bajas() {
   const vacio = { email: '', telefono: '', empresa: '', motivo: 'baja', canal: 'manual' };
   const [exc, setExc] = useState(null);
@@ -866,7 +903,7 @@ function Bajas() {
   const filas = (exc || []).filter((x) => !t || `${x.email_norm || ''} ${x.telefono_norm || ''} ${x.empresa || ''}`.toLowerCase().includes(t));
   return (
     <>
-      <header class="cab"><div><h1>Bajas RGPD</h1><span class="sub">Teléfonos y correos a los que no se llama ni se escribe. Sus llamadas a la IA y sus correos a info@ no crean oportunidad; si piden presupuesto por la web, sí, con el contacto marcado de baja.</span></div></header>
+      <header class="cab"><div><h1>Bajas RGPD</h1><span class="sub">Teléfonos y correos a los que no se envían comunicaciones comerciales. Si la propia persona vuelve a pedir presupuesto (web, llamada IA o correo), se crea la oportunidad con el aviso «ha vuelto a pedir» y se atiende solo esa solicitud.</span></div></header>
       {crea && <form class="form-gasto" onSubmit={guardar} aria-label="Nueva baja">
         <label class="campo"><span class="etq">Correo</span><input type="email" value={f.email} onInput={p('email')} /></label>
         <label class="campo"><span class="etq">Teléfono</span><input type="tel" value={f.telefono} onInput={p('telefono')} /></label>
