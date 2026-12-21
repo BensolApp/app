@@ -42,10 +42,12 @@ const leerRuta = () => {
 // P1 (etapa192): módulo de permisos de cada ruta. Sin módulo (null): solo Administración
 // (Panel y Bandeja son de caja y de aprobar; Documentos mezcla datos personales; Ajustes, siempre).
 const MODULO = { inicio: null, bandeja: null, documentos: null, ajustes: null, obra: 'obras', certificaciones: 'certificaciones', semana: 'planificacion', planificacion: 'planificacion', compras: 'facturas', facturacion: 'facturas', tesoreria: 'tesoreria', personal: 'personal', informes: 'informes' };
-const moduloDe = (mod, vista) => (mod === 'facturacion' && vista === 'impuestos' ? 'contabilidad' : mod in MODULO ? MODULO[mod] : 'tesoreria');
+// Impuestos (303/111/115) y Tesorería › Previsión: solo Administración en P1 (sin ver todo, las cifras saldrían incompletas).
+const moduloDe = (mod, vista) => ((mod === 'facturacion' && vista === 'impuestos') || (mod === 'tesoreria' && vista === 'prevision') ? null : mod in MODULO ? MODULO[mod] : 'tesoreria');
 // Los documentos laborales y los fichajes (con su GPS) siguen solo para Administración aunque se vea Personal.
 const permitido = (mod, vista) => esAdmin() || (moduloDe(mod, vista) != null && puede(moduloDe(mod, vista)) && !(mod === 'personal' && ['documentos', 'fichajes', 'registro'].includes(vista))
-  && !(mod === 'compras' && !puede('facturas', 'ver_costes')));   // Compras (facturas recibidas y gastos) son costes
+  && !(mod === 'compras' && !puede('facturas', 'ver_costes'))
+  && !(moduloDe(mod, vista) === 'planificacion' && !puede('obras')));   // Planificación no abre las obras: exige además «ver obras»   // Compras (facturas recibidas y gastos) son costes
 const hashPermitido = (h) => { if (!h || h[0] !== '#') return true; const [mod = 'inicio', vista = ''] = rutaNueva(h).replace(/^#\/?/, '').split('/'); return permitido(mod || 'inicio', vista); };
 // Menú lateral agrupado por áreas (R0, BEN-SIS-MEM-015 §3). Mismos módulos y rutas que antes.
 const MENU = [
@@ -207,6 +209,7 @@ export function App() {
   const libre = permitido(ruta.mod, ruta.vista);
   let grupo = '';
   const menu = MENU.map((m) => ({ ...m, grupo: (grupo = m.grupo || grupo) })).filter((m) => permitido(m.mod, m.h.split('/')[2] || ''));
+  if (!menu.length) return <Aviso titulo="Sin acceso al panel">Tus permisos no abren ningún módulo del panel (por ejemplo, Planificación necesita además «ver obras»). Pídelo a Administración.<a class="btn btn-sec" href="/">Volver a la app</a></Aviso>;
 
   return (
     <div class="marco">

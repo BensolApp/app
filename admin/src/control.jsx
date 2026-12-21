@@ -29,6 +29,7 @@ export async function cargarCola(base) {
 
 // Aceptar o rechazar en bloque (Control horario y Bandeja): una llamada por fichaje; devuelve el resumen.
 export async function validarFichajes(ids, validar, comentario) {
+  if (!esAdmin()) return 'Solo Administración.';   // P1: sin administración, solo lectura
   let ok = 0; const fallos = [];
   for (const id of ids) {
     const r = await supabase.rpc('validar_fichaje', { p_id: id, p_validar: validar, p_comentario: comentario || null });

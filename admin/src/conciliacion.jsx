@@ -4,7 +4,7 @@
 //    (teso_conciliar_lote / teso_factura_a_gasto) que vuelve a comprobarlo todo en el servidor.
 //  Sin obra (D5, etapa151): líneas de gasto sin obra ni «Estructura / general»; asignación en bloque.
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { supabase, teso, MARCA } from './datos.js';
+import { supabase, teso, MARCA, esAdmin } from './datos.js';
 import { eur, fecha, nombreObra, porId } from './util.js';
 import { Esqueleto } from './comun.jsx';
 
@@ -68,6 +68,7 @@ function ColaGastos({ base, gastos, props, busy, setBusy, hecho, setAviso }) {
   // Solo cuenta lo marcado que sigue en la cola con propuesta.
   const vivos = filas.filter((g) => marcados.has(g.id) && mejor.has(g.id));
   const aceptar = async (ids) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     const pares = ids.map((id) => mejor.get(id)).filter(Boolean);
     if (!pares.length || busy) return;
     if (pares.length > 1 && !confirmar) { setConfirmar(true); setAviso(`¿Enlazar ${pares.length} gastos con su movimiento (${eur(ids.reduce((a, id) => a + pendienteDe(filas.find((g) => g.id === id)), 0))})? Pulsa otra vez «Confirmar». Todo o nada: el servidor lo vuelve a comprobar.`); return; }
@@ -119,6 +120,7 @@ function ColaGastos({ base, gastos, props, busy, setBusy, hecho, setAviso }) {
 // Factura revisada sin gasto (fila de v_facturas_sin_gasto) → enlazar con el gasto propuesto o crear su gasto
 // con obra (o general con motivo) y categoría. La usan esta cola y la ficha de la factura en Compras (R5).
 export async function pasarAGasto(f, c, enlazar) {
+  if (!esAdmin()) return null;   // P1: sin administración, solo lectura
   if (!enlazar) {
     const falta = teso.faltaImputacion({ obra_id: c.obra, motivo_general: c.motivo, categoria: c.categoria });
     if (falta) throw new Error(teso.AVISO_IMPUTACION[falta].replace(' de cada línea', ''));
@@ -133,6 +135,7 @@ function ColaFacturas({ base, facs, busy, setBusy, hecho, setAviso }) {
   const de = (f) => form[f.factura_id] || { obra: f.imputacion === teso.GENERAL ? teso.GENERAL : f.obra_id || '', categoria: f.categoria || '', motivo: f.motivo_general || '' };
   const pon = (f, k, v) => setForm({ ...form, [f.factura_id]: { ...de(f), [k]: v } });
   const pasar = async (f, enlazar) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     if (busy) return;
     setBusy(true); setAviso('');
     try { const txt = await pasarAGasto(f, de(f), enlazar); await hecho(txt); } catch (e) { setAviso(e.message); }
@@ -184,6 +187,7 @@ export function SinObra({ base, recargar }) {
   const marcar = (id) => setMarcados((m) => { const n = new Set(m); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const todos = () => setMarcados((m) => (m.size === lineas.length ? new Set() : new Set(lineas.map((l) => l.id))));
   const asignar = async () => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     if (busy || !marcados.size) return;
     setBusy(true); setAviso('');
     try {

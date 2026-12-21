@@ -455,6 +455,7 @@ function Presupuesto({ id, m, recargar }) {
   const total = (filas || []).filter(vigente).reduce((a, x) => a + (importe(x) || 0), 0);
   const hojaP = useMemo(() => filasPres(filas || []), [filas]);
   const hacer = async (fn, ok) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     setBusy(true); setAviso(''); setHecho('');
     try { const r = await fn(); setHecho(ok(r)); await cargar(); recargar(); } catch (e) { setAviso(msg(e)); }
     setBusy(false);
@@ -494,6 +495,7 @@ function FichaPartida({ p, busy, hacer }) {
   const [obj, setObj] = useState(p.coste_objetivo ?? '');
   const [ref, setRef] = useState('');
   const guardarObj = (e) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     e.preventDefault();
     const v = String(obj).trim() === '' ? null : Number(String(obj).replace(',', '.'));
     if (v != null && !(v >= 0)) return;
@@ -706,6 +708,7 @@ function Certificaciones({ id, m, recargar }) {
   useEffect(() => { cargar(); }, [id]);
   useEffect(() => { if (d && !d.certs.some((c) => c.id === sel)) setSel((d.certs[d.certs.length - 1] || {}).id || null); }, [d]);
   const hacer = async (fn, ok) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     setBusy(true); setAviso(''); setHecho('');
     try { const r = await fn(); setHecho(ok(r)); await cargar(); recargar(); } catch (e) { setAviso(msg(e)); }
     setBusy(false);
@@ -976,6 +979,7 @@ function Emitida({ c, d, factura, busy, hacer }) {
   const rect = Number(c.importe_actual) < 0;
   const lineas = d.lineas.filter((l) => l.certificacion_id === c.id);
   const facturar = (e) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     e.preventDefault();
     hacer(() => leer(supabase.rpc('certificacion_facturar', { p_cert: c.id, p_serie: f.serie.trim(), p_numero: f.numero.trim(), p_fecha: f.fecha, p_tipo_iva: Number(f.iva), p_vencimiento: f.vencimiento || null, p_motivo: rect ? f.motivo.trim() || null : null })),
       () => (rect ? 'Factura rectificativa creada.' : 'Factura creada.'));
@@ -1061,7 +1065,7 @@ function Documentos({ id }) {
   useEffect(() => {
     Promise.all([
       leer(supabase.from('obra_documentos').select('id,tipo,proveedor,fecha,nota,ruta,nombre,bytes,creado_en').eq('obra_id', id).order('fecha', { ascending: false })),
-      leer(supabase.from('obra_documentos_importes').select('id,importe').eq('obra_id', id)).catch(() => []),
+      veCostes() ? leer(supabase.from('obra_documentos_importes').select('id,importe').eq('obra_id', id)).catch(() => []) : [],
     ]).then(([d, imp]) => { const m = new Map(imp.map((x) => [x.id, x.importe])); setFilas(d.map((x) => ({ ...x, importe: m.get(x.id) ?? null }))); })
       .catch((e) => { setAviso(msg(e)); setFilas([]); });
   }, [id]);
@@ -1087,7 +1091,7 @@ function Documentos({ id }) {
             { id: 'tipo', t: 'Tipo', f: (x) => DOC_TIPOS[x.tipo] || 'Documento', v: (x) => DOC_TIPOS[x.tipo] || 'Documento', agrupar: true, cls: 'c-numero' },
             { id: 'doc', t: 'Documento', f: (x) => <div class="trunc">{x.nombre || x.nota || 'Sin nombre'}</div>, v: (x) => x.nombre || x.nota },
             { id: 'prov', t: 'Proveedor', f: (x) => <div class="trunc">{x.proveedor}</div>, v: (x) => x.proveedor, agrupar: true },
-            { id: 'importe', t: 'Importe', f: (x) => eur(x.importe), v: (x) => n(x.importe), cls: 'num c-imp', suma: true },
+            { id: 'importe', t: 'Importe', f: (x) => eur(x.importe), v: (x) => n(x.importe), cls: 'num c-imp', suma: true, coste: true },
             { id: 'tam', t: 'Tamaño', f: (x) => tamano(x.bytes), v: (x) => x.bytes, cls: 'num c-numero', oculta: true },
             { id: 'abrir', t: '', f: (x) => <button class="btn btn-sec btn-peq" onClick={(e) => { e.stopPropagation(); abrir(x); }}>Abrir</button>, v: () => '', cls: 'c-numero' },
           ]} />

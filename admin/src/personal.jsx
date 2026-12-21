@@ -109,6 +109,7 @@ export function Personal({ foco, vista, base, sel, setSel }) {
   const marcar = (id) => setMarcados((m) => { const n = new Set(m); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   const enviarGps = async () => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     if (!confirmarGps) { setConfirmarGps(true); return; }
     setConfirmarGps(false); setBusy(true);
     try { const r = await funcion('geo_recordar', { enviar: true }); setAviso(`Aviso GPS enviado a ${r.enviados}.${r.sin_correo.length ? ' Sin correo: ' + r.sin_correo.join(', ') + '.' : ''}${r.errores.length ? ' Fallaron: ' + r.errores.join(', ') + '.' : ''}`); }
@@ -310,6 +311,7 @@ function PendientesFirma({ alCambiar }) {
     } catch (e) { if (w) w.close(); setError('No se pudo abrir: ' + e.message); }
   };
   const contrafirmar = async (x) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     if (!firma) return;
     setBusy(true); setError('');
     try {
@@ -379,6 +381,7 @@ function SubirPdf({ para, nombre, cerrar }) {
   const [error, setError] = useState('');
   const [hechos, setHechos] = useState([]);           // ya enviados: un reintento no los repite
   const subir = async () => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     if (!archivo || !titulo.trim()) { setError('Falta el PDF o el título.'); return; }
     if (archivo.type !== 'application/pdf') { setError('El archivo tiene que ser un PDF.'); return; }
     setBusy(true); setError('');
@@ -417,6 +420,7 @@ function EntregarEpi({ emp, nombre, cat, cerrar }) {
   // Clave de la entrega: la misma en cada reintento, así la RPC no duplica nada (etapa148).
   const [lote] = useState(() => crypto.randomUUID());
   const guardar = async () => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     const ls = lineas.filter((l) => l.epi_id);
     if (!ls.length) { setError('Añade al menos un equipo.'); return; }
     setBusy(true); setError('');

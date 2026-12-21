@@ -4,9 +4,12 @@
 --   U: operario de BENSOL (con acceso también a Marès) con SOLO «ver obras» en BENSOL.
 --   C: operario de BENSOL con «ver obras» y «ver_costes obras» en BENSOL.
 --   J: encargado (jefe) de BENSOL con «ver obras», asignado solo a la obra X1 (no a X2).
---   P: operario de BENSOL con «ver personal».
+--   P: operario de BENSOL con «ver personal».   PL: operario con solo «ver planificacion».
+--   T1: operario con «ver tesoreria».   T2: operario con «ver» y «ver_costes» de tesorería.
 --   W: operario de BENSOL sin permisos.   A: el administrador real de BENSOL.
--- Storage obra-docs: se sube y se borra un PDF ficticio dentro de la transacción (se deshace con el ROLLBACK).
+-- Storage obra-docs: se suben y se borran PDF ficticios dentro de la transacción (se deshace con el ROLLBACK); en X2 hay
+-- un documento «otro» y una «factura» ficticios para probar la lectura con y sin ver_costes.
+-- Previsiones: dos ficticias (una de nóminas y otra de alquiler) para probar el filtro de personal.
 -- Ejecutar entero como postgres (SQL editor o execute_sql). Si algo falla sale «FALLO …»; si todo pasa, acaba con
 -- el error PRUEBA_OK_TODO (que también deshace la transacción).
 begin;
@@ -67,6 +70,15 @@ begin
   reset role; perform set_config('request.jwt.claims', '', true);
   return n;
 end $f$;
+-- Qué archivos de obra-docs/<obra>/ ve cada uno (por nombre)
+create function pg_temp.p1_lectura(ids jsonb) returns jsonb language plpgsql as $f$
+declare r jsonb := '{}'; k text;
+begin
+  foreach k in array array['u', 'j', 'c', 'w', 'a'] loop
+    r := r || jsonb_build_object(k, pg_temp.p1_ver_docs((ids->>k)::uuid, ids->>'x2'));
+  end loop;
+  return r;
+end $f$;
 -- Lo que puede hacer cada uno en storage (subir y borrar en X1 y X2, y archivos que ve en X1)
 create function pg_temp.p1_storage(ids jsonb) returns jsonb language plpgsql as $f$
 declare r jsonb := '{}'; k text; x text;
@@ -82,6 +94,7 @@ end $f$;
 
 do $antes$
 declare u uuid := gen_random_uuid(); c uuid := gen_random_uuid(); w uuid := gen_random_uuid(); j uuid := gen_random_uuid(); pp uuid := gen_random_uuid();
+  t1 uuid := gen_random_uuid(); t2 uuid := gen_random_uuid(); pl uuid := gen_random_uuid();
   a uuid; x1 text; x2 text; ej uuid; ids jsonb;
 begin
   select e.user_id into a from public.empleados e where e.marca = 'BENSOL' and e.rol = 'admin' and e.activo is not false and e.fecha_baja is null and e.user_id is not null limit 1;
@@ -92,10 +105,14 @@ begin
     (c, 'prueba192-c@example.invalid', 'authenticated', 'authenticated'),
     (w, 'prueba192-w@example.invalid', 'authenticated', 'authenticated'),
     (j, 'prueba192-j@example.invalid', 'authenticated', 'authenticated'),
-    (pp, 'prueba192-p@example.invalid', 'authenticated', 'authenticated');
+    (pp, 'prueba192-p@example.invalid', 'authenticated', 'authenticated'),
+    (t1, 'prueba192-t1@example.invalid', 'authenticated', 'authenticated'),
+    (t2, 'prueba192-t2@example.invalid', 'authenticated', 'authenticated'),
+    (pl, 'prueba192-pl@example.invalid', 'authenticated', 'authenticated');
   insert into public.empleados (nombre, rol, marca, user_id) values
     ('PRUEBA etapa192 U', 'operario', 'BENSOL', u), ('PRUEBA etapa192 C', 'operario', 'BENSOL', c), ('PRUEBA etapa192 W', 'operario', 'BENSOL', w),
-    ('PRUEBA etapa192 P', 'operario', 'BENSOL', pp);
+    ('PRUEBA etapa192 P', 'operario', 'BENSOL', pp), ('PRUEBA etapa192 T1', 'operario', 'BENSOL', t1),
+    ('PRUEBA etapa192 T2', 'operario', 'BENSOL', t2), ('PRUEBA etapa192 PL', 'operario', 'BENSOL', pl);
   insert into public.empleados (nombre, rol, marca, user_id) values ('PRUEBA etapa192 J', 'jefe', 'BENSOL', j) returning id into ej;
   select o.id::text into x1 from public.obras o where o.marca::text = 'BENSOL' order by o.numero limit 1;
   select o.id::text into x2 from public.obras o where o.marca::text = 'BENSOL' and o.id::text <> x1 order by o.numero limit 1;
@@ -106,11 +123,21 @@ begin
   insert into public.obras (nombre, numero, marca) values ('PRUEBA etapa192 obra de Marès', 99192, 'MARES');
   insert into public.usuario_permisos (user_id, marca, modulo, accion) values
     (u, 'BENSOL', 'obras', 'ver'), (c, 'BENSOL', 'obras', 'ver'), (c, 'BENSOL', 'obras', 'ver_costes'),
-    (j, 'BENSOL', 'obras', 'ver'), (pp, 'BENSOL', 'personal', 'ver');
-  ids := json_build_object('u', u, 'c', c, 'w', w, 'a', a, 'j', j, 'p', pp, 'x1', x1, 'x2', x2)::jsonb;
+    (j, 'BENSOL', 'obras', 'ver'), (pp, 'BENSOL', 'personal', 'ver'),
+    (t1, 'BENSOL', 'tesoreria', 'ver'), (t2, 'BENSOL', 'tesoreria', 'ver'), (t2, 'BENSOL', 'tesoreria', 'ver_costes'),
+    (pl, 'BENSOL', 'planificacion', 'ver');
+  -- documentos ficticios en X2: uno «otro» y una «factura», con su archivo
+  insert into public.obra_documentos (obra_id, tipo, ruta, nombre) values
+    (x2::uuid, 'otro', x2 || '/prueba192-otro.pdf', 'PRUEBA etapa192 otro'), (x2::uuid, 'factura', x2 || '/prueba192-factura.pdf', 'PRUEBA etapa192 factura');
+  insert into storage.objects (bucket_id, name) values ('obra-docs', x2 || '/prueba192-otro.pdf'), ('obra-docs', x2 || '/prueba192-factura.pdf');
+  -- previsiones ficticias: una de nóminas (nunca se ve sin administración) y otra de alquiler
+  insert into public.teso_previsiones (marca, concepto, importe, fecha) values
+    ('BENSOL', 'PRUEBA etapa192 Nóminas de diciembre', -100, current_date), ('BENSOL', 'PRUEBA etapa192 Alquiler nave', -100, current_date);
+  ids := json_build_object('u', u, 'c', c, 'w', w, 'a', a, 'j', j, 'p', pp, 't1', t1, 't2', t2, 'pl', pl, 'x1', x1, 'x2', x2)::jsonb;
   perform set_config('p1.ids', ids::text, true);
   perform set_config('p1.antes', json_build_object('u', pg_temp.p1_contar(u), 'c', pg_temp.p1_contar(c), 'w', pg_temp.p1_contar(w), 'a', pg_temp.p1_contar(a),
-    'p', pg_temp.p1_contar(pp), 'storage', pg_temp.p1_storage(ids))::text, true);
+    'p', pg_temp.p1_contar(pp), 't1', pg_temp.p1_contar(t1), 't2', pg_temp.p1_contar(t2), 'pl', pg_temp.p1_contar(pl),
+    'storage', pg_temp.p1_storage(ids), 'lectura', pg_temp.p1_lectura(ids))::text, true);
   raise notice 'Antes: %', current_setting('p1.antes');
 end
 $antes$;
@@ -132,12 +159,13 @@ $antes$;
 --
 -- INVENTARIO (pantallas del ERP admin/src/*.jsx → tablas, vistas y RPC que leen)
 -- Módulo «obras» (Obras, ficha de obra):
---   obras ............................ NUEVA p1_ver (obras o planificacion)
+--   obras ............................ NUEVA p1_ver (solo «ver obras»; Planificación exige además «ver obras»)
 --   obra_capitulos, obra_fases, obra_partidas: heredan (su SELECT es EXISTS(obras)); precio y coste_objetivo de
 --     obra_partidas siguen sin permiso de columna para authenticated (etapa116) [COSTE, no se abre]
 --   obra_partidas_precios, obra_documentos_importes: vistas definer con ve_costes() (rol) [COSTE, sin cambios]
 --   obra_empleados ................... NUEVA p1_ver (equipo de la obra)
---   obra_documentos .................. NUEVA p1_ver (importe sin permiso de columna, etapa116)
+--   obra_documentos .................. NUEVA p1_ver; los de tipo factura, albarán o recibo [COSTE] exigen ver_costes
+--                                      (importe sin permiso de columna, etapa116)
 --   obra_presupuesto_versiones ....... NUEVA p1_ver [COSTE: total_coste] → exige ver_costes
 --   teso_gasto_lineas (gastos por obra) NUEVA p1_ver [COSTE] → obras ver+ver_costes, o facturas ver+ver_costes;
 --     fuera las de gastos de terceros de personal
@@ -152,21 +180,25 @@ $antes$;
 --   facturas_emitidas ................ NUEVA (facturas o contabilidad)
 --   teso_cobros_emitidas ............. NUEVA (v_emitida_cobro hereda)
 --   facturas_recibidas ............... NUEVA [COSTE] → ver+ver_costes (facturas o contabilidad)
---   teso_gastos ...................... NUEVA [COSTE] → facturas ver+ver_costes; fuera terceros de personal
+--   teso_gastos ...................... NUEVA [COSTE] → facturas ver+ver_costes, u obras ver+ver_costes si el gasto
+--                                      tiene alguna línea en una obra; fuera terceros de personal
 --   teso_terceros .................... NUEVA (facturas, tesoreria o contabilidad); fuera trabajadores y socios [PERSONAL]
 --   v_factura_pago, v_facturas_sin_gasto, v_libro_emitidas_aeat: invoker, heredan
 --   teso_conciliacion: sin cambios (solo Administración) → Tesorería › Conciliación vacía
 -- Módulo «contabilidad» (Facturación › Impuestos): facturas_emitidas, facturas_recibidas (+ver_costes);
---   v_borrador_303/111/115 heredan
+--   v_borrador_303/111/115 heredan. En el front, Impuestos sigue solo para Administración (cifras incompletas).
 -- Módulo «tesoreria» (Tesorería y bancos):
 --   teso_cuentas ..................... NUEVA, solo cuentas de empresa (las de socio son [PERSONAL])
---   teso_movimientos ................. NUEVA, sin cuentas ajenas de socio y sin tipos de personal
+--   teso_movimientos ................. NUEVA [COSTE] → tesoreria ver+ver_costes; solo cuentas de empresa
+--                                      (private.p1_cuenta_empresa) y sin tipos de personal
 --                                      (nomina, personal, adelanto, prestamo_a_socio, devolucion_socio, sin tipo)
---   teso_previsiones ................. NUEVA
+--   teso_previsiones ................. NUEVA [COSTE] → tesoreria ver+ver_costes; fuera las de nóminas, personal y
+--                                      socios (por concepto). En el front, Previsión sigue solo para Administración.
 --   v_inicio_caja, v_prevision_tesoreria: invoker, heredan (teso_saldos_terceros sigue solo Administración)
 --   teso_reglas, teso_importaciones, teso_pgc_*: configuración, solo Administración (sin cambios)
 -- Módulo «planificacion» (Semana, Gantt, Carga, Mano de obra):
---   planificacion .................... NUEVA; obras (ver arriba); obra_fases hereda; v_gantt_fases y
+--   planificacion .................... NUEVA; la tabla obras NO se abre por Planificación (el módulo exige además
+--                                      «ver obras» en el front); obra_fases hereda; v_gantt_fases y
 --   v_carga_persona heredan; planificacion_copiar_semana/obra_fijar_linea_base: es_admin() (sin cambios)
 -- Módulo «personal» (Personal y RRHH):
 --   fichajes [PERSONAL: lat/lng, lugar, distancias GPS]: SIN política nueva → «Fichajes por revisar» y
@@ -179,11 +211,15 @@ $antes$;
 --   los listados enlazan a pantallas de otros módulos y heredan sus permisos.
 -- Módulos «presupuestos» y «ajustes»: sin pantalla de lectura en el ERP para no administradores (sin cambios).
 -- Panel (v_inicio_*), Bandeja (v_inicio_bandeja) y Documentos: solo Administración en el front.
--- Storage, bucket obra-docs: lectura con «ver obras» (p1_ver_obra_docs). Subir y borrar (obra_docs_insert y
---   obra_docs_delete) se basaban en EXISTS(obras) con la RLS del usuario: al abrir obras con p1_ver_obras, un
---   encargado con «ver obras» podría subir o borrar en todas las obras. Se rehacen igual pero con
---   private.p1_obra_de_antes(), que comprueba el acceso de antes de P1 (ve_obra + marca del usuario) sin pasar
---   por la RLS. No hay política UPDATE en obra-docs (no cambia).
+-- Storage, bucket obra-docs: obra_docs_select, obra_docs_insert y obra_docs_delete se basaban en EXISTS(obras) con
+--   la RLS del usuario: al abrir obras con p1_ver_obras, un encargado con «ver obras» leería, subiría o borraría en
+--   todas las obras. Se rehacen igual pero con private.p1_obra_de_antes(), que comprueba el acceso de antes de P1
+--   (ve_obra + marca del usuario) sin pasar por la RLS. La lectura con «ver obras» va aparte (p1_ver_obra_docs) y
+--   los archivos de factura, albarán o recibo exigen además ver_costes. No hay política UPDATE en obra-docs.
+-- Otras políticas antiguas que leen tablas abiertas en P1 (revisadas en pg_policies, 21/12):
+--   obra_capitulos_select, obra_fases_select, obra_partidas_select: EXISTS(obras) → heredan la lectura (buscado);
+--     sus INSERT/UPDATE/DELETE no usan obras. teso_conciliacion_escribir y teso_cobros_emitidas_insert/update/delete
+--     leen teso_movimientos pero van tras es_admin(): no heredan nada. Ninguna otra usa estas tablas.
 
 -- Ayudas (security definer, solo lectura): ¿el tercero / gasto es de personal (trabajador o socio)?
 create or replace function private.p1_tercero_personal(p uuid)
@@ -195,14 +231,38 @@ create or replace function private.p1_gasto_personal(p uuid)
 as $$ select exists (select 1 from public.teso_gastos g where g.id = p and private.p1_tercero_personal(g.tercero_id)) $$;
 revoke all on function private.p1_tercero_personal(uuid), private.p1_gasto_personal(uuid) from public, anon;
 grant execute on function private.p1_tercero_personal(uuid), private.p1_gasto_personal(uuid) to authenticated;
+-- ¿La cuenta es de empresa? ¿El gasto tiene alguna línea en una obra? ¿El archivo de obra-docs es un documento sin
+-- costes (tipo «otro»)? ¿Acceso a la obra como antes de P1? ¿Marca de la obra de una carpeta de obra-docs?
+create or replace function private.p1_cuenta_empresa(p uuid)
+ returns boolean language sql stable security definer set search_path to ''
+as $$ select exists (select 1 from public.teso_cuentas c where c.id = p and c.tipo = 'empresa') $$;
+create or replace function private.p1_gasto_con_obra(p uuid)
+ returns boolean language sql stable security definer set search_path to ''
+as $$ select exists (select 1 from public.teso_gasto_lineas l where l.gasto_id = p and l.obra_id is not null) $$;
+create or replace function private.p1_doc_sin_costes(p text)
+ returns boolean language sql stable security definer set search_path to ''
+as $$ select exists (select 1 from public.obra_documentos d where d.ruta = p and d.tipo = 'otro') $$;
+create or replace function private.p1_marca_obra_txt(p text)
+ returns text language sql stable security definer set search_path to ''
+as $$ select o.marca::text from public.obras o where o.id::text = p $$;
+create or replace function private.p1_obra_de_antes(p text)
+ returns boolean language sql stable security definer set search_path to ''
+as $$ select exists (select 1 from public.obras o
+                      where o.id::text = p and public.ve_obra(o.id)
+                        and o.marca::text = any (private.marcas_usuario())) $$;
+revoke all on function private.p1_cuenta_empresa(uuid), private.p1_gasto_con_obra(uuid), private.p1_doc_sin_costes(text),
+  private.p1_marca_obra_txt(text), private.p1_obra_de_antes(text) from public, anon;
+grant execute on function private.p1_cuenta_empresa(uuid), private.p1_gasto_con_obra(uuid), private.p1_doc_sin_costes(text),
+  private.p1_marca_obra_txt(text), private.p1_obra_de_antes(text) to authenticated;
 
 -- obras
 create policy p1_ver_obras on public.obras as permissive for select to authenticated
-  using ((select private.puede('obras', 'ver', marca::text)) or (select private.puede('planificacion', 'ver', marca::text)));
+  using ((select private.puede('obras', 'ver', marca::text)));
 create policy p1_ver_obra_empleados on public.obra_empleados as permissive for select to authenticated
   using ((select private.puede('obras', 'ver', private.marca_obra(obra_id))));
 create policy p1_ver_obra_documentos on public.obra_documentos as permissive for select to authenticated
-  using ((select private.puede('obras', 'ver', private.marca_obra(obra_id))));
+  using ((select private.puede('obras', 'ver', private.marca_obra(obra_id)))
+     and (tipo = 'otro' or (select private.puede('obras', 'ver_costes', private.marca_obra(obra_id)))));
 create policy p1_ver_obra_presupuesto_versiones on public.obra_presupuesto_versiones as permissive for select to authenticated
   using ((select private.puede('obras', 'ver', private.marca_obra(obra_id)))
      and (select private.puede('obras', 'ver_costes', private.marca_obra(obra_id))));
@@ -231,7 +291,9 @@ create policy p1_ver_facturas_recibidas on public.facturas_recibidas as permissi
       or ((select private.puede('contabilidad', 'ver', marca::text)) and (select private.puede('contabilidad', 'ver_costes', marca::text))));
 create policy p1_ver_teso_gastos on public.teso_gastos as permissive for select to authenticated
   using (not (select private.p1_tercero_personal(tercero_id))
-     and (select private.puede('facturas', 'ver', marca::text)) and (select private.puede('facturas', 'ver_costes', marca::text)));
+     and (((select private.puede('facturas', 'ver', marca::text)) and (select private.puede('facturas', 'ver_costes', marca::text)))
+       or ((select private.puede('obras', 'ver', marca::text)) and (select private.puede('obras', 'ver_costes', marca::text))
+           and (select private.p1_gasto_con_obra(id)))));
 create policy p1_ver_teso_terceros on public.teso_terceros as permissive for select to authenticated
   using (empleado_id is null and tipo not in ('trabajador', 'socio')
      and ((select private.puede('facturas', 'ver', marca::text)) or (select private.puede('tesoreria', 'ver', marca::text))
@@ -241,12 +303,14 @@ create policy p1_ver_teso_terceros on public.teso_terceros as permissive for sel
 create policy p1_ver_teso_cuentas on public.teso_cuentas as permissive for select to authenticated
   using (tipo = 'empresa' and (select private.puede('tesoreria', 'ver', marca::text)));
 create policy p1_ver_teso_movimientos on public.teso_movimientos as permissive for select to authenticated
-  using (not public.teso_cuenta_ajena(cuenta_id)
+  using ((select private.p1_cuenta_empresa(cuenta_id))
      and tipo is not null and tipo not in ('nomina', 'personal', 'adelanto', 'prestamo_a_socio', 'devolucion_socio')
      and (tercero_id is null or not (select private.p1_tercero_personal(tercero_id)))
-     and (select private.puede('tesoreria', 'ver', private.marca_teso_cuenta(cuenta_id))));
+     and (select private.puede('tesoreria', 'ver', private.marca_teso_cuenta(cuenta_id)))
+     and (select private.puede('tesoreria', 'ver_costes', private.marca_teso_cuenta(cuenta_id))));
 create policy p1_ver_teso_previsiones on public.teso_previsiones as permissive for select to authenticated
-  using ((select private.puede('tesoreria', 'ver', marca::text)));
+  using (coalesce(concepto, '') !~* '(n[oó]mina|personal|socio|salario|sueldo|seguridad social|seguros sociales|finiquito|adelanto)'
+     and (select private.puede('tesoreria', 'ver', marca::text)) and (select private.puede('tesoreria', 'ver_costes', marca::text)));
 
 -- planificación
 create policy p1_ver_planificacion on public.planificacion as permissive for select to authenticated
@@ -256,21 +320,17 @@ create policy p1_ver_planificacion on public.planificacion as permissive for sel
 create policy p1_ver_epi_entregas on public.epi_entregas as permissive for select to authenticated
   using ((select private.puede('personal', 'ver', private.marca_empleado(empleado_id))));
 
--- storage obra-docs: leer con «ver obras»; subir y borrar, exactamente como antes de P1
-create or replace function private.p1_marca_obra_txt(p text)
- returns text language sql stable security definer set search_path to ''
-as $$ select o.marca::text from public.obras o where o.id::text = p $$;
-create or replace function private.p1_obra_de_antes(p text)
- returns boolean language sql stable security definer set search_path to ''
-as $$ select exists (select 1 from public.obras o
-                      where o.id::text = p and public.ve_obra(o.id)
-                        and o.marca::text = any (private.marcas_usuario())) $$;
-revoke all on function private.p1_marca_obra_txt(text), private.p1_obra_de_antes(text) from public, anon;
-grant execute on function private.p1_marca_obra_txt(text), private.p1_obra_de_antes(text) to authenticated;
-
+-- storage obra-docs: leer con «ver obras» (factura, albarán y recibo con ver_costes); select, subir y borrar de antes
 create policy p1_ver_obra_docs on storage.objects as permissive for select to authenticated
-  using (bucket_id = 'obra-docs' and (select private.puede('obras', 'ver', private.p1_marca_obra_txt((storage.foldername(name))[1]))));
+  using (bucket_id = 'obra-docs'
+     and (select private.puede('obras', 'ver', private.p1_marca_obra_txt((storage.foldername(name))[1])))
+     and ((select private.p1_doc_sin_costes(name))
+       or (select private.puede('obras', 'ver_costes', private.p1_marca_obra_txt((storage.foldername(name))[1])))));
 
+drop policy obra_docs_select on storage.objects;
+create policy obra_docs_select on storage.objects as permissive for select to authenticated
+  using ((bucket_id = 'obra-docs'::text) and (public.es_jefe() or public.es_presupuestos())
+         and private.p1_obra_de_antes((storage.foldername(name))[1]));
 drop policy obra_docs_insert on storage.objects;
 create policy obra_docs_insert on storage.objects as permissive for insert to authenticated
   with check ((bucket_id = 'obra-docs'::text) and (public.es_jefe() or public.es_presupuestos())
@@ -370,12 +430,17 @@ begin
     if not (st->>'j_subir_x1')::boolean or (st->>'j_borrar_x1')::int <> 1 then raise exception 'FALLO 10d: J ya no sube o borra en su obra'; end if;
     if not (st->>'a_subir_x2')::boolean or (st->>'a_borrar_x2')::int <> 1 then raise exception 'FALLO 10e: el administrador ya no sube o borra'; end if;
     raise notice 'OK 10: storage igual que antes (U no sube ni borra; J solo en su obra; el administrador en todas)';
-    -- 11 · leer documentos de obra con «ver obras» sí
-    insert into storage.objects (bucket_id, name) values ('obra-docs', x1 || '/prueba192-leer.pdf');
-    if pg_temp.p1_ver_docs(u, x1) <> (select count(*) from storage.objects where bucket_id = 'obra-docs' and name like x1 || '/%') then
-      raise exception 'FALLO 11: U no ve los documentos de la obra'; end if;
-    if pg_temp.p1_ver_docs(w, x1) <> 0 then raise exception 'FALLO 11b: W ve documentos de obra'; end if;
-    raise notice 'OK 11: con «ver obras» se leen los documentos de la obra; sin permiso, no';
+    -- 11 · leer documentos de obra (X2, donde J no está asignado): «otro» con «ver obras»; la factura, solo con ver_costes
+    declare le jsonb := pg_temp.p1_lectura(ids);
+    begin
+      raise notice 'Lectura X2 antes: % · después: %', antes->'lectura', le;
+      if (antes->'lectura'->>'u')::int <> 0 or (antes->'lectura'->>'j')::int <> 0 then raise exception 'FALLO 11: U o J ya leían X2 antes'; end if;
+      if (le->>'u')::int <> 1 or (le->>'j')::int <> 1 then raise exception 'FALLO 11b: con «ver obras» se leen % / % archivos de X2 (debe ser 1: el «otro»)', le->>'u', le->>'j'; end if;
+      if (le->>'c')::int <> 2 then raise exception 'FALLO 11c: con ver_costes se leen % (deben ser 2)', le->>'c'; end if;
+      if (le->>'w')::int <> 0 then raise exception 'FALLO 11d: sin permisos se leen documentos de obra'; end if;
+      if le->'a' is distinct from antes->'lectura'->'a' then raise exception 'FALLO 11e: al administrador le cambia la lectura'; end if;
+    end;
+    raise notice 'OK 11: documentos de obra: «otro» con «ver obras»; factura solo con ver_costes; sin permiso, nada; el administrador igual';
     -- 12 · «ver personal» (P): EPIs sí; fichajes (GPS) no
     perform set_config('request.jwt.claims', json_build_object('sub', p, 'role', 'authenticated')::text, true);
     execute 'set local role authenticated';
@@ -387,6 +452,49 @@ begin
     if (dp->>'epi_entregas')::bigint <> n_epi or (dp->>'documentos_laborales')::bigint <> (antes->'p'->>'documentos_laborales')::bigint then
       raise exception 'FALLO 12b: P ve % EPIs de % o le cambian los documentos laborales', dp->>'epi_entregas', n_epi; end if;
     raise notice 'OK 12: «ver personal» ve los EPIs (%) y no ve fichajes, latitud, longitud ni dirección', n_epi;
+  end;
+
+  -- 13 · tesorería: con «ver» solo, cuentas de empresa y nada de movimientos ni previsiones; con ver_costes, sin personal
+  declare d1 jsonb := pg_temp.p1_contar((ids->>'t1')::uuid); d2 jsonb := pg_temp.p1_contar((ids->>'t2')::uuid); t2 uuid := (ids->>'t2')::uuid;
+    n_emp bigint; n_mov bigint; n_prev bigint; n_mal bigint;
+  begin
+    select count(*) into n_emp from public.teso_cuentas where marca = 'BENSOL' and tipo = 'empresa';
+    select count(*) into n_mov from public.teso_movimientos m join public.teso_cuentas k on k.id = m.cuenta_id
+      where k.marca = 'BENSOL' and k.tipo = 'empresa' and m.tipo is not null
+        and m.tipo not in ('nomina', 'personal', 'adelanto', 'prestamo_a_socio', 'devolucion_socio')
+        and (m.tercero_id is null or not private.p1_tercero_personal(m.tercero_id));
+    select count(*) into n_prev from public.teso_previsiones where marca = 'BENSOL'
+      and coalesce(concepto, '') !~* '(n[oó]mina|personal|socio|salario|sueldo|seguridad social|seguros sociales|finiquito|adelanto)';
+    if (d1->>'teso_cuentas')::bigint <> n_emp or (d1->>'teso_movimientos')::bigint <> 0 or (d1->>'teso_previsiones')::bigint <> 0 then
+      raise exception 'FALLO 13: T1 ve % cuentas (de %), % movimientos y % previsiones', d1->>'teso_cuentas', n_emp, d1->>'teso_movimientos', d1->>'teso_previsiones'; end if;
+    if (d2->>'teso_movimientos')::bigint <> n_mov or (d2->>'teso_previsiones')::bigint <> n_prev or n_prev < 1 then
+      raise exception 'FALLO 13b: T2 ve % movimientos (de %) y % previsiones (de %)', d2->>'teso_movimientos', n_mov, d2->>'teso_previsiones', n_prev; end if;
+    perform set_config('request.jwt.claims', json_build_object('sub', t2, 'role', 'authenticated')::text, true);
+    execute 'set local role authenticated';
+    select (select count(*) from public.teso_movimientos m where m.tipo is null or m.tipo in ('nomina', 'personal', 'adelanto', 'prestamo_a_socio', 'devolucion_socio')
+              or not private.p1_cuenta_empresa(m.cuenta_id))
+         + (select count(*) from public.teso_previsiones where concepto ~* 'n[oó]mina')
+         + (select count(*) from public.teso_cuentas where tipo <> 'empresa') into n_mal;
+    reset role; perform set_config('request.jwt.claims', '', true);
+    if n_mal <> 0 then raise exception 'FALLO 13c: T2 ve % filas de personal o de socios', n_mal; end if;
+    raise notice 'OK 13: tesorería: «ver» solo cuentas de empresa (%); con ver_costes % movimientos y % previsiones, sin personal ni socios', n_emp, n_mov, n_prev;
+  end;
+
+  -- 14 · Planificación no abre la tabla obras
+  declare dpl jsonb := pg_temp.p1_contar((ids->>'pl')::uuid); n_plan bigint;
+  begin
+    select count(*) into n_plan from public.planificacion pl where private.marca_obra(pl.obra_id) = 'BENSOL';
+    if (dpl->>'obras')::bigint <> 0 or (dpl->>'v_gantt_fases')::bigint <> 0 then raise exception 'FALLO 14: «ver planificacion» abre % obras', dpl->>'obras'; end if;
+    if (dpl->>'planificacion')::bigint <> n_plan then raise exception 'FALLO 14b: PL ve % de % filas de planificación', dpl->>'planificacion', n_plan; end if;
+    raise notice 'OK 14: «ver planificacion» ve la planificación (%) y ninguna obra', n_plan;
+  end;
+
+  -- 15 · C (obras ver + ver_costes): ve los gastos con alguna línea en obra (pestaña Coste), sin los de personal
+  declare n_g bigint;
+  begin
+    select count(*) into n_g from public.teso_gastos g where g.marca = 'BENSOL' and private.p1_gasto_con_obra(g.id) and not private.p1_tercero_personal(g.tercero_id);
+    if (dc->>'teso_gastos')::bigint <> n_g then raise exception 'FALLO 15: C ve % gastos (de %)', dc->>'teso_gastos', n_g; end if;
+    raise notice 'OK 15: con «ver obras» + ver_costes se ven los % gastos con obra', n_g;
   end;
 
   raise exception 'PRUEBA_OK_TODO';

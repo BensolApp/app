@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { fr, teso, supabase, leer } from './datos.js';
+import { fr, teso, supabase, leer, esAdmin } from './datos.js';
 import { eur, fecha, trimestre, nombreObra, porId } from './util.js';
 import { Dato, EnlaceDrive, Dividido, Visor, urlVisor, useTeclas, Estado } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
@@ -127,6 +127,7 @@ function ImputarFactura({ f, base, recargar }) {
     leer(supabase.from('v_facturas_sin_gasto').select('*').eq('factura_id', f.id).limit(1)).then((r) => setFila(r[0] || null)).catch((e) => { setAviso('No se pudo comprobar: ' + e.message); setFila(null); });
   }, [f.id]);
   const pasar = async (enlazar) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     if (busy || !fila) return;
     setBusy(true); setAviso('');
     try { const txt = await pasarAGasto(fila, c, enlazar); await recargar(); setAviso(txt); } catch (e) { setAviso(e.message); }

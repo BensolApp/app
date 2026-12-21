@@ -3,7 +3,7 @@
 // en R6 a Facturación › Impuestos. Los borradores NO se presentan desde aquí: los revisa y
 // presenta la gestoría. Solo BENSOL (cada empresa lleva su propia contabilidad).
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { supabase, leer, MARCA } from './datos.js';
+import { supabase, leer, MARCA, esAdmin } from './datos.js';
 import { eur, fecha, hoyIso } from './util.js';
 import { Campo, Esqueleto, Dato } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
@@ -33,6 +33,7 @@ export function Prevision({ p, recargarP }) {
   };
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const guardar = async (e) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     e.preventDefault();
     const imp = Number(String(f.importe).replace(',', '.'));
     if (!f.concepto.trim() || !(imp > 0)) { setAviso('Pon concepto e importe mayor que 0.'); return; }
@@ -46,6 +47,7 @@ export function Prevision({ p, recargarP }) {
     setBusy(false);
   };
   const borrar = async () => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     setBusy(true);
     try { await leer(supabase.from('teso_previsiones').delete().eq('id', f.id)); setF(vacia()); setSel(null); await cargar(); } catch (er) { setAviso(msg(er)); }
     setBusy(false);

@@ -18,8 +18,9 @@ export function Tesoreria({ base, recargar, vista }) {
   const [p, setP] = useState(null);
   const [caja, setCaja] = useState(null);
   const [aviso, setAviso] = useState('');
+  // P1: la previsión es solo de Administración (sin todo el detalle, la cifra saldría incompleta)
   const cargarP = () => Promise.all([
-    leer(supabase.from('v_prevision_tesoreria').select('*').eq('marca', MARCA).order('dias')),
+    esAdmin() ? leer(supabase.from('v_prevision_tesoreria').select('*').eq('marca', MARCA).order('dias')) : [],
     leer(supabase.from('v_inicio_caja').select('cuenta_id,saldo,pendientes_n,pendientes_importe').eq('marca', MARCA)),
   ]).then(([a, b]) => { setP(a); setCaja(b); }).catch((e) => { setAviso('No se pudo cargar el saldo: ' + e.message); setP([]); setCaja([]); });
   useEffect(() => { cargarP(); }, []);
@@ -33,7 +34,7 @@ export function Tesoreria({ base, recargar, vista }) {
       </header>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       <div class="tarjetas tarjetas-2">
-        <Kpi href="#/tesoreria/prevision" e="Saldo hoy" v={p ? eur(hoy) : '…'} nota={caja ? `${caja.length} ${caja.length === 1 ? 'cuenta' : 'cuentas'} de BENSOL` : ''} />
+        {esAdmin() && <Kpi href="#/tesoreria/prevision" e="Saldo hoy" v={p ? eur(hoy) : '…'} nota={caja ? `${caja.length} ${caja.length === 1 ? 'cuenta' : 'cuentas'} de BENSOL` : ''} />}
         {(p || []).map((x) => (
           <Kpi href="#/tesoreria/prevision" e={`A ${x.dias} días`} v={eur(x.saldo_previsto)} aviso={Number(x.saldo_previsto) < 0} falta={Number(x.saldo_previsto) < 0}
             nota={`entra ${eur(x.entradas)} · sale ${eur(x.salidas)}${Number(x.de_ello_vencido) ? ` · de ello vencido ${eur(x.de_ello_vencido)}` : ''}`} />
@@ -41,7 +42,7 @@ export function Tesoreria({ base, recargar, vista }) {
         <Kpi href="#/tesoreria/movimientos" e="Sin clasificar" v={caja ? sinClas : '…'} aviso={sinClas > 0} nota={caja ? eur(sinClasImp) : ''} />
       </div>
       <nav class="pestanas pestanas-obra" aria-label="Tesorería y bancos">
-        {PESTANAS.map(([id, t]) => <a href={`#/tesoreria/${id}`} class={v === id ? 'on' : ''} aria-current={v === id ? 'page' : undefined}>{t}</a>)}
+        {PESTANAS.filter(([id]) => esAdmin() || id !== 'prevision').map(([id, t]) => <a href={`#/tesoreria/${id}`} class={v === id ? 'on' : ''} aria-current={v === id ? 'page' : undefined}>{t}</a>)}
       </nav>
       {v === 'conciliacion' ? <Conciliacion base={base} recargar={recargar} />
         : v === 'prevision' ? <Prevision p={p} recargarP={cargarP} />
@@ -439,6 +440,7 @@ function FichaTercero({ t, recargar, empleados }) {
   const [avisoEmp, setAvisoEmp] = useState('');
   const pon = (k) => (e) => setC({ ...c, [k]: e.target.value });
   const grabar = async (campos, setErr = setAviso) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     setBusy(true); setAviso(''); setAvisoEmp('');
     try { await teso.guardar(supabase, 'terceros', { id: t.id, ...campos }); await recargar(); }
     catch (e) { const k = Object.keys(ERR_IBAN).find((x) => String(e.message).includes(x)); setErr(k ? ERR_IBAN[k] : e.message); }

@@ -3,7 +3,7 @@
 // (motivo, autor y fecha). Exporta por trabajador y mes en CSV y PDF, y envía el PDF a «Mis documentos»
 // para que el trabajador firme el acuse (Edge Function firmas-laborales, doc_subir; la misma que Personal).
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { supabase } from './datos.js';
+import { supabase, esAdmin } from './datos.js';
 import { Esqueleto } from './comun.jsx';
 import { cargarJsPDF } from './personal.jsx';
 
@@ -112,6 +112,7 @@ export function RegistroJornada({ base }) {
   };
   // Envía a cada trabajador (sin repetir a quien ya lo tiene) su PDF para firmar el acuse.
   const enviar = async () => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     setBusy(true); setAviso('');
     const hechos = [], mal = [];
     for (const t of grupos.filter((x) => !estadoDoc(x.empleado_id))) {

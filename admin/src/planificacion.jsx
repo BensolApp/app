@@ -70,6 +70,7 @@ export function Gantt({ base, obra }) {
   const f = porId(ver.map((z) => ({ ...z, id: z.fase_id })), sel);
 
   const guardarFechas = async (id, inicio, fin) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     if (inicio && fin && fin < inicio) { setAviso('El fin no puede ser antes del inicio.'); return; }
     setAviso(''); setHecho('');
     try {
@@ -103,6 +104,7 @@ export function Gantt({ base, obra }) {
     return { left: (i - rango.a) * px, width: Math.max(px, (fn - i + 1) * px) };
   };
   const doFijar = async (obra) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     setAviso(''); setHecho('');
     try { const k = await leer(supabase.rpc('obra_fijar_linea_base', { p_obra: obra })); setHecho(`Línea base fijada en ${k} fases.`); setFijar(null); await cargar(); } catch (e) { setAviso(msg(e)); }
   };
