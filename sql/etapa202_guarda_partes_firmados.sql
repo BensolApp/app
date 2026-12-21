@@ -1,9 +1,11 @@
 -- etapa202_guarda_partes_firmados · guarda de partes firmados y auditoría de partes
 -- Un parte está cerrado si tiene firma o su estado es 'firmado' o 'enviado'.
 --  1) partes: disparador BEFORE UPDATE OR DELETE (private.guarda_parte_firmado). Parte cerrado:
---     - Administración de la marca del parte (private.es_admin_marca): puede cambiarlo y borrarlo.
---     - Resto: solo campos técnicos (drive_id, drive_at, actualizado_en, fuera_de_plan,
---       fuera_de_plan_revisado_at) y el paso de estado a 'enviado' (envío del parte por correo).
+--     - Administración de la marca del parte (private.es_admin_marca), antes y después del cambio:
+--       puede cambiarlo y borrarlo.
+--     - Resto: solo campos técnicos (actualizado_en, fuera_de_plan_revisado_at) y el paso de estado
+--       de 'guardado'/'firmado' a 'enviado' (envío del parte por correo).
+--       Drive (drive_id, drive_at) lo escribe solo el servidor (parte-drive con service_role).
 --       Cualquier otro campo (también estado, obra_id, autor_id, email_cliente) o el borrado: error 42501.
 --     - Procesos del servidor (service_role o conexión directa, sin usuario): sin cambios de comportamiento.
 --     Sustituye a partes_bloqueo_enviado (que cubría solo 'enviado' y algunos campos).
@@ -35,7 +37,7 @@ set search_path to ''
 as $$
   select case
     when coalesce(private.marca_obra(p_obra), private.marca_empleado(p_autor)) is null then coalesce(public.es_admin(), false)
-    else private.es_admin_marca(coalesce(private.marca_obra(p_obra), private.marca_empleado(p_autor)))
+    else coalesce(private.es_admin_marca(coalesce(private.marca_obra(p_obra), private.marca_empleado(p_autor))), false)
   end
 $$;
 
@@ -56,18 +58,19 @@ security definer
 set search_path to ''
 as $$
 declare
-  v_tecnicos constant text[] := array['drive_id', 'drive_at', 'actualizado_en', 'fuera_de_plan',
-                                      'fuera_de_plan_revisado_at', 'estado'];
+  v_tecnicos constant text[] := array['actualizado_en', 'fuera_de_plan_revisado_at', 'estado'];
 begin
   if not private.parte_cerrado(old.firma, old.estado)
      or private.proceso_servidor()
-     or private.admin_de_parte(old.obra_id, old.autor_id) then
+     or (private.admin_de_parte(old.obra_id, old.autor_id)
+         and (tg_op = 'DELETE' or private.admin_de_parte(new.obra_id, new.autor_id))) then
     return case when tg_op = 'DELETE' then old else new end;
   end if;
   if tg_op = 'DELETE' then
     raise exception 'Parte cerrado: solo Administración puede borrarlo' using errcode = '42501';
   end if;
-  if new.estado is distinct from old.estado and new.estado is distinct from 'enviado' then
+  if new.estado is distinct from old.estado
+     and not (new.estado = 'enviado' and coalesce(old.estado, 'guardado') in ('guardado', 'firmado')) then
     raise exception 'Parte cerrado: solo Administración puede cambiar su estado' using errcode = '42501';
   end if;
   if (to_jsonb(new) - v_tecnicos) is distinct from (to_jsonb(old) - v_tecnicos) then

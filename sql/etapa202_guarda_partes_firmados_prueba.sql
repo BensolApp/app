@@ -11,9 +11,11 @@ begin;
 -- etapa202_guarda_partes_firmados · guarda de partes firmados y auditoría de partes
 -- Un parte está cerrado si tiene firma o su estado es 'firmado' o 'enviado'.
 --  1) partes: disparador BEFORE UPDATE OR DELETE (private.guarda_parte_firmado). Parte cerrado:
---     - Administración de la marca del parte (private.es_admin_marca): puede cambiarlo y borrarlo.
---     - Resto: solo campos técnicos (drive_id, drive_at, actualizado_en, fuera_de_plan,
---       fuera_de_plan_revisado_at) y el paso de estado a 'enviado' (envío del parte por correo).
+--     - Administración de la marca del parte (private.es_admin_marca), antes y después del cambio:
+--       puede cambiarlo y borrarlo.
+--     - Resto: solo campos técnicos (actualizado_en, fuera_de_plan_revisado_at) y el paso de estado
+--       de 'guardado'/'firmado' a 'enviado' (envío del parte por correo).
+--       Drive (drive_id, drive_at) lo escribe solo el servidor (parte-drive con service_role).
 --       Cualquier otro campo (también estado, obra_id, autor_id, email_cliente) o el borrado: error 42501.
 --     - Procesos del servidor (service_role o conexión directa, sin usuario): sin cambios de comportamiento.
 --     Sustituye a partes_bloqueo_enviado (que cubría solo 'enviado' y algunos campos).
@@ -45,7 +47,7 @@ set search_path to ''
 as $$
   select case
     when coalesce(private.marca_obra(p_obra), private.marca_empleado(p_autor)) is null then coalesce(public.es_admin(), false)
-    else private.es_admin_marca(coalesce(private.marca_obra(p_obra), private.marca_empleado(p_autor)))
+    else coalesce(private.es_admin_marca(coalesce(private.marca_obra(p_obra), private.marca_empleado(p_autor))), false)
   end
 $$;
 
@@ -66,18 +68,19 @@ security definer
 set search_path to ''
 as $$
 declare
-  v_tecnicos constant text[] := array['drive_id', 'drive_at', 'actualizado_en', 'fuera_de_plan',
-                                      'fuera_de_plan_revisado_at', 'estado'];
+  v_tecnicos constant text[] := array['actualizado_en', 'fuera_de_plan_revisado_at', 'estado'];
 begin
   if not private.parte_cerrado(old.firma, old.estado)
      or private.proceso_servidor()
-     or private.admin_de_parte(old.obra_id, old.autor_id) then
+     or (private.admin_de_parte(old.obra_id, old.autor_id)
+         and (tg_op = 'DELETE' or private.admin_de_parte(new.obra_id, new.autor_id))) then
     return case when tg_op = 'DELETE' then old else new end;
   end if;
   if tg_op = 'DELETE' then
     raise exception 'Parte cerrado: solo Administración puede borrarlo' using errcode = '42501';
   end if;
-  if new.estado is distinct from old.estado and new.estado is distinct from 'enviado' then
+  if new.estado is distinct from old.estado
+     and not (new.estado = 'enviado' and coalesce(old.estado, 'guardado') in ('guardado', 'firmado')) then
     raise exception 'Parte cerrado: solo Administración puede cambiar su estado' using errcode = '42501';
   end if;
   if (to_jsonb(new) - v_tecnicos) is distinct from (to_jsonb(old) - v_tecnicos) then
@@ -171,6 +174,8 @@ begin
     format('update public.partes set email_cliente = %L where id = %L', 'otro@example.com', F),
     format('update public.partes set estado = %L where id = %L', 'guardado', F),
     format('update public.partes set firma = null, firmante = null where id = %L', F),
+    format('update public.partes set drive_id = %L where id = %L', 'otro', F),
+    format('update public.partes set fuera_de_plan = not coalesce(fuera_de_plan, false) where id = %L', F),
     format('update public.partes set fecha = fecha - 1 where id = %L', X),
     format('update public.partes set estado = %L where id = %L', 'guardado', X),
     format('update public.partes set firma = %L where id = %L', 'data:image/png;base64,BBBB', X),
@@ -191,10 +196,15 @@ begin
     end;
   end loop;
   -- campos técnicos y envío sí
-  update public.partes set drive_id = 'prueba', drive_at = now(), actualizado_en = now(), fuera_de_plan_revisado_at = now() where id = F;
+  update public.partes set actualizado_en = now(), fuera_de_plan_revisado_at = now() where id = F;
   get diagnostics n = row_count; if n <> 1 then raise exception 'FALLO: técnicos F (%)', n; end if;
   update public.partes set estado = 'enviado', actualizado_en = now() where id = F;
   get diagnostics n = row_count; if n <> 1 then raise exception 'FALLO: enviar F (%)', n; end if;
+  begin
+    update public.partes set estado = 'guardado' where id = F;
+    raise exception 'FALLO: Mario devolvió F de enviado a guardado';
+  exception when insufficient_privilege then null;
+  end;
   -- parte sin cerrar: editable entero
   update public.partes set descripcion = descripcion || ' x', email_cliente = 'cliente@example.com' where id = G;
   get diagnostics n = row_count; if n <> 1 then raise exception 'FALLO: editar G (%)', n; end if;
@@ -227,6 +237,10 @@ begin
 end $t$;
 reset role;
 
+-- Como servidor: un parte firmado pasa a anulado (para probar que no se reactiva).
+select set_config('request.jwt.claims', '', true);
+update public.partes set estado = 'anulado' where id = '3413cbee-22e8-4247-8231-8cb09a862702';
+
 -- ---- Presupuestos (ve la obra, no es autor) ----
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"a1a89f66-d76c-4200-8897-b605586b2ccb","role":"authenticated"}', true);
@@ -241,6 +255,11 @@ begin
   begin
     delete from public.partes where id = '1439dfcb-588b-4285-8182-1153ae17d394';
     raise exception 'FALLO: Presupuestos borró un parte firmado';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.partes set estado = 'enviado' where id = '3413cbee-22e8-4247-8231-8cb09a862702';
+    raise exception 'FALLO: Presupuestos sacó de anulado un parte firmado';
   exception when insufficient_privilege then null;
   end;
   update public.partes set fuera_de_plan_revisado_at = now() where id = '1439dfcb-588b-4285-8182-1153ae17d394';
