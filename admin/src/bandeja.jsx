@@ -15,9 +15,18 @@ export function Bandeja({ base }) {
   const [confirmar, setConfirmar] = useState(false);   // aceptar varios: segundo toque
   const [busy, setBusy] = useState(false);
   const [aviso, setAviso] = useState('');
-  const cargar = () => Promise.all([cargarBandeja(), cargarCola(base).catch(() => [])])
-    .then(([x, f]) => { setB(x.filter((i) => Number(i.n) > 0)); setFich(f); })
-    .catch((e) => { setAviso('No se pudo cargar la bandeja: ' + e.message); setB([]); });
+  const [fallos, setFallos] = useState([]);   // [bloque, motivo] de cada lectura que falló: nunca «Nada pendiente» si algo falló
+  const cargar = () => Promise.all([
+    cargarBandeja().then((x) => ({ x }), (e) => ({ e })),
+    cargarCola(base).then((f) => ({ f }), (e) => ({ e })),
+  ]).then(([r, c]) => {
+    // La cola de fichajes solo cuenta como fallo si hay fichajes pendientes (o no se sabe porque el resumen falló)
+    const hayFich = r.e || r.x.some((i) => i.tipo === 'fichajes' && Number(i.n) > 0);
+    setFallos([r.e && ['Resumen de pendientes', r.e.message], c.e && hayFich && ['Fichajes por revisar', c.e.message]].filter(Boolean));
+    // Si falla el resumen pero la cola sí llegó, los fichajes se siguen pudiendo aceptar aquí
+    setB(r.e ? (c.f && c.f.length ? [{ tipo: 'fichajes', n: c.f.length }] : []) : r.x.filter((i) => Number(i.n) > 0)); setFich(c.f || []);
+  });
+  const reintentar = () => { setB(null); setFallos([]); cargar(); };
   useEffect(() => { cargar(); }, []);
 
   // Una fila por aviso; los fichajes, uno a uno (si la cola no se pudo leer, una fila que enlaza a Fichajes por revisar)
@@ -50,7 +59,7 @@ export function Bandeja({ base }) {
     enter: () => actual && !actual.fichaje && (location.hash = actual.ruta),
   }, [lista, sel, marcados, busy, confirmar]);
 
-  const chips = [['', 'Todo', total], ...Object.keys(cuenta).map((k) => [k, tipoTxt(k), cuenta[k]])];
+  const chips = [['', 'Todo', fallos.length && !total ? '—' : total], ...Object.keys(cuenta).map((k) => [k, tipoTxt(k), cuenta[k]])];
   return (
     <>
       <header class="cab">
@@ -67,7 +76,13 @@ export function Bandeja({ base }) {
         <span class="ayuda"><Kbd>↑</Kbd><Kbd>↓</Kbd> mover · <Kbd>Espacio</Kbd> marcar · <Kbd>A</Kbd> aceptar · <Kbd>Intro</Kbd> abrir</span>
       </div>
       {aviso && <div class="aviso" role="status">{aviso}</div>}
-      {!b ? <Esqueleto /> : !lista.length ? <div class="vacio">Nada pendiente{tipo ? ' de este tipo' : ''}.</div> : (
+      {b && fallos.length > 0 && (
+        <div class="aviso aviso-error" role="alert">
+          {fallos.map(([q, m]) => <div><b>No se pudo leer: {q}.</b> <span class="sub">{m}</span></div>)}
+          <button class="btn btn-sec btn-peq" onClick={reintentar}>Reintentar</button>
+        </div>
+      )}
+      {!b ? <Esqueleto /> : !lista.length ? fallos.length ? null : <div class="vacio">Nada pendiente{tipo ? ' de este tipo' : ''}.</div> : (
         <div class="tabla-caja">
           <table class="tabla tabla-bandeja">
             <thead><tr>
