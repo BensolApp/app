@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { supabase, teso, acceso, cargarBase, puede, esAdmin, permisos, veCostes, veExportar } from './datos.js';
+import { supabase, teso, acceso, cargarBase, puede, esAdmin, permisos, veCostes, veExportar, esMares, sesionMarca, cambiarMarca, MARCAS } from './datos.js';
 import { eur, fecha, porId, nombreObra, enCampo, conModificador, paletaAbierta } from './util.js';
 import { Kbd, Esqueleto } from './comun.jsx';
 import { Tesoreria } from './tesoreria.jsx';
@@ -41,11 +41,13 @@ const leerRuta = () => {
 };
 // P1 (etapa192): módulo de permisos de cada ruta. Sin módulo (null): solo Administración
 // (Panel y Bandeja son de caja y de aprobar; Documentos mezcla datos personales; Ajustes, siempre).
-const MODULO = { inicio: null, bandeja: null, documentos: null, ajustes: null, obra: 'obras', certificaciones: 'certificaciones', semana: 'planificacion', planificacion: 'planificacion', compras: 'facturas', facturacion: 'facturas', tesoreria: 'tesoreria', personal: 'personal', informes: 'informes' };
+const MODULO = { comercial: 'comercial', inicio: null, bandeja: null, documentos: null, ajustes: null, obra: 'obras', certificaciones: 'certificaciones', semana: 'planificacion', planificacion: 'planificacion', compras: 'facturas', facturacion: 'facturas', tesoreria: 'tesoreria', personal: 'personal', informes: 'informes' };
 // Impuestos (303/111/115) y Tesorería › Previsión: solo Administración en P1 (sin ver todo, las cifras saldrían incompletas).
 const moduloDe = (mod, vista) => ((mod === 'facturacion' && vista === 'impuestos') || (mod === 'tesoreria' && vista === 'prevision') ? null : mod in MODULO ? MODULO[mod] : 'tesoreria');
 // Los documentos laborales y los fichajes (con su GPS) siguen solo para Administración aunque se vea Personal.
-const permitido = (mod, vista) => esAdmin() || (moduloDe(mod, vista) != null && puede(moduloDe(mod, vista)) && !(mod === 'personal' && ['documentos', 'fichajes', 'registro'].includes(vista))
+// MAR-SIS-MEM-001 I2: con la marca activa Marès solo existe Comercial; con BENSOL, Comercial no se ve.
+const permitido = (mod, vista) => (esMares() ? mod === 'comercial' && puede('comercial') : mod !== 'comercial' && permitidoBensol(mod, vista));
+const permitidoBensol = (mod, vista) => esAdmin() || (moduloDe(mod, vista) != null && puede(moduloDe(mod, vista)) && !(mod === 'personal' && ['documentos', 'fichajes', 'registro'].includes(vista))
   && !(mod === 'compras' && !puede('facturas', 'ver_costes'))
   && !(moduloDe(mod, vista) === 'planificacion' && !puede('obras')));   // Planificación no abre las obras: exige además «ver obras»   // Compras (facturas recibidas y gastos) son costes
 const hashPermitido = (h) => { if (!h || h[0] !== '#') return true; const [mod = 'inicio', vista = ''] = rutaNueva(h).replace(/^#\/?/, '').split('/'); return permitido(mod || 'inicio', vista); };
@@ -63,6 +65,10 @@ const MENU = [
   { h: '#/documentos', t: 'Documentos', mod: 'documentos', g: 'd', ico: 'M3 7h6l2 2h10v11H3zM3 7V4h6l2 2' },
   { h: '#/informes/listados', t: 'Informes', mod: 'informes', g: 'r', ico: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
   { grupo: 'Sistema', h: '#/ajustes/usuarios', t: 'Ajustes', mod: 'ajustes', g: 'a', ico: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.8-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.2 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.8 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 20.9 10H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z' },
+  // Marès (marca activa MARES): CRM comercial. v: vista que marca la entrada como abierta.
+  { grupo: 'Comercial', h: '#/comercial/bandeja', t: 'Bandeja de entradas', mod: 'comercial', v: ['bandeja', ''], g: '', ico: 'M22 12h-6l-2 3h-4l-2-3H2M5.5 5h13L22 12v7H2v-7z' },
+  { h: '#/comercial/embudo', t: 'Embudo', mod: 'comercial', v: ['embudo', 'oportunidad'], g: '', ico: 'M3 4h18l-7 8v6l-4 2v-8z' },
+  { h: '#/comercial/administradores', t: 'Administradores', mod: 'comercial', v: ['administradores'], g: '', ico: 'M3 21h18M5 21V5h8v16M13 9h6v12M8 9h2M8 13h2M8 17h2' },
 ];
 // P1: sin administración, Certificaciones va en el lateral (tras Obras) para quien tenga «ver certificaciones»
 // sin «ver obras». El administrador ve el lateral de siempre.
@@ -77,7 +83,14 @@ const VISTAS = {
   obras: 'Obras', personas: 'Personas', empresa: 'Empresa', firmas: 'Firmas pendientes', listados: 'Listados', programados: 'Informes programados',
   usuarios: 'Usuarios y permisos', auditoria: 'Auditoría', reglas: 'Reglas de banco', catalogos: 'Catálogos',
 };
+const VISTAS_COM = { bandeja: 'Bandeja de entradas', embudo: 'Embudo', oportunidad: 'Oportunidad', administradores: 'Administradores' };
+const enMenu = (m, ruta) => ruta.mod === m.mod && (!m.v || m.v.includes(ruta.vista));
 function Migas({ ruta, base }) {
+  if (ruta.mod === 'comercial') {
+    const t = VISTAS_COM[ruta.vista] || VISTAS_COM.bandeja;
+    return <nav class="migas" aria-label="Estás en"><a href="#/comercial/bandeja">Comercial</a><span aria-hidden="true">›</span>
+      {ruta.vista === 'oportunidad' && <><a href="#/comercial/embudo">Embudo</a><span aria-hidden="true">›</span></>}<b aria-current="page">{t}</b></nav>;
+  }
   const m = MENU.find((x) => x.mod === ruta.mod) || (ruta.mod === 'certificaciones' ? { t: 'Certificaciones' } : MENU.find((x) => x.mod === 'tesoreria'));
   const ms = [m.t];
   if (ruta.mod === 'obra' && ruta.vista) {
@@ -118,7 +131,7 @@ function BotonTema() {
 // R6: G F es Facturación (emitidas); las recibidas quedan en Compras (G C). G N, Facturación › Impuestos.
 // R7: G H es Personal y RRHH (plantilla); G J, su registro de jornada. G P deja de usarse.
 // R8: G D Documentos, G R Informes y G A Ajustes (salen del menú).
-const IR = { ...Object.fromEntries(MENU.map((m) => [m.g, m.h])), g: '#/compras/gastos', n: '#/facturacion/impuestos', j: '#/personal/registro' };
+const IR = { ...Object.fromEntries(MENU.filter((m) => m.g).map((m) => [m.g, m.h])), g: '#/compras/gastos', n: '#/facturacion/impuestos', j: '#/personal/registro' };
 // Pantallas para la paleta («/»)
 const PANTALLAS = [
   { t: 'Panel · caja, previsión, cobros, obras en marcha', h: '#/inicio', k: 'G I' },
@@ -154,6 +167,9 @@ const PANTALLAS = [
   { t: 'Ajustes · auditoría (quién cambió qué y cuándo)', h: '#/ajustes/auditoria' },
   { t: 'Ajustes · reglas de banco', h: '#/ajustes/reglas' },
   { t: 'Ajustes · catálogos (categorías, tipos, EPIs)', h: '#/ajustes/catalogos' },
+  { t: 'Comercial · bandeja de entradas (nuevas y vencidas)', h: '#/comercial/bandeja' },
+  { t: 'Comercial · embudo de oportunidades', h: '#/comercial/embudo' },
+  { t: 'Comercial · administradores de fincas', h: '#/comercial/administradores' },
 ];
 // Atajos (pantalla «?»). Cada uno tiene también su botón o su enlace.
 const ATAJOS = [
@@ -180,6 +196,13 @@ export function App() {
       setAcc(a);
       if (a.estado !== 'ok') return;
       recargar();
+      // Marès: tema y título propios y, si la ruta no es de Comercial, a su bandeja.
+      if (esMares()) {
+        document.documentElement.dataset.marca = 'mares';
+        document.title = 'Marès Fachadas · Comercial';
+        if (!/^#\/comercial(\/|$)/.test(location.hash)) location.replace('#/comercial/bandeja');
+        return;
+      }
       // Sin administración y sin ruta: el primer módulo que puede ver.
       if (!esAdmin()) { if (!location.hash || location.hash === '#/inicio') { const m = menuDe(false).find((x) => hashPermitido(x.h)); if (m) location.replace(m.h); } return; }
       // Inicio: si esta semana no hay nada planificado, se abre «Semana».
@@ -220,10 +243,11 @@ export function App() {
   return (
     <div class="marco">
       <nav class="lateral" aria-label="Módulos">
-        <a class="logo" href="#/inicio" aria-label="BENSOL · Inicio"><img src="/logo-blanco.png?v=5" alt="BENSOL" /></a>
+        {esMares() ? <a class="logo logo-mares" href="#/comercial/bandeja" aria-label="Marès Fachadas · Bandeja de entradas"><span><b>Marès</b> Fachadas</span></a>
+          : <a class="logo" href="#/inicio" aria-label="BENSOL · Inicio"><img src="/logo-blanco.png?v=5" alt="BENSOL" /></a>}
         {menu.map((m, i) => <>
           {(i === 0 || menu[i - 1].grupo !== m.grupo) && <div class="lateral-etq">{m.grupo}</div>}
-          <a href={m.h} title={m.g ? `${m.t} (G ${m.g.toUpperCase()})` : m.t} class={'menu' + (ruta.mod === m.mod ? ' on' : '')} aria-current={ruta.mod === m.mod ? 'page' : undefined}>
+          <a href={m.h} title={m.g ? `${m.t} (G ${m.g.toUpperCase()})` : m.t} class={'menu' + (enMenu(m, ruta) ? ' on' : '')} aria-current={enMenu(m, ruta) ? 'page' : undefined}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d={m.ico} /></svg>{m.t}{m.g && <span class="k">G {m.g.toUpperCase()}</span>}</a>
         </>)}
         <a class="menu menu-app" href="/">Volver a la app</a>
@@ -231,9 +255,11 @@ export function App() {
       <main class={'principal' + (admin ? '' : ' solo-lectura') + (veCostes() ? '' : ' sin-costes') + (veExportar() ? '' : ' sin-exportar')}>
         <header class="top">
           <Migas ruta={ruta} base={base} />
-          <button class="buscador" onClick={() => setPaleta(true)} title="Buscar (Ctrl K)"><span>Buscar facturas, gastos, obras, personas o acciones</span><Kbd>Ctrl K</Kbd></button>
+          <button class="buscador" onClick={() => setPaleta(true)} title="Buscar (Ctrl K)"><span>{esMares() ? 'Buscar pantallas o acciones' : 'Buscar facturas, gastos, obras, personas o acciones'}</span><Kbd>Ctrl K</Kbd></button>
           <button class="btn btn-sec btn-peq solo-escritorio" onClick={() => setAyuda(true)} title="Atajos de teclado (?)">Atajos <Kbd>?</Kbd></button>
-          {acc.estado === 'ok' && admin && <Campana ruta={ruta} />}
+          {sesionMarca.marcas.length > 1 && <select class="selector-marca" aria-label="Empresa" title="Empresa con la que trabajas" value={sesionMarca.activa} onChange={(e) => cambiarMarca(e.target.value)}>
+            {sesionMarca.marcas.map((m) => <option value={m}>{MARCAS[m]}</option>)}</select>}
+          {acc.estado === 'ok' && admin && !esMares() && <Campana ruta={ruta} />}
           <BotonTema />
           <span class="usuario" role="img" title={acc.emp.nombre} aria-label={`Usuario: ${acc.emp.nombre}`}>{(acc.emp.nombre || '?')[0].toUpperCase()}</span>
         </header>
@@ -241,6 +267,7 @@ export function App() {
         {error && <div class="aviso aviso-error">{error}</div>}
         {!base ? <Esqueleto n={12} />
           : !libre ? <div class="vacio sin-acceso" role="alert"><h1>Sin acceso a este módulo</h1><p class="sub">Pide a Administración el permiso de verlo.</p>{menu[0] && <a class="btn btn-sec" href={menu[0].h}>Ir a {menu[0].t}</a>}</div>
+          : ruta.mod === 'comercial' ? <Diferido key="com" carga={cargarComercial} props={{ vista: ruta.vista, foco: ruta.foco }} />
           : ruta.mod === 'inicio' ? <Inicio nombre={(acc.emp.nombre || '').split(' ')[0]} />
           : ruta.mod === 'bandeja' ? <Bandeja base={base} />
           : ruta.mod === 'obra' && ruta.vista ? <Obra key={ruta.vista} base={base} id={ruta.vista} pestana={ruta.foco} />
@@ -268,6 +295,7 @@ const cargarRrhh = diferir(() => import('./rrhh.jsx').then((m) => m.Rrhh));
 const cargarDocumentos = diferir(() => import('./documentos.jsx').then((m) => m.Documentos));
 const cargarInformes = diferir(() => import('./informes.jsx').then((m) => m.Informes));
 const cargarAjustes = diferir(() => import('./ajustes.jsx').then((m) => m.Ajustes));
+const cargarComercial = diferir(() => import('./comercial.jsx').then((m) => m.Comercial));
 // Pestaña abierta antes de un despliegue: el trozo de código que pide ya no existe (cambia el nombre con cada build).
 // Se recarga la página una sola vez por sesión (marca en sessionStorage) para no entrar en bucle; si vuelve a fallar,
 // se muestra el error con el botón «Recargar».
@@ -346,7 +374,7 @@ function Ayuda({ cerrar, menu }) {
     <div class="paleta-fondo" onClick={cerrar}>
       <div class="paleta ayuda-atajos" role="dialog" aria-modal="true" aria-label="Atajos de teclado" onKeyDown={(e) => e.key === 'Escape' && cerrar()} onClick={(e) => e.stopPropagation()}>
         <div class="visor-cab"><h2>Atajos de teclado</h2><button ref={ref} class="btn btn-sec btn-peq" onClick={cerrar}>Cerrar <Kbd>Esc</Kbd></button></div>
-        {(esAdmin() ? ATAJOS : [[ATAJOS[0][0], ATAJOS[0][1].map(([t, d]) => (t === 'G y letra' ? [t, 'Ir a: ' + menu.filter((m) => m.g).map((m) => `${m.g.toUpperCase()} ${m.t}`).join(' · ')] : [t, d])).filter(([t]) => t !== 'Alt S' || hashPermitido('#/semana'))], ATAJOS[1]]).map(([grupo, ls]) => (
+        {(esAdmin() && !esMares() ? ATAJOS : [[ATAJOS[0][0], ATAJOS[0][1].map(([t, d]) => (t === 'G y letra' ? [t, 'Ir a: ' + menu.filter((m) => m.g).map((m) => `${m.g.toUpperCase()} ${m.t}`).join(' · ')] : [t, d])).filter(([t]) => t !== 'Alt S' || hashPermitido('#/semana'))], ATAJOS[1]]).map(([grupo, ls]) => (
           <section><h3>{grupo}</h3><table class="mini">{ls.map(([t, d]) => <tr><td class="ayuda-k"><Kbd>{t}</Kbd></td><td>{d}</td></tr>)}</table></section>
         ))}
         <p class="sub">Los atajos de letra no actúan mientras escribes en un campo. Todo lo que hacen también tiene su botón.</p>
