@@ -3,7 +3,7 @@
 // en R6 a Facturación › Impuestos. Los borradores NO se presentan desde aquí: los revisa y
 // presenta la gestoría. Solo BENSOL (cada empresa lleva su propia contabilidad).
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { supabase, leer, MARCA } from './datos.js';
+import { supabase, leer, MARCA, esAdmin } from './datos.js';
 import { eur, fecha, hoyIso } from './util.js';
 import { Campo, Esqueleto, Dato } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
@@ -33,6 +33,7 @@ export function Prevision({ p, recargarP }) {
   };
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const guardar = async (e) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     e.preventDefault();
     const imp = Number(String(f.importe).replace(',', '.'));
     if (!f.concepto.trim() || !(imp > 0)) { setAviso('Pon concepto e importe mayor que 0.'); return; }
@@ -46,6 +47,7 @@ export function Prevision({ p, recargarP }) {
     setBusy(false);
   };
   const borrar = async () => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     setBusy(true);
     try { await leer(supabase.from('teso_previsiones').delete().eq('id', f.id)); setF(vacia()); setSel(null); await cargar(); } catch (er) { setAviso(msg(er)); }
     setBusy(false);
@@ -76,9 +78,9 @@ export function Prevision({ p, recargarP }) {
             {f.repetir !== 'no' && <Campo k="Hasta"><input type="date" value={f.hasta} onInput={set('hasta')} /></Campo>}
           </div>
           <div class="acciones">
-            <button class="btn btn-pri" disabled={busy}>{f.id ? 'Guardar' : 'Añadir'}</button>
-            {f.id && <button type="button" class="btn btn-sec" disabled={busy} onClick={borrar}>Borrar</button>}
-            {f.id && <button type="button" class="btn btn-sec" onClick={() => { setF(vacia()); setSel(null); }}>Nueva</button>}
+            <button class="btn btn-pri escribe" disabled={busy}>{f.id ? 'Guardar' : 'Añadir'}</button>
+            {f.id && <button type="button" class="btn btn-sec escribe" disabled={busy} onClick={borrar}>Borrar</button>}
+            {f.id && <button type="button" class="btn btn-sec escribe" onClick={() => { setF(vacia()); setSel(null); }}>Nueva</button>}
           </div>
         </form>
       </div>
@@ -129,7 +131,7 @@ export function Impuestos() {
       {!d ? <Esqueleto n={6} /> : !periodos.length ? <div class="vacio">Sin datos de facturas para ningún trimestre.</div> : <>
         <div class="filtros">
           <select value={per} onChange={(e) => setPer(e.target.value)} aria-label="Trimestre">{periodos.map((p) => <option value={p}>{p.replace('-', ' · ')}</option>)}</select>
-          <button class="btn btn-sec btn-peq" onClick={exportar}>Exportar CSV para la gestoría</button>
+          <button class="btn btn-sec btn-peq exporta" onClick={exportar}>Exportar CSV para la gestoría</button>
         </div>
         <div class="modelos">
           <section class="modelo">

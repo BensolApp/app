@@ -4,7 +4,7 @@
 //    (teso_conciliar_lote / teso_factura_a_gasto) que vuelve a comprobarlo todo en el servidor.
 //  Sin obra (D5, etapa151): líneas de gasto sin obra ni «Estructura / general»; asignación en bloque.
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { supabase, teso, MARCA } from './datos.js';
+import { supabase, teso, MARCA, esAdmin } from './datos.js';
 import { eur, fecha, nombreObra, porId } from './util.js';
 import { Esqueleto } from './comun.jsx';
 
@@ -68,6 +68,7 @@ function ColaGastos({ base, gastos, props, busy, setBusy, hecho, setAviso }) {
   // Solo cuenta lo marcado que sigue en la cola con propuesta.
   const vivos = filas.filter((g) => marcados.has(g.id) && mejor.has(g.id));
   const aceptar = async (ids) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     const pares = ids.map((id) => mejor.get(id)).filter(Boolean);
     if (!pares.length || busy) return;
     if (pares.length > 1 && !confirmar) { setConfirmar(true); setAviso(`¿Enlazar ${pares.length} gastos con su movimiento (${eur(ids.reduce((a, id) => a + pendienteDe(filas.find((g) => g.id === id)), 0))})? Pulsa otra vez «Confirmar». Todo o nada: el servidor lo vuelve a comprobar.`); return; }
@@ -84,8 +85,8 @@ function ColaGastos({ base, gastos, props, busy, setBusy, hecho, setAviso }) {
   return (
     <div class="tabla-caja">
       <div class="acciones">
-        <button class="btn btn-sec" onClick={seguras} disabled={busy}>Marcar las inequívocas</button>
-        <button class="btn btn-pri" onClick={() => aceptar(vivos.map((g) => g.id))} disabled={busy || !vivos.length}>{busy ? 'Guardando…' : confirmar ? `Confirmar: enlazar ${vivos.length}` : `Aceptar marcadas (${vivos.length})`}</button>
+        <button class="btn btn-sec escribe" onClick={seguras} disabled={busy}>Marcar las inequívocas</button>
+        <button class="btn btn-pri escribe" onClick={() => aceptar(vivos.map((g) => g.id))} disabled={busy || !vivos.length}>{busy ? 'Guardando…' : confirmar ? `Confirmar: enlazar ${vivos.length}` : `Aceptar marcadas (${vivos.length})`}</button>
       </div>
       <table class="tabla">
         <thead><tr><th class="c-check" /><th class="c-fecha">Fecha</th><th>Gasto</th><th class="c-media">Pagó</th><th class="num c-imp">Pendiente</th><th>Movimiento propuesto</th><th class="c-media" /></tr></thead>
@@ -105,7 +106,7 @@ function ColaGastos({ base, gastos, props, busy, setBusy, hecho, setAviso }) {
                   {p.gastos_mismo_mov > 1 && <span class="chip chip-aviso">Encaja con {p.gastos_mismo_mov} gastos</span>}
                   {otras[g.id] > 1 && <span class="sub"> · {otras[g.id] - 1} más</span>}
                 </> : <span class="sub">Sin propuesta{g.pagador !== 'bensol' ? ' (no lo pagó la cuenta de la empresa)' : ''}</span>}</td>
-                <td class="c-media">{p && <button class="btn btn-sec" disabled={busy} onClick={() => aceptar([g.id])}>Aceptar</button>}</td>
+                <td class="c-media">{p && <button class="btn btn-sec escribe" disabled={busy} onClick={() => aceptar([g.id])}>Aceptar</button>}</td>
               </tr>
             );
           })}
@@ -119,6 +120,7 @@ function ColaGastos({ base, gastos, props, busy, setBusy, hecho, setAviso }) {
 // Factura revisada sin gasto (fila de v_facturas_sin_gasto) → enlazar con el gasto propuesto o crear su gasto
 // con obra (o general con motivo) y categoría. La usan esta cola y la ficha de la factura en Compras (R5).
 export async function pasarAGasto(f, c, enlazar) {
+  if (!esAdmin()) return null;   // P1: sin administración, solo lectura
   if (!enlazar) {
     const falta = teso.faltaImputacion({ obra_id: c.obra, motivo_general: c.motivo, categoria: c.categoria });
     if (falta) throw new Error(teso.AVISO_IMPUTACION[falta].replace(' de cada línea', ''));
@@ -133,6 +135,7 @@ function ColaFacturas({ base, facs, busy, setBusy, hecho, setAviso }) {
   const de = (f) => form[f.factura_id] || { obra: f.imputacion === teso.GENERAL ? teso.GENERAL : f.obra_id || '', categoria: f.categoria || '', motivo: f.motivo_general || '' };
   const pon = (f, k, v) => setForm({ ...form, [f.factura_id]: { ...de(f), [k]: v } });
   const pasar = async (f, enlazar) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     if (busy) return;
     setBusy(true); setAviso('');
     try { const txt = await pasarAGasto(f, de(f), enlazar); await hecho(txt); } catch (e) { setAviso(e.message); }
@@ -161,8 +164,8 @@ function ColaFacturas({ base, facs, busy, setBusy, hecho, setAviso }) {
                       {c.obra === teso.GENERAL && <input value={c.motivo} onInput={(e) => pon(f, 'motivo', e.target.value)} placeholder="Motivo" aria-label="Motivo" />}
                     </div>}</td>
                 <td class="c-media">{f.gasto_propuesto_id
-                  ? <button class="btn btn-sec" disabled={busy} onClick={() => pasar(f, true)}>Enlazar</button>
-                  : <button class="btn btn-sec" disabled={busy} onClick={() => pasar(f, false)}>Crear gasto</button>}</td>
+                  ? <button class="btn btn-sec escribe" disabled={busy} onClick={() => pasar(f, true)}>Enlazar</button>
+                  : <button class="btn btn-sec escribe" disabled={busy} onClick={() => pasar(f, false)}>Crear gasto</button>}</td>
               </tr>
             );
           })}
@@ -184,6 +187,7 @@ export function SinObra({ base, recargar }) {
   const marcar = (id) => setMarcados((m) => { const n = new Set(m); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const todos = () => setMarcados((m) => (m.size === lineas.length ? new Set() : new Set(lineas.map((l) => l.id))));
   const asignar = async () => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     if (busy || !marcados.size) return;
     setBusy(true); setAviso('');
     try {
@@ -205,7 +209,7 @@ export function SinObra({ base, recargar }) {
           <div class="acciones imputar">
             <SelectorObra base={base} valor={obra} onChange={setObra} etiqueta="Asignar a" />
             {obra === teso.GENERAL && <input value={motivo} onInput={(e) => setMotivo(e.target.value)} placeholder="Motivo (p. ej. oficina, almacén)" aria-label="Motivo" />}
-            <button class="btn btn-pri" disabled={busy || !marcados.size || !obra} onClick={asignar}>{busy ? 'Guardando…' : `Asignar ${marcados.size || ''}`}</button>
+            <button class="btn btn-pri escribe" disabled={busy || !marcados.size || !obra} onClick={asignar}>{busy ? 'Guardando…' : `Asignar ${marcados.size || ''}`}</button>
           </div>
           <table class="tabla">
             <thead><tr>

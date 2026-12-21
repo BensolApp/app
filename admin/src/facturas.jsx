@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { fr, teso, supabase, leer } from './datos.js';
+import { fr, teso, supabase, leer, esAdmin } from './datos.js';
 import { eur, fecha, trimestre, nombreObra, porId } from './util.js';
 import { Dato, EnlaceDrive, Dividido, Visor, urlVisor, useTeclas, Estado } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
@@ -127,6 +127,7 @@ function ImputarFactura({ f, base, recargar }) {
     leer(supabase.from('v_facturas_sin_gasto').select('*').eq('factura_id', f.id).limit(1)).then((r) => setFila(r[0] || null)).catch((e) => { setAviso('No se pudo comprobar: ' + e.message); setFila(null); });
   }, [f.id]);
   const pasar = async (enlazar) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     if (busy || !fila) return;
     setBusy(true); setAviso('');
     try { const txt = await pasarAGasto(fila, c, enlazar); await recargar(); setAviso(txt); } catch (e) { setAviso(e.message); }
@@ -138,7 +139,7 @@ function ImputarFactura({ f, base, recargar }) {
     <div class="imputar-ficha">
       {fila.gasto_propuesto_id ? <>
         <div class="falta">Sin gasto. Hay un gasto que encaja: del {fecha(fila.gasto_fecha)} · {eur(fila.gasto_total)}{fila.gasto_concepto ? ` · ${fila.gasto_concepto}` : ''}{fila.candidatos > 1 && <> <Estado tono="av">{fila.candidatos} posibles</Estado></>}</div>
-        <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={() => pasar(true)}>{busy ? 'Guardando…' : 'Enlazar con ese gasto'}</button></div>
+        <div class="acciones escribe"><button class="btn btn-pri" disabled={busy} onClick={() => pasar(true)}>{busy ? 'Guardando…' : 'Enlazar con ese gasto'}</button></div>
       </> : <>
         <div class="falta">Sin gasto. Elige obra y categoría para crearlo:</div>
         <div class="imputar">
@@ -148,7 +149,7 @@ function ImputarFactura({ f, base, recargar }) {
           </select>
           {c.obra === teso.GENERAL && <input value={c.motivo} onInput={(e) => setC({ ...c, motivo: e.target.value })} placeholder="Motivo" aria-label="Motivo" />}
         </div>
-        <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={() => pasar(false)}>{busy ? 'Guardando…' : `Crear gasto de ${eur(f.total)}`}</button></div>
+        <div class="acciones escribe"><button class="btn btn-pri" disabled={busy} onClick={() => pasar(false)}>{busy ? 'Guardando…' : `Crear gasto de ${eur(f.total)}`}</button></div>
       </>}
       {aviso && <div class="aviso" role="status">{aviso}</div>}
     </div>

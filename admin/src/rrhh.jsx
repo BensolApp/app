@@ -5,19 +5,22 @@ import { useState } from 'preact/hooks';
 import { ControlHorario } from './control.jsx';
 import { RegistroJornada } from './registro.jsx';
 import { Personal } from './personal.jsx';
+import { esAdmin } from './datos.js';
 
 export const PESTANAS = [['plantilla', 'Plantilla'], ['fichajes', 'Fichajes por revisar'], ['registro', 'Registro de jornada'], ['epis', 'EPIs'], ['documentos', 'Documentos laborales']];
 
 export function Rrhh({ base, vista, foco }) {
-  const v = PESTANAS.some(([k]) => k === vista) ? vista : 'plantilla';
+  // P1: documentos laborales y fichajes (ubicación GPS) siguen solo para Administración
+  const pest = esAdmin() ? PESTANAS : PESTANAS.filter(([k]) => !['documentos', 'fichajes', 'registro'].includes(k));
+  const v = pest.some(([k]) => k === vista) ? vista : 'plantilla';
   const [sel, setSel] = useState(null);   // trabajador elegido: se mantiene entre pestañas
   return (
     <>
       <header class="cab">
-        <div><h1>Personal y RRHH</h1><span class="sub">Plantilla, fichajes, registro de jornada, EPIs y documentos laborales · solo Administración</span></div>
+        <div><h1>Personal y RRHH</h1><span class="sub">{esAdmin() ? 'Plantilla, fichajes, registro de jornada, EPIs y documentos laborales · solo Administración' : 'Plantilla y EPIs · solo lectura'}</span></div>
       </header>
       <nav class="pestanas pestanas-obra" aria-label="Personal y RRHH">
-        {PESTANAS.map(([id, t]) => <a href={`#/personal/${id}`} class={v === id ? 'on' : ''} aria-current={v === id ? 'page' : undefined}>{t}</a>)}
+        {pest.map(([id, t]) => <a href={`#/personal/${id}`} class={v === id ? 'on' : ''} aria-current={v === id ? 'page' : undefined}>{t}</a>)}
       </nav>
       {v === 'fichajes' ? <ControlHorario base={base} />
         : v === 'registro' ? <RegistroJornada base={base} />

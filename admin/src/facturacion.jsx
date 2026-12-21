@@ -3,7 +3,7 @@
 // Solo consulta y cara a clientes: desde aquí no se emite, ni se envía, ni se cambia nada.
 // Las facturas salen de la certificación de cada obra y los cobros, de la conciliación con el banco.
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { supabase, leerTodo, MARCA } from './datos.js';
+import { supabase, leerTodo, MARCA, esAdmin } from './datos.js';
 import { eur, fecha, trimestre, hoyIso, nombreObra, porId, pct } from './util.js';
 import { Dato, EnlaceDrive, Dividido, Visor, urlVisor, useTeclas, Estado, Kpi, Esqueleto } from './comun.jsx';
 import { TablaPro, celdaCsv } from './tablapro.jsx';
@@ -113,7 +113,7 @@ export function Facturacion({ base, vista, foco }) {
         <Kpi href="#/facturacion/retenciones" e="Garantía retenida" v={gar == null ? '…' : eur(gar)} nota="pendiente de facturar al final · no suma al cobro" />
       </div>
       <nav class="pestanas pestanas-obra" aria-label="Facturación">
-        {PESTANAS.map(([id, t]) => <a href={`#/facturacion/${id}`} class={v === id ? 'on' : ''} aria-current={v === id ? 'page' : undefined}>{t}</a>)}
+        {PESTANAS.filter(([id]) => esAdmin() || id !== 'impuestos').map(([id, t]) => <a href={`#/facturacion/${id}`} class={v === id ? 'on' : ''} aria-current={v === id ? 'page' : undefined}>{t}</a>)}
       </nav>
       {v === 'impuestos' ? <Impuestos />
         : !c ? <Esqueleto n={8} />
@@ -348,7 +348,7 @@ function Libro({ c }) {
       {!d ? <Esqueleto n={8} /> : !periodos.length ? <div class="vacio">Sin facturas emitidas en este ejercicio.</div> : <>
         <div class="filtros">
           <select value={per} onChange={(e) => setPer(e.target.value)} aria-label="Trimestre">{periodos.map((p) => <option value={p}>{p.replace('-', ' · ')}</option>)}</select>
-          <button class="btn btn-sec btn-peq" onClick={exportar} disabled={!filas.length}>Exportar CSV para la gestoría</button>
+          <button class="btn btn-sec btn-peq exporta" onClick={exportar} disabled={!filas.length}>Exportar CSV para la gestoría</button>
           <span class="sub">{filas.length} facturas · base {eur(suma('base_imponible'))} · IVA {eur(suma('cuota_repercutida'))} · total {eur(suma('total'))}</span>
         </div>
         <TablaPro id="fact-libro" filas={filas} sel={sel} onSel={setSel} vacio="Sin facturas este trimestre."

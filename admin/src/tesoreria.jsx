@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { supabase, teso, MARCA, leer } from './datos.js';
+import { supabase, teso, MARCA, leer, esAdmin } from './datos.js';
 import { Conciliacion } from './conciliacion.jsx';
 import { Prevision } from './contabilidad.jsx';
 import { eur, fecha, nombreObra, porId, hoyIso } from './util.js';
@@ -18,8 +18,9 @@ export function Tesoreria({ base, recargar, vista }) {
   const [p, setP] = useState(null);
   const [caja, setCaja] = useState(null);
   const [aviso, setAviso] = useState('');
+  // P1: la previsión es solo de Administración (sin todo el detalle, la cifra saldría incompleta)
   const cargarP = () => Promise.all([
-    leer(supabase.from('v_prevision_tesoreria').select('*').eq('marca', MARCA).order('dias')),
+    esAdmin() ? leer(supabase.from('v_prevision_tesoreria').select('*').eq('marca', MARCA).order('dias')) : [],
     leer(supabase.from('v_inicio_caja').select('cuenta_id,saldo,pendientes_n,pendientes_importe').eq('marca', MARCA)),
   ]).then(([a, b]) => { setP(a); setCaja(b); }).catch((e) => { setAviso('No se pudo cargar el saldo: ' + e.message); setP([]); setCaja([]); });
   useEffect(() => { cargarP(); }, []);
@@ -33,7 +34,7 @@ export function Tesoreria({ base, recargar, vista }) {
       </header>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       <div class="tarjetas tarjetas-2">
-        <Kpi href="#/tesoreria/prevision" e="Saldo hoy" v={p ? eur(hoy) : '…'} nota={caja ? `${caja.length} ${caja.length === 1 ? 'cuenta' : 'cuentas'} de BENSOL` : ''} />
+        {esAdmin() && <Kpi href="#/tesoreria/prevision" e="Saldo hoy" v={p ? eur(hoy) : '…'} nota={caja ? `${caja.length} ${caja.length === 1 ? 'cuenta' : 'cuentas'} de BENSOL` : ''} />}
         {(p || []).map((x) => (
           <Kpi href="#/tesoreria/prevision" e={`A ${x.dias} días`} v={eur(x.saldo_previsto)} aviso={Number(x.saldo_previsto) < 0} falta={Number(x.saldo_previsto) < 0}
             nota={`entra ${eur(x.entradas)} · sale ${eur(x.salidas)}${Number(x.de_ello_vencido) ? ` · de ello vencido ${eur(x.de_ello_vencido)}` : ''}`} />
@@ -41,7 +42,7 @@ export function Tesoreria({ base, recargar, vista }) {
         <Kpi href="#/tesoreria/movimientos" e="Sin clasificar" v={caja ? sinClas : '…'} aviso={sinClas > 0} nota={caja ? eur(sinClasImp) : ''} />
       </div>
       <nav class="pestanas pestanas-obra" aria-label="Tesorería y bancos">
-        {PESTANAS.map(([id, t]) => <a href={`#/tesoreria/${id}`} class={v === id ? 'on' : ''} aria-current={v === id ? 'page' : undefined}>{t}</a>)}
+        {PESTANAS.filter(([id]) => esAdmin() || id !== 'prevision').map(([id, t]) => <a href={`#/tesoreria/${id}`} class={v === id ? 'on' : ''} aria-current={v === id ? 'page' : undefined}>{t}</a>)}
       </nav>
       {v === 'conciliacion' ? <Conciliacion base={base} recargar={recargar} />
         : v === 'prevision' ? <Prevision p={p} recargarP={cargarP} />
@@ -116,6 +117,7 @@ function Movimientos({ base, recargar, alCambiar }) {
   useEffect(() => { setLote((l) => ({ ...l, confirmar: false })); }, [plan]);
   const enCurso = useRef(false);   // dos pulsaciones seguidas de A no lanzan el lote dos veces
   const aceptarLote = async () => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     const van = plan.van;
     if (!van.length || lote.busy || enCurso.current) return;
     if (van.length > 1 && !lote.confirmar) { setLote({ ...lote, confirmar: true, aviso: '' }); return; }
@@ -149,7 +151,7 @@ function Movimientos({ base, recargar, alCambiar }) {
           {ESTADOS.map(([k, t]) => <button class={estado === k ? 'on' : ''} onClick={() => setEstado(k)}>{t}</button>)}
         </div>
         <span class="ayuda"><Kbd>↑</Kbd><Kbd>↓</Kbd> mover · <Kbd>Intro</Kbd> tipo · <Kbd>G</Kbd> guardar · <Kbd>P</Kbd> provisional · <Kbd>D</Kbd> descartar{estado === 'pendiente' && <> · <Kbd>Espacio</Kbd> marcar · <Kbd>A</Kbd> aceptar marcadas</>}</span>
-        {estado === 'pendiente' && <button class="btn btn-pri btn-peq lote-btn" disabled={lote.busy || !plan.van.length} onClick={aceptarLote} title="Aceptar la sugerencia de los movimientos marcados (A)">
+        {estado === 'pendiente' && <button class="btn btn-pri btn-peq lote-btn escribe" disabled={lote.busy || !plan.van.length} onClick={aceptarLote} title="Aceptar la sugerencia de los movimientos marcados (A)">
           {lote.busy ? 'Guardando…' : lote.confirmar ? `Confirmar: clasificar ${plan.van.length}` : `Aceptar sugerencias marcadas${plan.van.length ? ' · ' + plan.van.length : ''}`} <Kbd>A</Kbd></button>}
       </div>
       {error && <div class="aviso aviso-error">{error}</div>}
@@ -223,6 +225,7 @@ function EditorMovimiento({ m, base, ctx, cuenta, onGuardado }) {
 
   // Misma lógica que A.tesoGuardar de la app (index.html): una sola RPC transaccional (etapa141).
   const guardar = async (estado) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     if (busy) return;
     const v = { ...c };
     if (estado === 'ignorado' && cuenta && cuenta.tipo === 'socio') { estado = 'clasificado'; Object.assign(v, { tipo: 'personal', tercero_id: '', obra_id: '', factura_id: '', base: '', regla: false }); }
@@ -287,9 +290,9 @@ function EditorMovimiento({ m, base, ctx, cuenta, onGuardado }) {
       <input value={c.patron} onInput={pon('patron')} disabled={!c.regla} autocomplete="off" aria-label="Texto de la regla" />
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       <div class="acciones">
-        <button class="btn btn-pri" disabled={busy} onClick={() => guardar('clasificado')} title="Guardar (G, S o Ctrl+S)">{busy ? 'Guardando…' : 'Guardar'} <Kbd>G</Kbd></button>
-        {m.estado !== 'clasificado' && <button class="btn btn-sec" disabled={busy} onClick={() => guardar('provisional')} title="Provisional (P)">Provisional <Kbd>P</Kbd></button>}
-        <button class="btn btn-sec" disabled={busy} onClick={() => guardar('ignorado')} title="Descartar (D)">{cuenta && cuenta.tipo === 'socio' ? 'Personal' : 'No es de empresa'} <Kbd>D</Kbd></button>
+        <button class="btn btn-pri escribe" disabled={busy} onClick={() => guardar('clasificado')} title="Guardar (G, S o Ctrl+S)">{busy ? 'Guardando…' : 'Guardar'} <Kbd>G</Kbd></button>
+        {m.estado !== 'clasificado' && <button class="btn btn-sec escribe" disabled={busy} onClick={() => guardar('provisional')} title="Provisional (P)">Provisional <Kbd>P</Kbd></button>}
+        <button class="btn btn-sec escribe" disabled={busy} onClick={() => guardar('ignorado')} title="Descartar (D)">{cuenta && cuenta.tipo === 'socio' ? 'Personal' : 'No es de empresa'} <Kbd>D</Kbd></button>
       </div>
     </div>
   );
@@ -437,6 +440,7 @@ function FichaTercero({ t, recargar, empleados }) {
   const [avisoEmp, setAvisoEmp] = useState('');
   const pon = (k) => (e) => setC({ ...c, [k]: e.target.value });
   const grabar = async (campos, setErr = setAviso) => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     setBusy(true); setAviso(''); setAvisoEmp('');
     try { await teso.guardar(supabase, 'terceros', { id: t.id, ...campos }); await recargar(); }
     catch (e) { const k = Object.keys(ERR_IBAN).find((x) => String(e.message).includes(x)); setErr(k ? ERR_IBAN[k] : e.message); }
@@ -456,7 +460,7 @@ function FichaTercero({ t, recargar, empleados }) {
           {(empleados || []).filter((e) => (e.activo !== false || e.id === t.empleado_id) && e.marca === t.marca).sort((a, b) => (a.nombre_completo || a.nombre).localeCompare(b.nombre_completo || b.nombre))
             .map((e) => <option value={e.id}>{e.nombre_completo || e.nombre}</option>)}
         </select></Campo>
-        <div class="acciones"><button class="btn btn-sec" disabled={busy || c.empleado_id === (t.empleado_id || '')} onClick={() => grabar({ empleado_id: c.empleado_id || null }, setAvisoEmp)}>{busy ? 'Guardando…' : 'Guardar empleado'}</button></div>
+        <div class="acciones escribe"><button class="btn btn-sec" disabled={busy || c.empleado_id === (t.empleado_id || '')} onClick={() => grabar({ empleado_id: c.empleado_id || null }, setAvisoEmp)}>{busy ? 'Guardando…' : 'Guardar empleado'}</button></div>
         {avisoEmp && <div class="aviso aviso-error">{avisoEmp}</div>}
       </>}
       <h2>Contacto</h2>
@@ -485,8 +489,8 @@ function FichaTercero({ t, recargar, empleados }) {
       <p class="sub">Si cambia el IBAN, la verificación se anula sola.</p>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       <div class="acciones">
-        <button class="btn btn-pri" disabled={busy} onClick={() => grabar({ ...(t.tipo === 'trabajador' ? { empleado_id: c.empleado_id || null } : {}), iban: c.iban, bic: c.bic, iban_fuente: vacioNull(c.iban_fuente), direccion: vacioNull(c.direccion), contacto: vacioNull(c.contacto), email: vacioNull(c.email), telefono: vacioNull(c.telefono) })}>{busy ? 'Guardando…' : 'Guardar'}</button>
-        {t.iban && !t.iban_verificado_en && <button class="btn btn-sec" disabled={busy} onClick={() => grabar({ iban_verificado_en: hoyIso() })}>Marcar verificado hoy</button>}
+        <button class="btn btn-pri escribe" disabled={busy} onClick={() => grabar({ ...(t.tipo === 'trabajador' ? { empleado_id: c.empleado_id || null } : {}), iban: c.iban, bic: c.bic, iban_fuente: vacioNull(c.iban_fuente), direccion: vacioNull(c.direccion), contacto: vacioNull(c.contacto), email: vacioNull(c.email), telefono: vacioNull(c.telefono) })}>{busy ? 'Guardando…' : 'Guardar'}</button>
+        {t.iban && !t.iban_verificado_en && <button class="btn btn-sec escribe" disabled={busy} onClick={() => grabar({ iban_verificado_en: hoyIso() })}>Marcar verificado hoy</button>}
       </div>
     </div>
   );

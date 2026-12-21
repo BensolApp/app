@@ -25,12 +25,25 @@ export async function leerTodo(q, paso = 1000) {
 
 // Igual que la app: el rol sale de `empleados` (user_id = usuario de la sesión).
 // Esto solo decide qué se enseña; lo que de verdad se puede leer o escribir lo manda RLS.
+// P1 (etapa192): entra el administrador o quien tenga al menos un «ver» en BENSOL (usuario_permisos;
+// cada usuario lee solo sus filas). Sin administración, el panel es de solo lectura.
+// Suposición aceptada (P1, 21/12): el ERP es de BENSOL; un administrador solo de Marès no entra.
+export const permisos = { admin: false, ver: new Set(), exportar: new Set(), ver_costes: new Set(), mod: '' };
+// ¿Puede <accion> en <modulo>? El administrador, siempre. mod: el módulo de la pantalla abierta (app.jsx).
+export const puede = (modulo, accion = 'ver') => permisos.admin || !!(permisos[accion] && permisos[accion].has(modulo));
+export const esAdmin = () => permisos.admin;
+export const veCostes = () => puede(permisos.mod, 'ver_costes');
+export const veExportar = () => puede(permisos.mod, 'exportar');
 export async function acceso() {
   const { data } = await supabase.auth.getSession();
   const user = data && data.session && data.session.user;
   if (!user) return { estado: 'sin_sesion' };
-  const emp = ok(await supabase.from('empleados').select('id,nombre,rol').eq('user_id', user.id).maybeSingle());
-  if (!emp || emp.rol !== 'admin') return { estado: 'sin_permiso', emp };
+  const emp = ok(await supabase.from('empleados').select('id,nombre,rol').eq('user_id', user.id).eq('marca', MARCA).maybeSingle());
+  if (emp && emp.rol === 'admin') { permisos.admin = true; return { estado: 'ok', emp }; }
+  if (!emp) return { estado: 'sin_permiso', emp };
+  const filas = ok(await supabase.from('usuario_permisos').select('modulo,accion').eq('user_id', user.id).eq('marca', MARCA));
+  for (const f of filas) if (permisos[f.accion] instanceof Set) permisos[f.accion].add(f.modulo);
+  if (!permisos.ver.size) return { estado: 'sin_permiso', emp };
   return { estado: 'ok', emp };
 }
 

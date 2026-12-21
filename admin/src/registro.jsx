@@ -3,7 +3,7 @@
 // (motivo, autor y fecha). Exporta por trabajador y mes en CSV y PDF, y envía el PDF a «Mis documentos»
 // para que el trabajador firme el acuse (Edge Function firmas-laborales, doc_subir; la misma que Personal).
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { supabase } from './datos.js';
+import { supabase, esAdmin } from './datos.js';
 import { Esqueleto } from './comun.jsx';
 import { cargarJsPDF } from './personal.jsx';
 
@@ -112,6 +112,7 @@ export function RegistroJornada({ base }) {
   };
   // Envía a cada trabajador (sin repetir a quien ya lo tiene) su PDF para firmar el acuse.
   const enviar = async () => {
+    if (!esAdmin()) return;   // P1: sin administración, solo lectura
     setBusy(true); setAviso('');
     const hechos = [], mal = [];
     for (const t of grupos.filter((x) => !estadoDoc(x.empleado_id))) {
@@ -134,9 +135,9 @@ export function RegistroJornada({ base }) {
         <label class="campo"><span class="etq">Trabajador</span>
           <select value={emp} onChange={(e) => setEmp(e.target.value)}><option value="">Todos</option>{empleados.map((e) => <option value={e.id}>{e.nombre_completo || e.nombre}</option>)}</select></label>
         <div class="acciones">
-          <button class="btn btn-sec" disabled={busy || !grupos.length} onClick={csv}>CSV</button>
-          <button class="btn btn-sec" disabled={busy || !grupos.length} onClick={pdf}>PDF{grupos.length > 1 ? ` (${grupos.length})` : ''}</button>
-          <button class="btn btn-pri" disabled={busy || !pendientes} onClick={enviar}>{busy ? 'Trabajando…' : `Enviar a firmar${pendientes ? ` (${pendientes})` : ''}`}</button>
+          <button class="btn btn-sec exporta" disabled={busy || !grupos.length} onClick={csv}>CSV</button>
+          <button class="btn btn-sec exporta" disabled={busy || !grupos.length} onClick={pdf}>PDF{grupos.length > 1 ? ` (${grupos.length})` : ''}</button>
+          <button class="btn btn-pri escribe" disabled={busy || !pendientes} onClick={enviar}>{busy ? 'Trabajando…' : `Enviar a firmar${pendientes ? ` (${pendientes})` : ''}`}</button>
         </div>
       </div>
       {aviso && <div class="aviso" role="status">{aviso}</div>}
