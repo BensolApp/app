@@ -268,11 +268,21 @@ const cargarRrhh = diferir(() => import('./rrhh.jsx').then((m) => m.Rrhh));
 const cargarDocumentos = diferir(() => import('./documentos.jsx').then((m) => m.Documentos));
 const cargarInformes = diferir(() => import('./informes.jsx').then((m) => m.Informes));
 const cargarAjustes = diferir(() => import('./ajustes.jsx').then((m) => m.Ajustes));
+// Pestaña abierta antes de un despliegue: el trozo de código que pide ya no existe (cambia el nombre con cada build).
+// Se recarga la página una sola vez por sesión (marca en sessionStorage) para no entrar en bucle; si vuelve a fallar,
+// se muestra el error con el botón «Recargar».
+export function recargarPorVersion(e) {
+  const m = String((e && e.message) || e || '');
+  if (!/dynamically imported module|Importing a module script failed|error loading dynamically imported module|Unable to preload/i.test(m)) return false;
+  try { if (sessionStorage.getItem('erpRecargaVersion') === '1') return false; sessionStorage.setItem('erpRecargaVersion', '1'); } catch (x) { return false; }
+  location.reload();
+  return true;
+}
 function Diferido({ carga, props }) {
   const [M, setM] = useState(null);
   const [error, setError] = useState('');
-  useEffect(() => { carga().then((c) => setM(() => c)).catch((e) => setError('No se pudo cargar la pantalla: ' + e.message)); }, []);
-  return error ? <div class="aviso aviso-error" role="alert">{error}</div> : M ? <M {...props} /> : <Esqueleto n={10} />;
+  useEffect(() => { carga().then((c) => setM(() => c)).catch((e) => { if (!recargarPorVersion(e)) setError('No se pudo cargar la pantalla: ' + e.message); }); }, []);
+  return error ? <div class="aviso aviso-error" role="alert">{error} <button class="btn btn-pri btn-peq" onClick={() => location.reload()}>Recargar</button></div> : M ? <M {...props} /> : <Esqueleto n={10} />;
 }
 
 const Aviso = ({ titulo, children }) => (

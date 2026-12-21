@@ -1,8 +1,13 @@
 import { render } from 'preact';
-import { App } from './app.jsx';
+import { App, recargarPorVersion } from './app.jsx';
 import './estilos.css';
 
 render(<App />, document.getElementById('app'));
+
+// Vite avisa con «vite:preloadError» cuando no encuentra un trozo de código: misma recarga única por versión.
+addEventListener('vite:preloadError', (ev) => { if (recargarPorVersion(ev.payload || ev)) ev.preventDefault(); });
+// Si la página cargó bien, se borra la marca para que una versión futura pueda volver a recargar una vez.
+setTimeout(() => { try { sessionStorage.removeItem('erpRecargaVersion'); } catch (x) { /* nada */ } }, 10000);
 
 // Aviso de versión nueva del ERP. GitHub Pages puede servir el index.html viejo unos minutos y un
 // service worker antiguo de la app puede quedarse «esperando» con el ERP abierto: el ERP no lo activa
