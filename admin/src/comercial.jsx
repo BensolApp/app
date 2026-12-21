@@ -9,6 +9,7 @@ import { supabase, leer, leerTodo, marcaActiva, puede } from './datos.js';
 import { eur, fecha, hoyIso, num, pct } from './util.js';
 import { Dato, Dividido, Esqueleto, Estado, Kpi } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
+import { EditorPresupuesto, PreciosAjustes } from './presupuesto-mares.jsx';
 
 export const ETAPAS = [['nuevo', 'Nuevo'], ['contactado', 'Contactado'], ['visita_agendada', 'Visita agendada'], ['visitado', 'Visitado'],
   ['presupuesto_enviado', 'Presupuesto enviado'], ['ganado', 'Ganado'], ['perdido', 'Perdido']];
@@ -90,6 +91,8 @@ export function Comercial({ vista, foco }) {
     : vista === 'agenda' ? <Agenda />
     : vista === 'indicadores' ? <Indicadores />
     : vista === 'bajas' ? <Bajas />
+    : vista === 'presupuesto' ? <EditorPresupuesto key={foco} id={foco} />
+    : vista === 'precios' ? <PreciosAjustes />
     : <Bandeja />;
 }
 
@@ -383,7 +386,7 @@ function Ficha({ id }) {
   const previa = useRef(null);   // última oportunidad leída: al recargar se respeta lo que el usuario cambió y no guardó
   const cargar = async () => {
     try {
-      const [op] = await leer(supabase.from('crm_oportunidades').select('*, empresa:crm_empresas(id,nombre,telefono,email,telefono_norm,email_norm), contacto:crm_contactos(id,nombre,cargo,telefono,email,telefono_norm,email_norm,baja_at), presupuesto:presupuestos(id,titulo,estado,created_at)')
+      const [op] = await leer(supabase.from('crm_oportunidades').select('*, empresa:crm_empresas(id,nombre,telefono,email,telefono_norm,email_norm), contacto:crm_contactos(id,nombre,cargo,telefono,email,telefono_norm,email_norm,baja_at), presupuesto:presupuestos(id,titulo,estado,created_at,total_venta,ajustes)')
         .eq('id', id).eq('marca', marcaActiva()));
       if (!op) { setError('Esta oportunidad no existe o no tienes permiso para verla.'); setO(false); return; }
       const vieja = previa.current; previa.current = op;
@@ -434,8 +437,8 @@ function Ficha({ id }) {
   const tBaja = ct && ct.baja_at ? new Date(ct.baja_at).getTime() : null;
   const pidio = abierta(o) && tBaja != null && ((['web', 'email', 'llamada_ia'].includes(o.origen) && new Date(o.creado_en).getTime() >= tBaja)
     || acts.some((a) => a.tipo !== 'cambio_etapa' && (a.texto || '').startsWith('Ha vuelto a pedir') && new Date(a.at).getTime() >= tBaja));
-  // A6: presupuesto Marès (fila en presupuestos, marca MARES, sin cliente). Precios provisionales hasta que Benjamín
-  // fije precios, coeficientes, IVA y mínimo; el importe se registra a mano y la etapa se pasa a «Presupuesto enviado».
+  // A6: presupuesto Marès (fila en presupuestos, marca MARES, sin cliente) y su editor con PDF (MAR-SIS-MEM-002,
+  // #/comercial/presupuesto/<id>). Precios provisionales hasta que Benjamín fije precios, coeficientes, IVA y mínimo.
   const crearPresupuesto = () => hacer(async () => { await leer(supabase.rpc('crm_crear_presupuesto', { p_oportunidad: o.id })); }, 'Presupuesto Marès creado y enlazado.');
   const antesDeEnviar = ['nuevo', 'contactado', 'visita_agendada', 'visitado'].includes(o.etapa);
   const UTM = [['utm_source', 'Fuente (utm_source)'], ['utm_medium', 'Medio (utm_medium)'], ['utm_campaign', 'Campaña (utm_campaign)'], ['utm_term', 'Término'], ['utm_content', 'Contenido'], ['campana', 'Campaña'], ['gclid', 'gclid (Google Ads)'], ['fbclid', 'fbclid (Meta)'], ['msclkid', 'msclkid (Bing)']];
@@ -484,10 +487,12 @@ function Ficha({ id }) {
 
           <h2>Presupuesto</h2>
           {o.presupuesto ? <div class="presu-mares">
-            <div class="banda-provisional" role="note">PRECIOS PROVISIONALES</div>
+            {!(o.presupuesto.ajustes && o.presupuesto.ajustes.precios_provisionales === false) && <div class="banda-provisional" role="note">PRECIOS PROVISIONALES</div>}
             <div class="datos"><Dato k="Presupuesto">{o.presupuesto.titulo}</Dato><Dato k="Creado">{fecha(o.presupuesto.created_at)}</Dato>
-              <Dato k="Importe presupuestado">{o.importe_presupuesto == null ? 'sin registrar' : eur(o.importe_presupuesto)}</Dato></div>
-            <p class="sub">Precios, coeficientes, IVA y mínimo de obra pendientes de decisión: el cálculo con el motor de Marès llegará cuando estén fijados. Mientras, registra el importe en «Importe presupuestado» y pasa la etapa a «Presupuesto enviado» al mandarlo.</p>
+              <Dato k="Total sin IVA (último PDF)">{o.presupuesto.total_venta == null ? 'sin PDF' : eur(o.presupuesto.total_venta)}</Dato>
+              <Dato k="Importe presupuestado">{o.importe_presupuesto == null ? 'sin registrar' : `${eur(o.importe_presupuesto)} sin IVA`}</Dato></div>
+            <p class="sub">Partidas del catálogo de Marès con medición, precio y coeficiente; PDF con la marca de Marès. Al generar el PDF se puede pasar la oportunidad a «Presupuesto enviado» con el importe sin IVA.</p>
+            <div class="acciones"><a class="btn btn-pri" href={`#/comercial/presupuesto/${o.presupuesto.id}`}>Abrir presupuesto</a></div>
             {edita && antesDeEnviar && <div class="acciones"><button class="btn btn-sec" disabled={busy || o.importe_presupuesto == null} title={o.importe_presupuesto == null ? 'Registra antes el importe presupuestado' : ''}
               onClick={() => hacer(() => moverEtapa(o, 'presupuesto_enviado'), 'Etapa: presupuesto enviado.')}>Marcar presupuesto enviado</button></div>}
           </div> : o.presupuesto_id ? <p class="sub">Presupuesto enlazado (sin permiso para verlo).</p>

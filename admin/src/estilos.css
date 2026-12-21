@@ -725,3 +725,41 @@ button.ag-hueco:hover { border-color: var(--tinta); }
 .desglose tr.total td { border-top: 1px solid var(--tinta); }
 .desglose tr.total:last-child td { border-bottom: 2px solid var(--acento); }
 .desglose .in-num { width: 9em; text-align: right; }
+/* Presupuesto Marès editable (MAR-SIS-MEM-002): líneas por capítulo, resumen al lado y ajustes por marca */
+.presu-acciones { margin: 0 0 0 auto; flex-wrap: wrap; }
+.presu-editor { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--e-4); align-items: start; }
+.presu-resumen { position: sticky; top: var(--e-3); }
+.presu-resumen h2 { margin-top: 0; }
+.presu-buscar { margin-bottom: var(--e-3); }
+.presu-buscar .campo { margin-top: 0; }
+.presu-buscar ul { top: 64px; }
+.presu-buscar li .est { margin-left: 4px; }
+.presu-buscar > .btn { margin-top: var(--e-2); }
+.presu-cap { margin-bottom: var(--e-4); }
+.presu-cap h2 { display: flex; justify-content: space-between; gap: var(--e-3); align-items: baseline; margin: var(--e-3) 0 var(--e-1); padding-bottom: 4px; border-bottom: 2px solid var(--mares, var(--acento)); font-size: var(--f-m); }
+.presu-fila { display: grid; grid-template-columns: 72px 104px 120px 80px minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--e-1) var(--e-2); align-items: end; margin: 0; padding: var(--e-2) var(--e-1); border: 0; border-bottom: 1px solid var(--l1); min-width: 0; }
+.presu-fila input, .presu-fila textarea { width: 100%; font: inherit; }
+.presu-fila input.num { text-align: right; }
+.presu-fila > .num, .presu-cab > .num { text-align: right; }
+.presu-fila > span.num { padding-bottom: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.presu-fila label .etq, .presu-fila > span .etq { display: block; font: 600 var(--f-xs) var(--texto); color: var(--t2); }
+.presu-desc { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.presu-desc textarea { resize: vertical; padding: 6px var(--e-2); border: 1px solid var(--l2); border-radius: var(--r-0); background: var(--papel); color: inherit; }
+.presu-fila.sin-precio { background: var(--ambar-cl); }
+.presu-iva select { width: auto; height: 30px; margin-left: var(--e-1); }
+.presu-ajustes { flex: none; overflow: visible; }
+.presu-par { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--e-3); }
+.interruptor { display: flex; gap: var(--e-2); align-items: flex-start; margin: var(--e-2) 0; }
+.interruptor input { width: 20px; height: 20px; flex: none; margin-top: 2px; }
+.presu-cat-cab { display: flex; justify-content: space-between; align-items: baseline; gap: var(--e-3); flex-wrap: wrap; margin-top: var(--e-4); }
+.presu-cat { table-layout: auto; }
+.presu-cat td { vertical-align: top; }
+.presu-cat tr.inactiva { opacity: .6; }
+@media (max-width: 900px) {
+  .presu-editor, .presu-par { grid-template-columns: 1fr; }
+  .presu-resumen { position: static; }
+  .presu-fila { grid-template-columns: 64px repeat(3, minmax(0, 1fr)); }
+  .presu-fila > .btn { align-self: end; }
+  .presu-acciones { margin-left: 0; }
+  .presu-cat td:nth-child(6), .presu-cat th:nth-child(6) { display: none; }
+}
