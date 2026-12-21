@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { supabase, teso, MARCA, leer, esAdmin } from './datos.js';
+import { supabase, teso, MARCA, leer, leerTodo, esAdmin } from './datos.js';
 import { Conciliacion } from './conciliacion.jsx';
 import { Prevision } from './contabilidad.jsx';
 import { eur, fecha, nombreObra, porId, hoyIso } from './util.js';
@@ -73,9 +73,9 @@ function Movimientos({ base, recargar, alCambiar }) {
   useEffect(() => { setFilas(null); if (cuentaId) cargar(); else setFilas([]); }, [cuentaId, estado]);
   // Facturas que ya paga otro movimiento clasificado o provisional (de las cuentas de BENSOL): no se vuelven a proponer.
   const [usadas, setUsadas] = useState(new Set());
-  const cargarUsadas = () => (base.cuentas.length ? supabase.from('teso_movimientos').select('factura_id').not('factura_id', 'is', null)
-    .in('estado', ['clasificado', 'provisional']).in('cuenta_id', base.cuentas.map((c) => c.id)).limit(10000)
-    .then(({ data, error }) => { if (error) throw error; setUsadas(new Set(data.map((x) => x.factura_id))); }).catch((e) => setError('Facturas ya pagadas: ' + e.message)) : Promise.resolve());
+  const cargarUsadas = () => (base.cuentas.length ? leerTodo(() => supabase.from('teso_movimientos').select('factura_id').not('factura_id', 'is', null)
+    .in('estado', ['clasificado', 'provisional']).in('cuenta_id', base.cuentas.map((c) => c.id)).order('id'))
+    .then((filas) => setUsadas(new Set(filas.map((x) => x.factura_id)))).catch((e) => setError('Facturas ya pagadas: ' + e.message)) : Promise.resolve());
   useEffect(() => { cargarUsadas(); }, [base]);
 
   // Lo mismo que usa la app para proponer (reglas, terceros, facturas revisadas, obras abiertas).

@@ -3,7 +3,7 @@
 // Solo Administración (RLS: private.es_admin_marca; son sueldos). Alta con «desde»: el anterior del mismo nivel se
 // cierra solo (cerrar_coste_anterior). Histórico con quién y cuándo, de la auditoría.
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { supabase, leer, MARCA } from './datos.js';
+import { supabase, leer, leerTodo, MARCA } from './datos.js';
 import { fecha, nombreObra, hoyIso } from './util.js';
 import { Campo, Esqueleto, Dividido, Estado } from './comun.jsx';
 
@@ -27,7 +27,7 @@ export function CosteHora({ base, foco }) {
     try {
       const [filas, aud, gente] = await Promise.all([
         leer(supabase.from('empleado_costes').select('*').eq('marca', MARCA).neq('ambito', 'externo').order('desde', { ascending: false })),
-        leer(supabase.from('auditoria').select('registro_id,accion,cambios,usuario,en').eq('tabla', 'empleado_costes').eq('marca', MARCA).order('en', { ascending: false }).limit(2000)),
+        leerTodo(() => supabase.from('auditoria').select('registro_id,accion,cambios,usuario,en').eq('tabla', 'empleado_costes').eq('marca', MARCA).order('en', { ascending: false }).order('id')),
         leer(supabase.from('empleados').select('id,nombre,rol,activo,fecha_baja,user_id').eq('marca', MARCA).order('nombre')),
       ]);
       setD({ filas, aud, gente });

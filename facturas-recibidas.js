@@ -1,10 +1,12 @@
 // BENSOL · Facturas recibidas («Subir factura»)
 //
-// Módulo sin dependencias de la app para poder reutilizarlo en MaresApp:
+// Módulo sin dependencias de la app (solo paginar.js) para poder reutilizarlo en MaresApp:
 //   armarPdf(archivos, PDFLib)  fotos y/o PDF → un solo PDF (una foto = una página)
 //   extraer / confirmar / descartar / imputar / listar  hablan con la Edge Function
 //   `factura-recibida` y con la tabla `facturas_recibidas`.
 // La marca (BENSOL / MARES) la pasa quien llama.
+
+import { leerTodo } from './paginar.js';
 
 const A4 = [595.28, 841.89];     // puntos
 const MARGEN = 18;
@@ -129,11 +131,14 @@ export async function imputar(supabase, factura, { obraId, motivo, categoria }) 
   if (error) throw new Error(error.message);
 }
 
-/** Facturas visibles para quien llama (RLS: ve_costes() o las suyas). */
+/** Facturas visibles para quien llama (RLS: ve_costes() o las suyas). limite: null = todas. */
 export async function listar(supabase, { marca = 'BENSOL', estado = null, limite = 50 } = {}) {
-  let q = supabase.from('facturas_recibidas').select('*').eq('marca', marca).order('creado_en', { ascending: false }).limit(limite);
-  if (estado) q = q.eq('estado', estado);
-  const { data, error } = await q;
+  const consulta = () => {
+    const q = supabase.from('facturas_recibidas').select('*').eq('marca', marca);
+    return (estado ? q.eq('estado', estado) : q).order('creado_en', { ascending: false }).order('id');
+  };
+  if (limite == null) return leerTodo(consulta);
+  const { data, error } = await consulta().limit(limite);
   if (error) throw new Error(error.message);
   return data || [];
 }
@@ -151,10 +156,9 @@ export async function libroIvaRecibidas(supabase, { marca = 'BENSOL', anio, trim
   const mesIni = (trim - 1) * 3 + 1;
   const desde = `${anio}-${String(mesIni).padStart(2, '0')}-01`;
   const hasta = trim === 4 ? `${anio + 1}-01-01` : `${anio}-${String(mesIni + 3).padStart(2, '0')}-01`;
-  const { data, error } = await supabase.from('facturas_recibidas').select('fecha,numero,cif,proveedor,base,iva,total')
-    .eq('marca', marca).gte('fecha', desde).lt('fecha', hasta).order('fecha').order('numero').limit(5000);
-  if (error) throw new Error(error.message);
-  return libroIvaRecibidasCsv(data || [], anio, trim);
+  const filas = await leerTodo(() => supabase.from('facturas_recibidas').select('fecha,numero,cif,proveedor,base,iva,total')
+    .eq('marca', marca).gte('fecha', desde).lt('fecha', hasta).order('fecha').order('numero').order('id'));
+  return libroIvaRecibidasCsv(filas, anio, trim);
 }
 
 export function libroIvaRecibidasCsv(filas, anio, trim) {

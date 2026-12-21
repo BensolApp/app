@@ -1,0 +1,14 @@
+# Pruebas de cálculo sin navegador ni servidor (tests/calculo): datos inventados.
+name: Pruebas de cálculo
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  calculo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node --test tests/calculo/*.test.mjs
