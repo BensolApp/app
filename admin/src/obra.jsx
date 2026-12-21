@@ -701,7 +701,7 @@ function Certificaciones({ id, m, recargar }) {
   const [busy, setBusy] = useState(false);
   const cargar = () => Promise.all([
     leer(supabase.from('certificaciones').select('*').eq('obra_id', id).eq('marca', MARCA).order('numero')),
-    leer(supabase.from('facturas_emitidas').select('id,serie,numero,fecha,base,tipo_iva,cuota_iva,total,estado,certificacion_id,rectifica_id,clave_operacion,vencimiento,retencion_garantia,amortizacion_anticipo').eq('obra_id', id).eq('marca', MARCA)),
+    leer(supabase.from('facturas_emitidas').select('id,serie,numero,fecha,base,tipo_iva,cuota_iva,total,estado,certificacion_id,rectifica_id,clave_operacion,vencimiento,retencion_garantia,amortizacion_anticipo,cliente_nombre,cliente_nif').eq('obra_id', id).eq('marca', MARCA)),
     cargarPresupuesto(id),
   ]).then(async ([c, f, p]) => {
     const lin = c.length ? await leer(supabase.from('certificacion_lineas').select('id,certificacion_id,partida_id,cantidad_origen,precio,importe_origen').in('certificacion_id', c.map((x) => x.id))) : [];
@@ -808,7 +808,7 @@ function Certificaciones({ id, m, recargar }) {
           : c.estado === 'borrador' ? <Borrador key={c.id + (d ? d.lineas.length : 0)} c={c} d={d} m={m} ultima={ultima} busy={busy} hacer={hacer}
             cant={cant} porLineas={porLineas} setPorLineas={setPorLineas} hoja={hojaB} exceso={exceso} bajas={bajas} sucio={sucio} copiar={antes.size ? copiar : null}
             destino={destino} editar={editar} avisoHoja={avisoHoja} />
-          : <Emitida key={c.id} c={c} d={d} factura={facDe(c)} busy={busy} hacer={hacer} />}</aside>
+          : <Emitida key={c.id} c={c} d={d} m={m} hoja={hojaE} factura={facDe(c)} busy={busy} hacer={hacer} />}</aside>
       </Dividido>
       <div ref={setDestino} />
       {hojaE && hojaE.filas.length > 0 && (
@@ -978,14 +978,48 @@ function VistaPrevia({ c, f, m, hoja, origen, anterior, actual, cerrar }) {
 // la base con las condiciones de la obra; se ve antes de confirmar y se puede ajustar con aviso.
 const aEs = (x) => String(Number(x) || 0).replace('.', ',');   // número para un input (coma decimal)
 const REGIMEN = { ordinario: 'Ordinario', isp: 'Inversión del sujeto pasivo' };
-function Emitida({ c, d, factura, busy, hacer }) {
+// PDF de la certificación emitida (MEM-023): solo lee (certificación, factura, cálculo STABLE) y descarga
+async function descargarPdfCert(c, d, m, hoja, factura) {
+  const [{ pdfCertificacion, nombrePdfCert }, { cargarJsPDF }] = await Promise.all([import('./cert-pdf.js'), import('./personal.jsx')]);
+  const [JsPDF, obra, calculo, logo] = await Promise.all([
+    cargarJsPDF(),
+    leer(supabase.from('obras').select('numero,nombre,direccion,poblacion').eq('id', c.obra_id).single()),
+    leer(supabase.rpc('certificacion_factura_calculo', { p_cert: c.id })).catch(() => null),
+    fetch('/logo-trans.png').then((r) => r.blob()).then((b) => new Promise((res) => {
+      const fr = new FileReader();
+      fr.onload = () => { const i = new Image(); i.onload = () => res({ data: fr.result, w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => res(null); i.src = fr.result; };
+      fr.onerror = () => res(null); fr.readAsDataURL(b);
+    })).catch(() => null),
+  ]);
+  // Sin factura, los importes salen del cálculo: si falla o la obra está bloqueada, no se genera un PDF engañoso
+  if (!factura && !calculo) throw new Error('no se pudo calcular el anticipo, la garantía y el IVA');
+  if (!factura && calculo.bloqueo) throw new Error(calculo.bloqueo);
+  // cliente: el de la factura de la certificación o, si no hay, el de la última factura de la obra (como al facturar)
+  const conCliente = factura || d.facturas.filter((f) => f.cliente_nombre).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0] || {};
+  const codigo = codigoObra(obra);
+  const doc = pdfCertificacion(JsPDF, {
+    c, calculo, logo, factura, venta: m.venta,
+    hoja: hoja && d.lineas.some((l) => l.certificacion_id === c.id) ? hoja : null,   // por importe global: sin relación de partidas
+    obra: { codigo, nombre: obra.nombre, direccion: [obra.direccion, obra.poblacion].filter(Boolean).join(', ') },
+    cliente: { nombre: conCliente.cliente_nombre, nif: conCliente.cliente_nif },
+    // solo las que corrigen esta factura (la regularización negativa de la siguiente certificación lleva su propio certificacion_id)
+    rectificativas: factura ? d.facturas.filter((f) => f.rectifica_id === factura.id && (!f.certificacion_id || f.certificacion_id === c.id)) : [],
+  });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(doc.output('blob')); a.download = nombrePdfCert(c, codigo);
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+function Emitida({ c, d, m, hoja, factura, busy, hacer }) {
   const ultimaSerie = (d.facturas.filter((f) => f.serie).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0] || {}).serie || '';
   const [f, setF] = useState({ serie: ultimaSerie, numero: '', fecha: hoyIso(), iva: '', regimen: '', amort: '', ret: '', vencimiento: '', motivo: '' });
   const [k, setK] = useState(null);          // desglose calculado por la base
   const [avisoK, setAvisoK] = useState('');
   const [verCond, setVerCond] = useState(false);
+  const [pdf, setPdf] = useState('');   // '' · 'generando' · mensaje de error
   const set = (x) => (e) => setF({ ...f, [x]: e.target.value });
   const rect = Number(c.importe_actual) < 0;
+  const bajarPdf = () => { setPdf('generando'); descargarPdfCert(c, d, m, hoja, factura).then(() => setPdf(''), (e) => setPdf('No se pudo generar el PDF: ' + msg(e))); };
   const lineas = d.lineas.filter((l) => l.certificacion_id === c.id);
   const base = Number(c.importe_actual) || 0;
   const calcular = () => leer(supabase.rpc('certificacion_factura_calculo', { p_cert: c.id }))
@@ -1026,7 +1060,8 @@ function Emitida({ c, d, factura, busy, hacer }) {
         <Dato k="Líneas">{lineas.length ? `${lineas.length} partidas` : 'Importe global'}</Dato>
       </div>
       {c.nota && <p class="nota">{c.nota}</p>}
-      <div class="acciones"><EnlaceDrive url={c.drive_url}>PDF en Drive</EnlaceDrive>{!c.drive_url && <span class="sub">Sin PDF en Drive todavía.</span>}</div>
+      <div class="acciones"><button class="btn btn-pri btn-peq" disabled={pdf === 'generando'} title="Descarga la certificación en PDF (BENSOL 01-111-F001). Solo lectura." onClick={bajarPdf}>{pdf === 'generando' ? 'Generando…' : 'PDF'}</button><EnlaceDrive url={c.drive_url}>PDF en Drive</EnlaceDrive>{!c.drive_url && <span class="sub">Sin PDF en Drive todavía.</span>}</div>
+      {pdf && pdf !== 'generando' && <div class="aviso aviso-error" role="alert">{pdf}</div>}
       <h2>Factura</h2>
       {factura ? (
         <div class="datos">
