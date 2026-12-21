@@ -3,7 +3,10 @@
 -- uno ANTES de la subida, aplica la subida (copia literal de etapa192_permisos_modulo.sql), vuelve a contar y compara.
 --   U: operario de BENSOL (con acceso también a Marès) con SOLO «ver obras» en BENSOL.
 --   C: operario de BENSOL con «ver obras» y «ver_costes obras» en BENSOL.
+--   J: encargado (jefe) de BENSOL con «ver obras», asignado solo a la obra X1 (no a X2).
+--   P: operario de BENSOL con «ver personal».
 --   W: operario de BENSOL sin permisos.   A: el administrador real de BENSOL.
+-- Storage obra-docs: se sube y se borra un PDF ficticio dentro de la transacción (se deshace con el ROLLBACK).
 -- Ejecutar entero como postgres (SQL editor o execute_sql). Si algo falla sale «FALLO …»; si todo pasa, acaba con
 -- el error PRUEBA_OK_TODO (que también deshace la transacción).
 begin;
@@ -26,8 +29,60 @@ begin
   return res;
 end $f$;
 
+-- ¿Puede subir un archivo a obra-docs/<obra>/? (INSERT con la RLS del usuario)
+create function pg_temp.p1_subir(p_user uuid, p_obra text) returns boolean language plpgsql as $f$
+declare ok boolean;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    insert into storage.objects (bucket_id, name) values ('obra-docs', p_obra || '/prueba192-' || gen_random_uuid() || '.pdf');
+    ok := true;
+  exception when insufficient_privilege then ok := false;
+  end;
+  reset role; perform set_config('request.jwt.claims', '', true);
+  return ok;
+end $f$;
+-- ¿Cuántos borra? (postgres deja un archivo en obra-docs/<obra>/ y el usuario intenta borrarlo)
+create function pg_temp.p1_borrar(p_user uuid, p_obra text) returns int language plpgsql as $f$
+declare v text := p_obra || '/prueba192-borrar-' || gen_random_uuid() || '.pdf'; n int;
+begin
+  insert into storage.objects (bucket_id, name) values ('obra-docs', v);
+  perform set_config('storage.allow_delete_query', 'true', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  delete from storage.objects where bucket_id = 'obra-docs' and name = v;
+  get diagnostics n = row_count;
+  reset role; perform set_config('request.jwt.claims', '', true);
+  delete from storage.objects where bucket_id = 'obra-docs' and name = v;   -- limpieza (como postgres)
+  return n;
+end $f$;
+-- ¿Cuántos archivos de obra-docs/<obra>/ ve?
+create function pg_temp.p1_ver_docs(p_user uuid, p_obra text) returns bigint language plpgsql as $f$
+declare n bigint;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  select count(*) into n from storage.objects where bucket_id = 'obra-docs' and name like p_obra || '/%';
+  reset role; perform set_config('request.jwt.claims', '', true);
+  return n;
+end $f$;
+-- Lo que puede hacer cada uno en storage (subir y borrar en X1 y X2, y archivos que ve en X1)
+create function pg_temp.p1_storage(ids jsonb) returns jsonb language plpgsql as $f$
+declare r jsonb := '{}'; k text; x text;
+begin
+  foreach k in array array['u', 'j', 'a'] loop
+    foreach x in array array['x1', 'x2'] loop
+      r := r || jsonb_build_object(k || '_subir_' || x, pg_temp.p1_subir((ids->>k)::uuid, ids->>x),
+                                   k || '_borrar_' || x, pg_temp.p1_borrar((ids->>k)::uuid, ids->>x));
+    end loop;
+  end loop;
+  return r;
+end $f$;
+
 do $antes$
-declare u uuid := gen_random_uuid(); c uuid := gen_random_uuid(); w uuid := gen_random_uuid(); a uuid;
+declare u uuid := gen_random_uuid(); c uuid := gen_random_uuid(); w uuid := gen_random_uuid(); j uuid := gen_random_uuid(); pp uuid := gen_random_uuid();
+  a uuid; x1 text; x2 text; ej uuid; ids jsonb;
 begin
   select e.user_id into a from public.empleados e where e.marca = 'BENSOL' and e.rol = 'admin' and e.activo is not false and e.fecha_baja is null and e.user_id is not null limit 1;
   if a is null then raise exception 'FALLO 0: BENSOL no tiene administrador con usuario'; end if;
@@ -35,15 +90,27 @@ begin
   insert into auth.users (id, email, aud, role) values
     (u, 'prueba192-u@example.invalid', 'authenticated', 'authenticated'),
     (c, 'prueba192-c@example.invalid', 'authenticated', 'authenticated'),
-    (w, 'prueba192-w@example.invalid', 'authenticated', 'authenticated');
+    (w, 'prueba192-w@example.invalid', 'authenticated', 'authenticated'),
+    (j, 'prueba192-j@example.invalid', 'authenticated', 'authenticated'),
+    (pp, 'prueba192-p@example.invalid', 'authenticated', 'authenticated');
   insert into public.empleados (nombre, rol, marca, user_id) values
-    ('PRUEBA etapa192 U', 'operario', 'BENSOL', u), ('PRUEBA etapa192 C', 'operario', 'BENSOL', c), ('PRUEBA etapa192 W', 'operario', 'BENSOL', w);
+    ('PRUEBA etapa192 U', 'operario', 'BENSOL', u), ('PRUEBA etapa192 C', 'operario', 'BENSOL', c), ('PRUEBA etapa192 W', 'operario', 'BENSOL', w),
+    ('PRUEBA etapa192 P', 'operario', 'BENSOL', pp);
+  insert into public.empleados (nombre, rol, marca, user_id) values ('PRUEBA etapa192 J', 'jefe', 'BENSOL', j) returning id into ej;
+  select o.id::text into x1 from public.obras o where o.marca::text = 'BENSOL' order by o.numero limit 1;
+  select o.id::text into x2 from public.obras o where o.marca::text = 'BENSOL' and o.id::text <> x1 order by o.numero limit 1;
+  if x2 is null then raise exception 'FALLO 0: hacen falta dos obras de BENSOL'; end if;
+  insert into public.obra_empleados (obra_id, empleado_id) values (x1::uuid, ej);
+  if exists (select 1 from public.planificacion p where p.empleado_id = ej) then raise exception 'FALLO 0: J planificado'; end if;
   insert into public.usuario_marcas (user_id, marca, rol) values (u, 'MARES', 'operario') on conflict do nothing;
   insert into public.obras (nombre, numero, marca) values ('PRUEBA etapa192 obra de Marès', 99192, 'MARES');
   insert into public.usuario_permisos (user_id, marca, modulo, accion) values
-    (u, 'BENSOL', 'obras', 'ver'), (c, 'BENSOL', 'obras', 'ver'), (c, 'BENSOL', 'obras', 'ver_costes');
-  perform set_config('p1.ids', json_build_object('u', u, 'c', c, 'w', w, 'a', a)::text, true);
-  perform set_config('p1.antes', json_build_object('u', pg_temp.p1_contar(u), 'c', pg_temp.p1_contar(c), 'w', pg_temp.p1_contar(w), 'a', pg_temp.p1_contar(a))::text, true);
+    (u, 'BENSOL', 'obras', 'ver'), (c, 'BENSOL', 'obras', 'ver'), (c, 'BENSOL', 'obras', 'ver_costes'),
+    (j, 'BENSOL', 'obras', 'ver'), (pp, 'BENSOL', 'personal', 'ver');
+  ids := json_build_object('u', u, 'c', c, 'w', w, 'a', a, 'j', j, 'p', pp, 'x1', x1, 'x2', x2)::jsonb;
+  perform set_config('p1.ids', ids::text, true);
+  perform set_config('p1.antes', json_build_object('u', pg_temp.p1_contar(u), 'c', pg_temp.p1_contar(c), 'w', pg_temp.p1_contar(w), 'a', pg_temp.p1_contar(a),
+    'p', pg_temp.p1_contar(pp), 'storage', pg_temp.p1_storage(ids))::text, true);
   raise notice 'Antes: %', current_setting('p1.antes');
 end
 $antes$;
@@ -102,7 +169,8 @@ $antes$;
 --   planificacion .................... NUEVA; obras (ver arriba); obra_fases hereda; v_gantt_fases y
 --   v_carga_persona heredan; planificacion_copiar_semana/obra_fijar_linea_base: es_admin() (sin cambios)
 -- Módulo «personal» (Personal y RRHH):
---   fichajes ......................... NUEVA (v_fichajes_revision, v_registro_jornada heredan)
+--   fichajes [PERSONAL: lat/lng, lugar, distancias GPS]: SIN política nueva → «Fichajes por revisar» y
+--     «Registro de jornada» (v_fichajes_revision, v_registro_jornada) siguen solo para Administración
 --   epi_entregas ..................... NUEVA (v_epi_reponer hereda); epi_catalogo ya era legible
 --   empleados: SIN CAMBIOS — empleados_select ya es «true» para todo authenticated de la marca (anterior a P1)
 --   documentos_laborales [PERSONAL]: NINGUNA política nueva (sigue es_admin() o el propio trabajador)
@@ -111,6 +179,11 @@ $antes$;
 --   los listados enlazan a pantallas de otros módulos y heredan sus permisos.
 -- Módulos «presupuestos» y «ajustes»: sin pantalla de lectura en el ERP para no administradores (sin cambios).
 -- Panel (v_inicio_*), Bandeja (v_inicio_bandeja) y Documentos: solo Administración en el front.
+-- Storage, bucket obra-docs: lectura con «ver obras» (p1_ver_obra_docs). Subir y borrar (obra_docs_insert y
+--   obra_docs_delete) se basaban en EXISTS(obras) con la RLS del usuario: al abrir obras con p1_ver_obras, un
+--   encargado con «ver obras» podría subir o borrar en todas las obras. Se rehacen igual pero con
+--   private.p1_obra_de_antes(), que comprueba el acceso de antes de P1 (ve_obra + marca del usuario) sin pasar
+--   por la RLS. No hay política UPDATE en obra-docs (no cambia).
 
 -- Ayudas (security definer, solo lectura): ¿el tercero / gasto es de personal (trabajador o socio)?
 create or replace function private.p1_tercero_personal(p uuid)
@@ -179,17 +252,39 @@ create policy p1_ver_teso_previsiones on public.teso_previsiones as permissive f
 create policy p1_ver_planificacion on public.planificacion as permissive for select to authenticated
   using ((select private.puede('planificacion', 'ver', private.marca_obra(obra_id))));
 
--- personal (sin datos personales: documentos_laborales no se toca)
-create policy p1_ver_fichajes on public.fichajes as permissive for select to authenticated
-  using ((select private.puede('personal', 'ver', private.marca_empleado(empleado_id))));
+-- personal (sin datos personales: documentos_laborales y fichajes con GPS no se tocan)
 create policy p1_ver_epi_entregas on public.epi_entregas as permissive for select to authenticated
   using ((select private.puede('personal', 'ver', private.marca_empleado(empleado_id))));
+
+-- storage obra-docs: leer con «ver obras»; subir y borrar, exactamente como antes de P1
+create or replace function private.p1_marca_obra_txt(p text)
+ returns text language sql stable security definer set search_path to ''
+as $$ select o.marca::text from public.obras o where o.id::text = p $$;
+create or replace function private.p1_obra_de_antes(p text)
+ returns boolean language sql stable security definer set search_path to ''
+as $$ select exists (select 1 from public.obras o
+                      where o.id::text = p and public.ve_obra(o.id)
+                        and o.marca::text = any (private.marcas_usuario())) $$;
+revoke all on function private.p1_marca_obra_txt(text), private.p1_obra_de_antes(text) from public, anon;
+grant execute on function private.p1_marca_obra_txt(text), private.p1_obra_de_antes(text) to authenticated;
+
+create policy p1_ver_obra_docs on storage.objects as permissive for select to authenticated
+  using (bucket_id = 'obra-docs' and (select private.puede('obras', 'ver', private.p1_marca_obra_txt((storage.foldername(name))[1]))));
+
+drop policy obra_docs_insert on storage.objects;
+create policy obra_docs_insert on storage.objects as permissive for insert to authenticated
+  with check ((bucket_id = 'obra-docs'::text) and (public.es_jefe() or public.es_presupuestos())
+              and private.p1_obra_de_antes((storage.foldername(name))[1]));
+drop policy obra_docs_delete on storage.objects;
+create policy obra_docs_delete on storage.objects as permissive for delete to authenticated
+  using ((bucket_id = 'obra-docs'::text) and (public.es_jefe() or public.es_presupuestos())
+         and private.p1_obra_de_antes((storage.foldername(name))[1]));
 
 -- ===================== FIN DE LA SUBIDA =====================
 
 do $despues$
 declare ids jsonb := current_setting('p1.ids')::jsonb; antes jsonb := current_setting('p1.antes')::jsonb;
-  u uuid := (ids->>'u')::uuid; c uuid := (ids->>'c')::uuid; w uuid := (ids->>'w')::uuid; a uuid := (ids->>'a')::uuid;
+  u uuid := (ids->>'u')::uuid; c uuid := (ids->>'c')::uuid; w uuid := (ids->>'w')::uuid; a uuid := (ids->>'a')::uuid; p uuid := (ids->>'p')::uuid;
   du jsonb; dc jsonb; dw jsonb; da jsonb; k text; n_bensol bigint; n_versiones bigint; n_lineas bigint;
   heredan text[] := array['obras','obra_capitulos','obra_fases','obra_partidas','obra_empleados','obra_documentos','v_gantt_fases'];
 begin
@@ -264,6 +359,35 @@ begin
   end if;
   if (dc->>'facturas_recibidas')::bigint > 0 or (dc->>'teso_movimientos')::bigint > 0 then raise exception 'FALLO 9b: C ve facturas o banco'; end if;
   raise notice 'OK 9: ver_costes abre versiones (%) y gastos por obra (%), y nada más', n_versiones, n_lineas;
+
+  -- 10 · storage obra-docs: subir y borrar, exactamente como antes de P1
+  declare st jsonb := pg_temp.p1_storage(ids); x1 text := ids->>'x1'; dp jsonb := pg_temp.p1_contar(p); n_epi bigint; n_lat bigint;
+  begin
+    raise notice 'Storage antes: % · después: %', antes->'storage', st;
+    if st is distinct from antes->'storage' then raise exception 'FALLO 10: storage cambia: % → %', antes->'storage', st; end if;
+    if (st->>'u_subir_x1')::boolean or (st->>'u_borrar_x1')::int <> 0 then raise exception 'FALLO 10b: U («ver obras») sube o borra en obra-docs'; end if;
+    if (st->>'j_subir_x2')::boolean or (st->>'j_borrar_x2')::int <> 0 then raise exception 'FALLO 10c: J sube o borra en una obra que no es suya'; end if;
+    if not (st->>'j_subir_x1')::boolean or (st->>'j_borrar_x1')::int <> 1 then raise exception 'FALLO 10d: J ya no sube o borra en su obra'; end if;
+    if not (st->>'a_subir_x2')::boolean or (st->>'a_borrar_x2')::int <> 1 then raise exception 'FALLO 10e: el administrador ya no sube o borra'; end if;
+    raise notice 'OK 10: storage igual que antes (U no sube ni borra; J solo en su obra; el administrador en todas)';
+    -- 11 · leer documentos de obra con «ver obras» sí
+    insert into storage.objects (bucket_id, name) values ('obra-docs', x1 || '/prueba192-leer.pdf');
+    if pg_temp.p1_ver_docs(u, x1) <> (select count(*) from storage.objects where bucket_id = 'obra-docs' and name like x1 || '/%') then
+      raise exception 'FALLO 11: U no ve los documentos de la obra'; end if;
+    if pg_temp.p1_ver_docs(w, x1) <> 0 then raise exception 'FALLO 11b: W ve documentos de obra'; end if;
+    raise notice 'OK 11: con «ver obras» se leen los documentos de la obra; sin permiso, no';
+    -- 12 · «ver personal» (P): EPIs sí; fichajes (GPS) no
+    perform set_config('request.jwt.claims', json_build_object('sub', p, 'role', 'authenticated')::text, true);
+    execute 'set local role authenticated';
+    select count(*) into n_lat from public.fichajes where lat is not null or lng is not null or lugar is not null or salida_lat is not null;
+    reset role; perform set_config('request.jwt.claims', '', true);
+    select count(*) into n_epi from public.epi_entregas e where private.marca_empleado(e.empleado_id) = 'BENSOL';
+    if n_lat <> 0 or (dp->>'fichajes')::bigint <> 0 or (dp->>'v_fichajes_revision')::bigint <> 0 or (dp->>'v_registro_jornada')::bigint <> 0 then
+      raise exception 'FALLO 12: P ve fichajes o su ubicación (% con GPS)', n_lat; end if;
+    if (dp->>'epi_entregas')::bigint <> n_epi or (dp->>'documentos_laborales')::bigint <> (antes->'p'->>'documentos_laborales')::bigint then
+      raise exception 'FALLO 12b: P ve % EPIs de % o le cambian los documentos laborales', dp->>'epi_entregas', n_epi; end if;
+    raise notice 'OK 12: «ver personal» ve los EPIs (%) y no ve fichajes, latitud, longitud ni dirección', n_epi;
+  end;
 
   raise exception 'PRUEBA_OK_TODO';
 end

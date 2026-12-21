@@ -27,6 +27,7 @@ export async function leerTodo(q, paso = 1000) {
 // Esto solo decide qué se enseña; lo que de verdad se puede leer o escribir lo manda RLS.
 // P1 (etapa192): entra el administrador o quien tenga al menos un «ver» en BENSOL (usuario_permisos;
 // cada usuario lee solo sus filas). Sin administración, el panel es de solo lectura.
+// Suposición aceptada (P1, 21/12): el ERP es de BENSOL; un administrador solo de Marès no entra.
 export const permisos = { admin: false, ver: new Set(), exportar: new Set(), ver_costes: new Set(), mod: '' };
 // ¿Puede <accion> en <modulo>? El administrador, siempre. mod: el módulo de la pantalla abierta (app.jsx).
 export const puede = (modulo, accion = 'ver') => permisos.admin || !!(permisos[accion] && permisos[accion].has(modulo));

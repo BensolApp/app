@@ -43,8 +43,8 @@ const leerRuta = () => {
 // (Panel y Bandeja son de caja y de aprobar; Documentos mezcla datos personales; Ajustes, siempre).
 const MODULO = { inicio: null, bandeja: null, documentos: null, ajustes: null, obra: 'obras', certificaciones: 'certificaciones', semana: 'planificacion', planificacion: 'planificacion', compras: 'facturas', facturacion: 'facturas', tesoreria: 'tesoreria', personal: 'personal', informes: 'informes' };
 const moduloDe = (mod, vista) => (mod === 'facturacion' && vista === 'impuestos' ? 'contabilidad' : mod in MODULO ? MODULO[mod] : 'tesoreria');
-// Los documentos laborales siguen solo para Administración aunque se vea Personal.
-const permitido = (mod, vista) => esAdmin() || (moduloDe(mod, vista) != null && puede(moduloDe(mod, vista)) && !(mod === 'personal' && vista === 'documentos')
+// Los documentos laborales y los fichajes (con su GPS) siguen solo para Administración aunque se vea Personal.
+const permitido = (mod, vista) => esAdmin() || (moduloDe(mod, vista) != null && puede(moduloDe(mod, vista)) && !(mod === 'personal' && ['documentos', 'fichajes', 'registro'].includes(vista))
   && !(mod === 'compras' && !puede('facturas', 'ver_costes')));   // Compras (facturas recibidas y gastos) son costes
 const hashPermitido = (h) => { if (!h || h[0] !== '#') return true; const [mod = 'inicio', vista = ''] = rutaNueva(h).replace(/^#\/?/, '').split('/'); return permitido(mod || 'inicio', vista); };
 // Menú lateral agrupado por áreas (R0, BEN-SIS-MEM-015 §3). Mismos módulos y rutas que antes.

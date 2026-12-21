@@ -51,7 +51,8 @@
 --   planificacion .................... NUEVA; obras (ver arriba); obra_fases hereda; v_gantt_fases y
 --   v_carga_persona heredan; planificacion_copiar_semana/obra_fijar_linea_base: es_admin() (sin cambios)
 -- Módulo «personal» (Personal y RRHH):
---   fichajes ......................... NUEVA (v_fichajes_revision, v_registro_jornada heredan)
+--   fichajes [PERSONAL: lat/lng, lugar, distancias GPS]: SIN política nueva → «Fichajes por revisar» y
+--     «Registro de jornada» (v_fichajes_revision, v_registro_jornada) siguen solo para Administración
 --   epi_entregas ..................... NUEVA (v_epi_reponer hereda); epi_catalogo ya era legible
 --   empleados: SIN CAMBIOS — empleados_select ya es «true» para todo authenticated de la marca (anterior a P1)
 --   documentos_laborales [PERSONAL]: NINGUNA política nueva (sigue es_admin() o el propio trabajador)
@@ -60,6 +61,11 @@
 --   los listados enlazan a pantallas de otros módulos y heredan sus permisos.
 -- Módulos «presupuestos» y «ajustes»: sin pantalla de lectura en el ERP para no administradores (sin cambios).
 -- Panel (v_inicio_*), Bandeja (v_inicio_bandeja) y Documentos: solo Administración en el front.
+-- Storage, bucket obra-docs: lectura con «ver obras» (p1_ver_obra_docs). Subir y borrar (obra_docs_insert y
+--   obra_docs_delete) se basaban en EXISTS(obras) con la RLS del usuario: al abrir obras con p1_ver_obras, un
+--   encargado con «ver obras» podría subir o borrar en todas las obras. Se rehacen igual pero con
+--   private.p1_obra_de_antes(), que comprueba el acceso de antes de P1 (ve_obra + marca del usuario) sin pasar
+--   por la RLS. No hay política UPDATE en obra-docs (no cambia).
 
 -- Ayudas (security definer, solo lectura): ¿el tercero / gasto es de personal (trabajador o socio)?
 create or replace function private.p1_tercero_personal(p uuid)
@@ -128,8 +134,30 @@ create policy p1_ver_teso_previsiones on public.teso_previsiones as permissive f
 create policy p1_ver_planificacion on public.planificacion as permissive for select to authenticated
   using ((select private.puede('planificacion', 'ver', private.marca_obra(obra_id))));
 
--- personal (sin datos personales: documentos_laborales no se toca)
-create policy p1_ver_fichajes on public.fichajes as permissive for select to authenticated
-  using ((select private.puede('personal', 'ver', private.marca_empleado(empleado_id))));
+-- personal (sin datos personales: documentos_laborales y fichajes con GPS no se tocan)
 create policy p1_ver_epi_entregas on public.epi_entregas as permissive for select to authenticated
   using ((select private.puede('personal', 'ver', private.marca_empleado(empleado_id))));
+
+-- storage obra-docs: leer con «ver obras»; subir y borrar, exactamente como antes de P1
+create or replace function private.p1_marca_obra_txt(p text)
+ returns text language sql stable security definer set search_path to ''
+as $$ select o.marca::text from public.obras o where o.id::text = p $$;
+create or replace function private.p1_obra_de_antes(p text)
+ returns boolean language sql stable security definer set search_path to ''
+as $$ select exists (select 1 from public.obras o
+                      where o.id::text = p and public.ve_obra(o.id)
+                        and o.marca::text = any (private.marcas_usuario())) $$;
+revoke all on function private.p1_marca_obra_txt(text), private.p1_obra_de_antes(text) from public, anon;
+grant execute on function private.p1_marca_obra_txt(text), private.p1_obra_de_antes(text) to authenticated;
+
+create policy p1_ver_obra_docs on storage.objects as permissive for select to authenticated
+  using (bucket_id = 'obra-docs' and (select private.puede('obras', 'ver', private.p1_marca_obra_txt((storage.foldername(name))[1]))));
+
+drop policy obra_docs_insert on storage.objects;
+create policy obra_docs_insert on storage.objects as permissive for insert to authenticated
+  with check ((bucket_id = 'obra-docs'::text) and (public.es_jefe() or public.es_presupuestos())
+              and private.p1_obra_de_antes((storage.foldername(name))[1]));
+drop policy obra_docs_delete on storage.objects;
+create policy obra_docs_delete on storage.objects as permissive for delete to authenticated
+  using ((bucket_id = 'obra-docs'::text) and (public.es_jefe() or public.es_presupuestos())
+         and private.p1_obra_de_antes((storage.foldername(name))[1]));
