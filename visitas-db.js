@@ -510,13 +510,13 @@ export async function sincronizarTeamleader(clienteId = null) {
   return invocar('teamleader-presupuesto', clienteId ? { accion: 'sincronizar', cliente_id: clienteId } : { accion: 'sincronizar' });
 }
 
-/** Todos los presupuestos guardados, los de visita y los sueltos. Solo BENSOL: los de Marès (marca MARES, creados
- *  desde el CRM del panel) no se muestran en esta app, que es de BENSOL (MAR-SIS-MEM-001 I4). */
+/** Todos los presupuestos guardados, los de visita y los sueltos, menos los de Marès (marca MARES, creados desde el
+ *  CRM del panel): esta app es de BENSOL (MAR-SIS-MEM-001 I4). */
 export async function listarPresupuestos(limite = 100) {
   return unwrap(
     await supabase.from('presupuestos')
       .select('*, cliente:clientes_cache(id, nombre), visita:visitas(id, codigo)')
-      .eq('marca', 'BENSOL')
+      .neq('marca', 'MARES')
       .order('created_at', { ascending: false })
       .limit(limite)
   ) || [];

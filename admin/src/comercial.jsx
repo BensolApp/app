@@ -250,7 +250,7 @@ function Bandeja() {
             <div class="sub">{[o.direccion, o.municipio].filter(Boolean).join(', ')}</div>
             <div class="datos">
               <Dato k="Contacto">{o.contacto && o.contacto.nombre}</Dato>
-              <Dato k="Teléfono">{tel(o.contacto && o.contacto.telefono)}</Dato>
+              <Dato k="Teléfono">{o.contacto && o.contacto.baja_at ? o.contacto.telefono : tel(o.contacto && o.contacto.telefono)}</Dato>
               <Dato k="Correo">{o.contacto && o.contacto.email}</Dato>
               <Dato k="Administrador">{o.empresa && o.empresa.nombre}</Dato>
               <Dato k="Entrada">{fechaHora(o.creado_en)}</Dato>
@@ -834,8 +834,9 @@ function Gastos({ gastos, recargar }) {
 
 // ---------- 7. Bajas RGPD (crm_exclusiones, A7) ----------
 // Lista de teléfonos y correos excluidos de toda comunicación comercial de Marès y alta manual. La base normaliza el
-// dato (mismo criterio que los contactos) y marca la baja en los contactos con ese teléfono o correo. Las entradas
-// por llamada IA o correo de un excluido solo dejan constancia (sin contenido) y no crean oportunidad.
+// dato (mismo criterio que los contactos) y marca la baja en los contactos con ese teléfono o correo (también en los
+// que se creen después). Las entradas por llamada IA o correo de un excluido solo dejan constancia (sin contenido) y
+// no crean oportunidad; el formulario web sí la crea (lo pide la propia persona), con el contacto marcado de baja.
 function Bajas() {
   const vacio = { email: '', telefono: '', empresa: '', motivo: 'baja', canal: 'manual' };
   const [exc, setExc] = useState(null);
@@ -865,7 +866,7 @@ function Bajas() {
   const filas = (exc || []).filter((x) => !t || `${x.email_norm || ''} ${x.telefono_norm || ''} ${x.empresa || ''}`.toLowerCase().includes(t));
   return (
     <>
-      <header class="cab"><div><h1>Bajas RGPD</h1><span class="sub">Teléfonos y correos que no se llaman ni se escriben. Las entradas nuevas de estas personas no crean oportunidad.</span></div></header>
+      <header class="cab"><div><h1>Bajas RGPD</h1><span class="sub">Teléfonos y correos a los que no se llama ni se escribe. Sus llamadas a la IA y sus correos a info@ no crean oportunidad; si piden presupuesto por la web, sí, con el contacto marcado de baja.</span></div></header>
       {crea && <form class="form-gasto" onSubmit={guardar} aria-label="Nueva baja">
         <label class="campo"><span class="etq">Correo</span><input type="email" value={f.email} onInput={p('email')} /></label>
         <label class="campo"><span class="etq">Teléfono</span><input type="tel" value={f.telefono} onInput={p('telefono')} /></label>

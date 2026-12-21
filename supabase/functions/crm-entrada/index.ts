@@ -6,9 +6,10 @@
 //
 // fuente=famulor (fin de llamada). Formato propio (recomendado, se configura en Famulor con variables):
 //   { call_id, nombre, telefono, email, direccion, municipio, resumen, grabacion_url, resultado }
-//   También se aceptan los nombres habituales del webhook de Famulor: id / call.id, customer_phone / phone_number /
-//   from_number, summary, recording_url, status, y extracted_variables / variables { nombre|name, direccion|address,
-//   municipio|city, email }.
+//   También se aceptan los nombres habituales del webhook de Famulor: id / call.id, customer_phone, summary,
+//   recording_url, status, y extracted_variables / variables { nombre|name, telefono|phone, direccion|address,
+//   municipio|city, email }. No se usan phone_number / from / to: según la dirección de la llamada pueden ser el
+//   número de Marès y juntarían a todos los clientes en una sola oportunidad.
 // fuente=email: { from, nombre, asunto, cuerpo, message_id }  (cuerpo se recorta a 4.000 caracteres)
 // Respuesta: { estado: nueva | actividad | repetida | excluido | excluido_sin_ficha, codigo? }. Sin datos personales en logs.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
@@ -51,7 +52,7 @@ function famulor(b: Record<string, unknown>) {
     fuente: 'famulor',
     externo_id: primero(b.call_id, d.call_id, call.id, b.id),
     nombre: primero(b.nombre, v.nombre, v.name, b.customer_name),
-    telefono: primero(b.telefono, v.telefono, v.phone, b.customer_phone, b.phone_number, d.phone_number, call.phone_number, b.from_number, b.from),
+    telefono: primero(b.telefono, v.telefono, v.phone, b.customer_phone, d.customer_phone, call.customer_phone),
     email: primero(b.email, v.email),
     direccion: primero(b.direccion, v.direccion, v.address),
     municipio: primero(b.municipio, v.municipio, v.city),
