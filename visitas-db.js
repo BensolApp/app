@@ -77,6 +77,7 @@ export async function listarVisitas() {
     await supabase
       .from('visitas')
       .select(`${CAMPOS_VISITA}, cliente:clientes_cache(id, nombre, telefono), fichas:visita_fichas(categoria, completada)`)
+      .neq('marca', 'MARES')
       .order('fecha_visita', { ascending: false })
       .order('created_at', { ascending: false })
   ) || [];
@@ -332,6 +333,7 @@ export async function pendientesDeEnviar() {
       .select('id, codigo, direccion, poblacion, sync_estado, sync_error')
       .in('sync_estado', ['pendiente', 'error'])
       .eq('estado', 'completada')
+      .neq('marca', 'MARES')
   ) || [];
 }
 
@@ -352,6 +354,7 @@ export async function listarCitas(diasAtras = 120) {
       .from('citas')
       .select(`${CAMPOS_CITA}, cliente:clientes_cache(id, nombre, telefono, email, tipo, tl_id, tl_tipo, direccion, poblacion)`)
       .or(`inicio.is.null,inicio.gte."${desde}"`)
+      .neq('marca', 'MARES')
       .order('inicio', { ascending: true, nullsFirst: false })
   ) || [];
 }
@@ -373,6 +376,7 @@ export async function visitasDeCliente(clienteId) {
     await supabase.from('visitas')
       .select('id, codigo, estado, sync_estado, fecha_visita, direccion, poblacion, sync_at')
       .eq('cliente_id', clienteId)
+      .neq('marca', 'MARES')
       .order('fecha_visita', { ascending: false })
   ) || [];
 }
