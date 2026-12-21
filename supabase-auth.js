@@ -1,13 +1,9 @@
-// BENSOL · Etapa 2
-// Autenticación. Mantiene el login visual por PIN de 4 dígitos, pero por
-// debajo usa Supabase Auth (email + contraseña internos, nunca visibles).
-//
-// - Los PIN NO se guardan en ningún sitio (ni base de datos ni localStorage).
-// - El email/clave internos se derivan del empleado + PIN en el momento del login.
+// BENSOL · Autenticación
+// - Empleados: PIN de 4 cifras comprobado en el servidor (Edge `entrar`), que
+//   devuelve la sesión. La app no guarda el PIN ni sabe nada de la cuenta.
+// - Administración: su propia vía (loginConPin / loginAdminClave) y, cuando lo
+//   tenga dado de alta, segundo paso con código de una app de autenticación.
 // - La sesión la gestiona Supabase (supabase-client.js, storageKey 'bensol_auth').
-//
-// Esta capa todavía NO está enchufada al flujo de index.html (eso es Etapa 3).
-// Se expone en window.Bensol.auth para poder integrarla y probarla.
 
 import { supabase } from './supabase-client.js';
 
@@ -18,8 +14,7 @@ export const CUENTAS = {
   'Administración': { email: 'info@bensolic.es', rol: 'admin'   },
 };
 
-// Contraseña interna = PIN + 'bensol'  (p.ej. 1111 -> "1111bensol").
-// Se calcula al vuelo; el PIN nunca se persiste.
+// Solo la cuenta de Administración, hasta que pase a contraseña propia.
 function claveInterna(pin) {
   return String(pin).trim() + 'bensol';
 }
@@ -32,14 +27,13 @@ export function listaEmpleadosLogin() {
   return Object.keys(CUENTAS).map((nombre) => ({ nombre, ...CUENTAS[nombre] }));
 }
 
-// Login con el PIN visual. Devuelve { user, session } de Supabase.
-// `emailFallback` permite entrar a empleados dados de alta desde la app
-// (no incluidos en el mapa fijo CUENTAS): su email viene de public.empleados.
+// Entrada de Administración con el PIN visual. Devuelve { user, session }.
+// Los empleados entran por loginPorId / loginPorEmail (servidor).
 // Lanza Error con mensaje corto en español si algo falla.
-export async function loginConPin(nombre, pin, emailFallback, captchaToken) {
+export async function loginConPin(nombre, pin, _sinUso, captchaToken) {
   const cuenta = cuentaPorNombre(nombre);
-  const email = cuenta ? cuenta.email : (emailFallback || '').trim().toLowerCase();
-  if (!email) throw new Error('Empleado no reconocido.');
+  if (!cuenta) throw new Error('Empleado no reconocido.');
+  const email = cuenta.email;
   if (!/^\d{4}$/.test(String(pin))) throw new Error('El PIN son 4 números.');
 
   const { data, error } = await supabase.auth.signInWithPassword({
@@ -64,17 +58,53 @@ export async function loginConPin(nombre, pin, emailFallback, captchaToken) {
   return data;
 }
 
-// Entrada por id de empleado (INF-006, etapa186): el email lo busca el
-// servidor (Edge Function `entrar`), así la lista «¿Quién eres?» no necesita
-// enseñar correos a nadie sin sesión. Devuelve { user, session }.
-export async function loginPorId(empleadoId, pin) {
+// Entrada de empleados: el PIN lo comprueba el servidor (Edge Function
+// `entrar`) y devuelve la sesión. Por id (lista «¿Quién eres?») o por email
+// («Otro usuario»). Devuelve { user, session }.
+async function entrarServidor(cuerpo, pin, captchaToken) {
   if (!/^\d{4}$/.test(String(pin))) throw new Error('El PIN son 4 números.');
-  const { data, error } = await supabase.functions.invoke('entrar', { body: { empleado_id: empleadoId, pin: String(pin) } });
-  if (error) throw await errorDeFuncion(error, 'No se pudo entrar.');
+  const body = { ...cuerpo, pin: String(pin) };
+  if (captchaToken) body.captcha_token = captchaToken;
+  const { data, error } = await supabase.functions.invoke('entrar', { body });
+  if (error) {
+    const e = await errorDeFuncion(error, 'No se pudo entrar.');
+    if (/robot/i.test(e.message)) e.captcha = true;
+    throw e;
+  }
   if (!data || !data.access_token) throw new Error((data && data.error) || 'No se pudo entrar.');
   const r = await supabase.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
   if (r.error) throw new Error('No se pudo entrar: ' + r.error.message);
   return r.data;
+}
+export const loginPorId = (empleadoId, pin, captchaToken) => entrarServidor({ empleado_id: empleadoId }, pin, captchaToken);
+export const loginPorEmail = (email, pin, captchaToken) =>
+  entrarServidor({ email: String(email || '').trim().toLowerCase() }, pin, captchaToken);
+
+// Administración con contraseña propia (cuando deje el PIN).
+export async function loginAdminClave(clave, captchaToken) {
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: CUENTAS['Administración'].email, password: String(clave || ''),
+    options: captchaToken ? { captchaToken } : undefined,
+  });
+  if (error) throw new Error(/invalid login credentials/i.test(error.message) ? 'Contraseña incorrecta.' : 'No se pudo entrar: ' + error.message);
+  return data;
+}
+
+// --- Segundo paso (código de 6 cifras de una app de autenticación) ---------
+// ¿Esta sesión tiene que dar el código? Devuelve el id del factor o null.
+export async function mfaPendiente() {
+  const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (error || !data || data.nextLevel !== 'aal2' || data.currentLevel === 'aal2') return null;
+  const f = await supabase.auth.mfa.listFactors();
+  const totp = (f.data && f.data.totp || []).find((x) => x.status === 'verified');
+  return totp ? totp.id : null;
+}
+export async function mfaVerificar(factorId, codigo) {
+  const c = String(codigo || '').replace(/\s/g, '');
+  if (!/^\d{6}$/.test(c)) throw new Error('El código son 6 números.');
+  const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code: c });
+  if (error) throw new Error(/invalid|expired/i.test(error.message) ? 'Código incorrecto o caducado.' : error.message);
+  return true;
 }
 
 export async function logout() {
@@ -106,19 +136,21 @@ export async function empleadoActual() {
   return data;
 }
 
-// Cambia el PIN de QUIEN TIENE LA SESIÓN ABIERTA. El PIN de verdad es la
-// contraseña de Supabase Auth, así que esto lo cambia realmente (la copia de
-// `S.users` en el móvil no pinta nada en el login).
-// Se pide el PIN actual a propósito: el móvil suele quedar desbloqueado.
-//
-// Cambiar el PIN de OTRA persona no se puede desde aquí: con la clave pública
-// (anon) Supabase solo deja tocar la contraseña propia. Hace falta la clave
-// service_role, que no debe vivir nunca en la app — sería una función de
-// servidor (Edge Function) o hacerlo a mano en el panel de Supabase.
+// Cambia el PIN de QUIEN TIENE LA SESIÓN ABIERTA (la copia de `S.users` en
+// el móvil no pinta nada en el login). Se pide el PIN actual a propósito: el
+// móvil suele quedar desbloqueado. Empleados: en el servidor (Edge `entrar`).
 export async function cambiarPinPropio(pinActual, pinNuevo, captchaToken) {
   if (!/^\d{4}$/.test(String(pinNuevo).trim())) throw new Error('El PIN nuevo son 4 números.');
   const { data: { user } } = await supabase.auth.getUser();
   if (!user || !user.email) throw new Error('No hay sesión abierta.');
+  if (String(user.email).toLowerCase() !== CUENTAS['Administración'].email) {
+    const body = { accion: 'cambiar_pin', pin: String(pinActual).trim(), pin_nuevo: String(pinNuevo).trim() };
+    if (captchaToken) body.captcha_token = captchaToken;
+    const { data, error } = await supabase.functions.invoke('entrar', { body });
+    if (error) throw await errorDeFuncion(error, 'No se pudo cambiar el PIN.');
+    if (!data || !data.ok) throw new Error((data && data.error) || 'No se pudo cambiar el PIN.');
+    return true;
+  }
   // Comprobar el PIN actual vuelve a pasar por el login, así que si hay
   // captcha activo también hace falta su token.
   const prueba = await supabase.auth.signInWithPassword({
@@ -230,6 +262,11 @@ export default {
   cuentaPorNombre,
   listaEmpleadosLogin,
   loginConPin,
+  loginPorId,
+  loginPorEmail,
+  loginAdminClave,
+  mfaPendiente,
+  mfaVerificar,
   logout,
   sesionActual,
   usuarioActual,

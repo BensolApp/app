@@ -171,6 +171,7 @@ const PANTALLAS = [
   { t: 'Ajustes · auditoría (quién cambió qué y cuándo)', h: '#/ajustes/auditoria' },
   { t: 'Ajustes · reglas de banco', h: '#/ajustes/reglas' },
   { t: 'Ajustes · catálogos (categorías, tipos, EPIs)', h: '#/ajustes/catalogos' },
+  { t: 'Ajustes · seguridad (contraseña y código de acceso)', h: '#/ajustes/seguridad' },
   { t: 'Comercial · bandeja de entradas (nuevas y vencidas)', h: '#/comercial/bandeja' },
   { t: 'Comercial · embudo de oportunidades', h: '#/comercial/embudo' },
   { t: 'Comercial · administradores de fincas', h: '#/comercial/administradores' },

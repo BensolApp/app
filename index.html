@@ -647,7 +647,11 @@ async function restaurarSesion() {
       let local = localPorNombre(nombreDeEmail(correo)) || localPorEmail(correo);
       // Primera vez en este móvil: su ficha aún no está en la lista local.
       if (!local) { try { mapaEmpPromesa = null; await cargarMapaEmpleados(); save(); } catch (e) {} local = localPorEmail(correo); }
-      if (local) {
+      const factor = local && local.rol === 'admin' && navigator.onLine ? await sysAuth.mfaPendiente().catch(() => null) : null;
+      if (factor) {
+        V.user = null; V.view = 'mfa';
+        V.mfa = { factorId: factor, codigo: '', busy: false, pu: local, res: { user: authUser } };
+      } else if (local) {
         V.user = { id: local.id };
         try { sessionStorage.setItem('ch_user', JSON.stringify(V.user)); } catch (e) {}
         if (V.view === 'login' || V.view === 'pin') V.view = 'hoy';
@@ -2351,30 +2355,25 @@ A.pinTecla = (k) => {
     // La copia del email guardada en este móvil puede estar vieja (ficha
     // corregida después). Si un empleado dado de alta desde la app da PIN
     // incorrecto, se prueba una vez con el email que le toca por su nombre.
-    const emailAlt = sysAuth.cuentaPorNombre(pu.nombre) ? '' : emailSugerido(pu.nombre);
+    const esAdm = !!sysAuth.cuentaPorNombre(pu.nombre);
+    const emailAlt = esAdm ? '' : emailSugerido(pu.nombre);
     // Cada intento con su token: los de Turnstile son de un solo uso, así que
     // el reintento con el otro email necesita uno nuevo.
-    // Quien sale en la lista entra por su id: el email lo pone el servidor
-    // (Edge `entrar`, INF-006). Administración y «Otro usuario» siguen igual.
-    const porId = pu.empId && !sysAuth.cuentaPorNombre(pu.nombre);
-    (porId ? sysAuth.loginPorId(pu.empId, pin) : tokenCaptcha().then((t) => sysAuth.loginConPin(pu.nombre, pin, pu.email, t)).catch(async (err) => {
-      if (err && /PIN incorrecto/.test(err.message || '') && emailAlt && emailAlt !== String(pu.email || '').toLowerCase()) {
-        return sysAuth.loginConPin(pu.nombre, pin, emailAlt, await tokenCaptcha());
-      }
-      throw err;
-    })).then(async (res) => {
-      const correo = String((res && res.user && res.user.email) || pu.email || '').toLowerCase();
-      let local = (pu.id && S.users.find((u) => u.id === pu.id)) || localPorNombre(pu.nombre) || localPorEmail(correo);
-      if (!local) { try { mapaEmpPromesa = null; await cargarMapaEmpleados(); save(); } catch (e) {} local = localPorEmail(correo) || localPorNombre(pu.nombre); }
-      if (!local) { sysAuth.logout().catch(() => {}); throw new Error('El PIN es correcto, pero no se encuentra tu ficha de empleado. Avisa a Administración.'); }
-      V.user = { id: local.id };
-      try { sessionStorage.setItem('ch_user', JSON.stringify(V.user)); } catch (e) {}
-      V.pinUser = null; V.pin = ''; V.pinBusy = false; V.view = 'hoy';
-      if (S.bienvenida) { S.bienvenida = false; save(); }
-      abrirEnlaceInicial();
-      render();
-      refrescarDatos().then(() => { render(); comprobarFirmaPendiente(); cargarMisDocs(); });
-      cargarEmpresaLeg();   // nombre, CIF y correo de copia del servidor
+    // Empleados: el PIN lo comprueba el servidor (Edge `entrar`), por su id si
+    // sale en la lista o por email («Otro usuario»). Administración, su vía.
+    const porId = pu.empId && !esAdm;
+    (porId ? tokenCaptcha().then((t) => sysAuth.loginPorId(pu.empId, pin, t))
+      : esAdm ? tokenCaptcha().then((t) => sysAuth.loginConPin(pu.nombre, pin, '', t))
+      : tokenCaptcha().then((t) => sysAuth.loginPorEmail(pu.email || emailAlt, pin, t)).catch(async (err) => {
+        if (err && /PIN incorrecto/.test(err.message || '') && emailAlt && emailAlt !== String(pu.email || '').toLowerCase()) {
+          return sysAuth.loginPorEmail(emailAlt, pin, await tokenCaptcha());
+        }
+        throw err;
+      })).then(async (res) => {
+      // Segundo paso (solo cuentas que lo tienen dado de alta)
+      const factor = esAdm ? await sysAuth.mfaPendiente().catch(() => null) : null;
+      if (factor) { V.mfa = { factorId: factor, codigo: '', busy: false, pu, res }; V.pin = ''; V.pinBusy = false; V.view = 'mfa'; render(); return; }
+      await seguirTrasEntrar(res, pu);
     }).catch((err) => {
       V.pinBusy = false; V.err = true; V.pin = '';
       if (err && err.message && !/PIN incorrecto/.test(err.message)) avisar(err.message);
@@ -2385,6 +2384,52 @@ A.pinTecla = (k) => {
   }
   render();
 };
+// Lo que se hace al entrar bien (PIN, contraseña o código).
+async function seguirTrasEntrar(res, pu) {
+  const correo = String((res && res.user && res.user.email) || pu.email || '').toLowerCase();
+  let local = (pu.id && S.users.find((u) => u.id === pu.id)) || localPorNombre(pu.nombre) || localPorEmail(correo);
+  if (!local) { try { mapaEmpPromesa = null; await cargarMapaEmpleados(); save(); } catch (e) {} local = localPorEmail(correo) || localPorNombre(pu.nombre); }
+  if (!local) { sysAuth.logout().catch(() => {}); throw new Error('El PIN es correcto, pero no se encuentra tu ficha de empleado. Avisa a Administración.'); }
+  V.user = { id: local.id };
+  try { sessionStorage.setItem('ch_user', JSON.stringify(V.user)); } catch (e) {}
+  V.pinUser = null; V.pin = ''; V.pinBusy = false; V.view = 'hoy';
+  if (S.bienvenida) { S.bienvenida = false; save(); }
+  abrirEnlaceInicial();
+  render();
+  refrescarDatos().then(() => { render(); comprobarFirmaPendiente(); cargarMisDocs(); });
+  cargarEmpresaLeg();   // nombre, CIF y correo de copia del servidor
+}
+// Administración: contraseña propia en vez de PIN, y código de 6 cifras.
+A.adminClave = () => { V.adminClave = { clave: '', busy: false }; V.view = 'adminClave'; render(); };
+A.adminClaveEntrar = async () => {
+  const c = V.adminClave; if (!c || c.busy) return;
+  const el = document.getElementById('admin-clave'); if (el) c.clave = el.value;
+  if (!c.clave) { avisar('Escribe la contraseña.'); return; }
+  const pu = { id: null, nombre: 'Administración' };   // la ficha se busca por el correo de la sesión
+  c.busy = true; render();
+  try {
+    const res = await sysAuth.loginAdminClave(c.clave, await tokenCaptcha());
+    c.clave = '';
+    const factor = await sysAuth.mfaPendiente().catch(() => null);
+    if (factor) { V.mfa = { factorId: factor, codigo: '', busy: false, pu, res }; V.adminClave = null; V.view = 'mfa'; render(); return; }
+    V.adminClave = null;
+    await seguirTrasEntrar(res, pu);
+  } catch (e) { c.busy = false; c.clave = ''; avisar(e && e.message ? e.message : 'No se pudo entrar.'); render(); }
+};
+A.mfaComprobar = async () => {
+  const m = V.mfa; if (!m || m.busy) return;
+  const el = document.getElementById('mfa-codigo'); if (el) m.codigo = el.value;
+  m.busy = true; render();
+  try {
+    await sysAuth.mfaVerificar(m.factorId, m.codigo);
+    V.mfa = null;
+    await seguirTrasEntrar(m.res, m.pu);
+  } catch (e) {
+    m.busy = false; m.codigo = '';
+    avisar(e && e.message ? e.message : 'No se pudo comprobar el código.'); render();
+  }
+};
+A.mfaSalir = () => { V.mfa = null; V.adminClave = null; sysAuth.logout().catch(() => {}); A.volverLogin(); };
 A.salir = () => {
   V.user = null;
   Object.keys(carga).forEach((k) => delete carga[k]);
@@ -5633,6 +5678,7 @@ A.pedirArchivo = (soloFoto, galeria) => {
   inp.type = 'file'; inp.multiple = true;
   if (soloFoto) { inp.accept = 'image/*'; inp.capture = 'environment'; }
   else if (galeria) inp.accept = 'image/*';
+  else inp.accept = 'image/*,video/*,application/pdf';
   inp.onchange = () => { [...inp.files].forEach(añadirArchivo); };
   abrirSelectorArchivo(inp);
 };
@@ -7086,7 +7132,7 @@ function render() {
   const v = V.view;
   let html = '';
   if (!V.user) html = restaurando ? '<div class="login-fondo entrando" role="status"><img src="logo-blanco.png?v=5" alt="BENSOL"><div class="esqueleto"><div></div><div></div></div><p>Entrando…</p></div>'
-    : v === 'pin' ? vPin() : v === 'otroUsuario' ? vOtroUsuario() : vLogin();
+    : v === 'pin' ? vPin() : v === 'otroUsuario' ? vOtroUsuario() : v === 'mfa' && V.mfa ? vMfa() : v === 'adminClave' && V.adminClave ? vAdminClave() : vLogin();
   else if (v === 'hoy') html = vHoy();
   else if (v === 'obras') html = vObras();
   else if (v === 'obra') html = vObra();
@@ -7340,6 +7386,29 @@ function vPin() {
     </div>
     <div class="pin-dots ${V.err ? 'shake' : ''}">${[0, 1, 2, 3].map((i) => `<i class="${i < V.pin.length ? 'on' : ''}"></i>`).join('')}</div>
     <div class="pin-pad">${teclas.map((k) => k === '' ? '<span></span>' : `<button data-a="pinTecla" data-k="${k}" class="${k === 'del' ? 'plain' : ''}">${k === 'del' ? '←' : k}</button>`).join('')}</div>
+    ${u.rol === 'admin' ? '<div style="text-align:center;margin-top:18px"><span class="tiny" data-a="adminClave" style="color:rgba(255,255,255,.62);cursor:pointer;text-decoration:underline">Entrar con contraseña</span></div>' : ''}
+  </div>`;
+}
+// Administración con contraseña propia.
+function vAdminClave() {
+  const c = V.adminClave;
+  return `<div class="scroll marca-clara" style="background:var(--tinta);padding:calc(44px + var(--safe-t)) 24px calc(26px + var(--safe-b))">
+    <div class="volver" data-a="mfaSalir" style="color:rgba(255,255,255,.6)">‹ Volver</div>
+    <div style="font:600 27px/1.1 var(--cond);color:#fff;margin-top:18px">Administración</div>
+    <div class="lbl" style="color:rgba(255,255,255,.62);margin:26px 0 8px">Contraseña</div>
+    <input class="inp" id="admin-clave" type="password" autocomplete="current-password" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.16);color:#fff">
+    <button class="btn btn-verde" data-a="adminClaveEntrar" style="margin-top:16px" ${c.busy ? 'disabled' : ''}>${c.busy ? 'Comprobando…' : 'Entrar'}</button>
+  </div>`;
+}
+// Segundo paso: código de 6 cifras de la app de autenticación.
+function vMfa() {
+  const m = V.mfa;
+  return `<div class="scroll marca-clara" style="background:var(--tinta);padding:calc(44px + var(--safe-t)) 24px calc(26px + var(--safe-b))">
+    <div class="volver" data-a="mfaSalir" style="color:rgba(255,255,255,.6)">‹ Salir</div>
+    <div style="font:600 27px/1.1 var(--cond);color:#fff;margin-top:18px">Código de acceso</div>
+    <div class="sub" style="color:rgba(255,255,255,.6);margin-top:8px">Abre tu app de autenticación y escribe el código de 6 números de BENSOL.</div>
+    <input class="inp" id="mfa-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" style="margin-top:22px;font:600 26px/1 var(--sans);letter-spacing:.3em;text-align:center;background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.16);color:#fff">
+    <button class="btn btn-verde" data-a="mfaComprobar" style="margin-top:16px" ${m.busy ? 'disabled' : ''}>${m.busy ? 'Comprobando…' : 'Comprobar'}</button>
   </div>`;
 }
 
@@ -18300,6 +18369,10 @@ document.addEventListener('click', (e) => {
   if (a === 'pinTecla') return A.pinTecla(d.k);
   if (a === 'volverLogin') return A.volverLogin();
   if (a === 'entrarAdmin') return A.entrarAdmin();
+  if (a === 'adminClave') return A.adminClave();
+  if (a === 'adminClaveEntrar') return A.adminClaveEntrar();
+  if (a === 'mfaComprobar') return A.mfaComprobar();
+  if (a === 'mfaSalir') return A.mfaSalir();
   if (a === 'otroUsuario') return A.otroUsuario();
   if (a === 'otroUsuarioSeguir') return A.otroUsuarioSeguir();
   if (a === 'ir') return A.ir(d.v);
