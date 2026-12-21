@@ -577,6 +577,11 @@ h2 .mas:hover { color: var(--tinta); text-decoration: underline; }
 .ajustes-matriz input { width: 18px; height: 18px; accent-color: var(--tinta); }
 .ajustes-fecha { display: inline-flex; align-items: center; gap: var(--e-1); color: var(--t2); font-size: var(--f-xs); }
 .ajustes-fecha input { width: auto; }
+.seguridad { max-width: 640px; }
+.seguridad .campo input { max-width: 360px; }
+.seguridad-qr { margin: var(--e-3) 0; }
+.seguridad-qr img { display: block; width: 200px; height: 200px; background: #fff; border: 1px solid var(--l2); border-radius: var(--r-0); }
+.seguridad code { font-family: ui-monospace, monospace; word-break: break-all; }
 .ajustes-paginas { display: inline-flex; align-items: center; gap: var(--e-2); margin-left: auto; }
 @media (max-width: 760px) { .ajustes-paginas { margin-left: 0; } }
 /* P1 · Permisos por módulo (etapa192): sin administración, solo lectura; costes y exportar según permiso */

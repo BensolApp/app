@@ -1,4 +1,6 @@
-// Ajustes (#/ajustes, R8 · BEN-SIS-MEM-015 §3): usuarios y permisos, auditoría, reglas de banco y catálogos.
+// Ajustes (#/ajustes, R8 · BEN-SIS-MEM-015 §3): usuarios y permisos, auditoría, reglas de banco, catálogos y seguridad.
+// Seguridad (etapa203): contraseña propia de Administración y segundo paso con app de autenticación (TOTP de Supabase);
+// «exigir el código» es el interruptor ajustes.admin_exige_mfa (RPC admin_exigir_mfa, solo con la sesión ya en aal2).
 // Escrituras: solo las que ya existen con RLS y siempre tras confirmar con el resumen del cambio:
 //  · rol de una persona: empleados.update({ rol }) (como «Guardar» de la ficha de empleado en la app; RLS es_admin()
 //    y el disparador d11 copia el rol a usuario_marcas). Antes de escribir se vuelve a leer quién es administrador:
@@ -11,11 +13,11 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { supabase, teso, MARCA, leer, leerTodo } from './datos.js';
 import { fecha, porId, nombreObra } from './util.js';
-import { Dato, Dividido, Esqueleto, Estado, Vacio } from './comun.jsx';
+import { Campo, Dato, Dividido, Esqueleto, Estado, Vacio } from './comun.jsx';
 import { TablaPro, descargarCsv } from './tablapro.jsx';
 import { TABLAS, ACCION, detalleAud } from './obra.jsx';
 
-export const PESTANAS = [['usuarios', 'Usuarios y permisos'], ['auditoria', 'Auditoría'], ['reglas', 'Reglas de banco'], ['catalogos', 'Catálogos']];
+export const PESTANAS = [['usuarios', 'Usuarios y permisos'], ['auditoria', 'Auditoría'], ['reglas', 'Reglas de banco'], ['catalogos', 'Catálogos'], ['seguridad', 'Seguridad']];
 const msg = (e) => (e && e.message) || String(e);
 
 export function Ajustes({ base, recargar, vista, yo }) {
@@ -23,7 +25,7 @@ export function Ajustes({ base, recargar, vista, yo }) {
   return (
     <>
       <header class="cab">
-        <div><h1>Ajustes</h1><span class="sub">Usuarios y permisos, auditoría, reglas de banco y catálogos de BENSOL · solo Administración</span></div>
+        <div><h1>Ajustes</h1><span class="sub">Usuarios y permisos, auditoría, reglas de banco, catálogos y seguridad de BENSOL · solo Administración</span></div>
       </header>
       <nav class="pestanas pestanas-obra" aria-label="Ajustes">
         {PESTANAS.map(([id, t]) => <a href={`#/ajustes/${id}`} class={v === id ? 'on' : ''} aria-current={v === id ? 'page' : undefined}>{t}</a>)}
@@ -31,8 +33,93 @@ export function Ajustes({ base, recargar, vista, yo }) {
       {v === 'auditoria' ? <Auditoria />
         : v === 'reglas' ? <Reglas base={base} recargar={recargar} />
         : v === 'catalogos' ? <Catalogos />
+        : v === 'seguridad' ? <Seguridad />
         : <Usuarios yo={yo} />}
     </>
+  );
+}
+
+// ---------- Seguridad: contraseña y segundo paso de quien tiene la sesión ----------
+const fallo = (r) => { if (r.error) throw r.error; return r.data; };
+// supabase-js da el SVG del QR pegado tras «data:…,» sin codificar (un «#» lo cortaría): se codifica aquí.
+const qrSeguro = (q) => { const i = String(q || '').indexOf('<svg'); return i < 0 ? q : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(q.slice(i)); };
+export function Seguridad() {
+  const [d, setD] = useState(null);            // { aal, factores, exige }
+  const [aviso, setAviso] = useState(null);    // [tono, texto]
+  const [alta, setAlta] = useState(null);      // { id, qr, secreto }
+  const [codigo, setCodigo] = useState('');
+  const [clave, setClave] = useState({ a: '', b: '' });
+  const [busy, setBusy] = useState(false);
+  const cargar = () => Promise.all([
+    supabase.auth.mfa.getAuthenticatorAssuranceLevel().then(fallo),
+    supabase.auth.mfa.listFactors().then(fallo),
+    leer(supabase.from('ajustes').select('valor').eq('clave', 'admin_exige_mfa')),
+  ]).then(([aal, f, a]) => setD({ aal: aal.currentLevel, factores: (f.totp || []).filter((x) => x.status === 'verified'), exige: (a[0] || {}).valor === 'true' }))
+    .catch((e) => { setAviso(['ko', 'No se pudo cargar: ' + msg(e)]); setD({ aal: '', factores: [], exige: false }); });
+  useEffect(() => { cargar(); }, []);
+  const hacer = async (fn, ok) => {
+    if (busy) return;
+    setBusy(true); setAviso(null);
+    try { await fn(); setAviso(['ok', ok]); await cargar(); } catch (e) { setAviso(['ko', msg(e)]); }
+    setBusy(false);
+  };
+  const empezarAlta = () => hacer(async () => {
+    // Un alta a medias (sin código) se quita antes de empezar otra
+    const f = fallo(await supabase.auth.mfa.listFactors());
+    for (const x of (f.all || []).filter((x) => x.factor_type === 'totp' && x.status !== 'verified')) fallo(await supabase.auth.mfa.unenroll({ factorId: x.id }));
+    const r = fallo(await supabase.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'BENSOL ' + new Date().toISOString().slice(0, 16) }));
+    setAlta({ id: r.id, qr: qrSeguro(r.totp.qr_code), secreto: r.totp.secret }); setCodigo('');
+  }, 'Escanea el código con tu app de autenticación y escribe el número de 6 cifras.');
+  const confirmarAlta = () => hacer(async () => {
+    if (!/^\d{6}$/.test(codigo.trim())) throw new Error('El código son 6 números.');
+    fallo(await supabase.auth.mfa.challengeAndVerify({ factorId: alta.id, code: codigo.trim() }));
+    setAlta(null); setCodigo('');
+  }, 'Segundo paso activado. A partir de ahora, al entrar se pide el código de la app.');
+  const cambiarClave = () => hacer(async () => {
+    if (clave.a.length < 12) throw new Error('La contraseña tiene que tener al menos 12 caracteres.');
+    if (clave.a !== clave.b) throw new Error('Las dos contraseñas no coinciden.');
+    fallo(await supabase.auth.updateUser({ password: clave.a }));
+    setClave({ a: '', b: '' });
+  }, 'Contraseña cambiada. En la app, entra con «Entrar con contraseña».');
+  const exigir = (si) => hacer(async () => fallo(await supabase.rpc('admin_exigir_mfa', { p_activar: si })),
+    si ? 'Hecho: las funciones de Administración piden siempre el código.' : 'Hecho: ya no se exige el código.');
+  if (!d) return <Esqueleto n={6} />;
+  const conFactor = d.factores.length > 0;
+  return (
+    <div class="ficha seguridad">
+      {aviso && <div class={'aviso ' + (aviso[0] === 'ok' ? 'aviso-ok' : 'aviso-error')} role={aviso[0] === 'ok' ? 'status' : 'alert'}>{aviso[1]}</div>}
+      <div class="datos">
+        <Dato k="Segundo paso">{conFactor ? <Estado tono="ok">Activado</Estado> : <Estado tono="av">Sin activar</Estado>}</Dato>
+        <Dato k="Esta sesión">{d.aal === 'aal2' ? 'Con código' : 'Sin código'}</Dato>
+        <Dato k="Exigir el código en Administración">{d.exige ? 'Sí' : 'No'}</Dato>
+      </div>
+
+      <h3 class="ajustes-h">1 · Contraseña propia</h3>
+      <p class="sub">Larga (12 caracteres o más) y que no uses en otro sitio. Después, en la app se entra con «Entrar con contraseña».</p>
+      <Campo k="Contraseña nueva"><input type="password" autocomplete="new-password" value={clave.a} onInput={(e) => setClave({ ...clave, a: e.target.value })} /></Campo>
+      <Campo k="Repítela"><input type="password" autocomplete="new-password" value={clave.b} onInput={(e) => setClave({ ...clave, b: e.target.value })} /></Campo>
+      <div class="acciones"><button class="btn btn-sec" disabled={busy || !clave.a} onClick={cambiarClave}>Cambiar contraseña</button></div>
+
+      <h3 class="ajustes-h">2 · Código de una app de autenticación</h3>
+      {conFactor && !alta ? <p class="sub">Activado. Al entrar se pide el código de 6 números de la app.</p>
+        : !alta ? <>
+          <p class="sub">Con Google Authenticator, Microsoft Authenticator o similar en tu móvil. Tarda dos minutos.</p>
+          <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={empezarAlta}>Activar el segundo paso</button></div>
+        </>
+        : <>
+          <div class="seguridad-qr"><img src={alta.qr} alt="Código QR para la app de autenticación" width="200" height="200" /></div>
+          <p class="sub">Si no puedes escanearlo, escribe esta clave en la app: <code>{alta.secreto}</code></p>
+          <Campo k="Código de 6 números"><input inputMode="numeric" autocomplete="one-time-code" maxLength={6} value={codigo} onInput={(e) => setCodigo(e.target.value)} /></Campo>
+          <div class="acciones"><button class="btn btn-pri" disabled={busy || codigo.trim().length !== 6} onClick={confirmarAlta}>Comprobar y activar</button><button class="btn btn-sec" disabled={busy} onClick={() => setAlta(null)}>Cancelar</button></div>
+        </>}
+
+      <h3 class="ajustes-h">3 · Exigir el código</h3>
+      <p class="sub">Con esto encendido, sin el código no funciona nada de Administración (ni con la contraseña). Solo se puede encender desde una sesión que ya ha dado el código.</p>
+      <div class="acciones">
+        {d.exige ? <button class="btn btn-sec" disabled={busy} onClick={() => exigir(false)}>Dejar de exigirlo</button>
+          : <button class="btn btn-sec" disabled={busy || !conFactor || d.aal !== 'aal2'} onClick={() => exigir(true)}>Exigir siempre el código</button>}
+      </div>
+    </div>
   );
 }
 
