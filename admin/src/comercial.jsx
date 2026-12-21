@@ -1,5 +1,5 @@
 // Comercial · CRM de Marès Fachadas (MAR-SIS-MEM-001 §2, iteraciones I2-I3): bandeja de entradas, embudo,
-// ficha de oportunidad, administradores, agenda de visitas e indicadores. Solo se abre con la marca activa MARES (app.jsx).
+// ficha de oportunidad, administradores, agenda de visitas, indicadores y bajas RGPD (I4). Solo se abre con la marca activa MARES (app.jsx).
 // Datos: tablas crm_* de etapa193. RLS manda (d11_marca + private.puede('comercial', acción, marca));
 // aquí, además, toda lectura filtra por la marca activa y toda alta la lleva explícita.
 // Lo que hace la base sola (no se repite aquí): código MAR-OP-AA-NNN, sellos por etapa, plazo de presupuesto
@@ -26,7 +26,14 @@ const H24 = 24 * 3600 * 1000;
 
 const SEL_OP = '*, empresa:crm_empresas(id,nombre), contacto:crm_contactos(id,nombre,telefono,email,baja_at)';
 const cargarOps = () => leerTodo(() => supabase.from('crm_oportunidades').select(SEL_OP).eq('marca', marcaActiva()).order('creado_en', { ascending: false }).order('id'));
-const cargarEmpresas = () => leerTodo(() => supabase.from('crm_empresas').select('id,nombre,segmento,telefono,email,web,municipio,n_comunidades,prioridad,estado,proximo_seguimiento,notas').eq('marca', marcaActiva()).order('nombre').order('id'));
+const cargarEmpresas = () => leerTodo(() => supabase.from('crm_empresas').select('id,nombre,segmento,telefono,email,telefono_norm,email_norm,web,municipio,n_comunidades,prioridad,estado,proximo_seguimiento,notas').eq('marca', marcaActiva()).order('nombre').order('id'));
+
+// Bajas RGPD (A7): teléfonos y correos excluidos (crm_exclusiones, normalizados por la base). Quien está aquí no se
+// llama ni se escribe: se marca «Baja» y se quitan los enlaces de llamar y escribir.
+const cargarExclusiones = () => leerTodo(() => supabase.from('crm_exclusiones').select('id,email_norm,telefono_norm,empresa,motivo,canal,at').eq('marca', marcaActiva()).order('at', { ascending: false }).order('id'));
+const juegoBajas = (exc) => new Set((exc || []).flatMap((x) => [x.email_norm && 'e:' + x.email_norm, x.telefono_norm && 't:' + x.telefono_norm]).filter(Boolean));
+const deBaja = (bajas, x) => !!x && ((!!x.email_norm && bajas.has('e:' + x.email_norm)) || (!!x.telefono_norm && bajas.has('t:' + x.telefono_norm)));
+const MOTIVOS_BAJA = { baja: 'Baja (no quiere comunicaciones)', queja: 'Queja', rebote: 'Rebote (correo no existe)' };
 
 // Vencida: «nuevo» sin contactar más de 24 h, o presupuesto fuera de plazo tras agendar o hacer la visita.
 export const vencida = (o, ahora = Date.now()) => (o.etapa === 'nuevo' && ahora - new Date(o.creado_en).getTime() > H24)
@@ -66,6 +73,7 @@ export function Comercial({ vista, foco }) {
     : vista === 'administradores' ? <Administradores foco={foco} />
     : vista === 'agenda' ? <Agenda />
     : vista === 'indicadores' ? <Indicadores />
+    : vista === 'bajas' ? <Bajas />
     : <Bandeja />;
 }
 
@@ -347,7 +355,7 @@ function Ficha({ id }) {
   const previa = useRef(null);   // última oportunidad leída: al recargar se respeta lo que el usuario cambió y no guardó
   const cargar = async () => {
     try {
-      const [op] = await leer(supabase.from('crm_oportunidades').select('*, empresa:crm_empresas(id,nombre,telefono,email), contacto:crm_contactos(id,nombre,cargo,telefono,email,telefono_norm,email_norm,baja_at)')
+      const [op] = await leer(supabase.from('crm_oportunidades').select('*, empresa:crm_empresas(id,nombre,telefono,email,telefono_norm,email_norm), contacto:crm_contactos(id,nombre,cargo,telefono,email,telefono_norm,email_norm,baja_at), presupuesto:presupuestos(id,titulo,estado,created_at)')
         .eq('id', id).eq('marca', marcaActiva()));
       if (!op) { setError('Esta oportunidad no existe o no tienes permiso para verla.'); setO(false); return; }
       const vieja = previa.current; previa.current = op;
@@ -362,7 +370,8 @@ function Ficha({ id }) {
       setActs(await leer(supabase.from('crm_actividades').select('id,tipo,texto,at,por').eq('oportunidad_id', id).eq('marca', marcaActiva()).order('at', { ascending: false })));
     } catch (e) { setError(msg(e)); }
   };
-  useEffect(() => { cargar(); cargarEmpresas().then(setEmpresas).catch(() => setEmpresas([])); }, [id]);
+  const [bajas, setBajas] = useState(new Set());
+  useEffect(() => { cargar(); cargarEmpresas().then(setEmpresas).catch(() => setEmpresas([])); cargarExclusiones().then((x) => setBajas(juegoBajas(x))).catch(() => {}); }, [id]);
   const edita = puede('comercial', 'editar');
   const crea = puede('comercial', 'crear');
   const hacer = async (fn, ok) => {
@@ -389,6 +398,12 @@ function Ficha({ id }) {
     await actualizar('crm_contactos', ct.id, { baja_at: new Date().toISOString() });
     setDialogo(null);
   }, 'Baja registrada: el contacto queda excluido de comunicaciones.');
+  const ctBaja = !!ct && (!!ct.baja_at || deBaja(bajas, ct));
+  const empBaja = deBaja(bajas, o.empresa);
+  // A6: presupuesto Marès (fila en presupuestos, marca MARES, sin cliente). Precios provisionales hasta que Benjamín
+  // fije precios, coeficientes, IVA y mínimo; el importe se registra a mano y la etapa se pasa a «Presupuesto enviado».
+  const crearPresupuesto = () => hacer(async () => { await leer(supabase.rpc('crm_crear_presupuesto', { p_oportunidad: o.id })); }, 'Presupuesto Marès creado y enlazado.');
+  const antesDeEnviar = ['nuevo', 'contactado', 'visita_agendada', 'visitado'].includes(o.etapa);
   const UTM = [['utm_source', 'Fuente (utm_source)'], ['utm_medium', 'Medio (utm_medium)'], ['utm_campaign', 'Campaña (utm_campaign)'], ['utm_term', 'Término'], ['utm_content', 'Contenido'], ['campana', 'Campaña'], ['gclid', 'gclid (Google Ads)'], ['fbclid', 'fbclid (Meta)'], ['msclkid', 'msclkid (Bing)']];
   return (
     <>
@@ -428,7 +443,20 @@ function Ficha({ id }) {
           <h2>Administrador</h2>
           <BuscarEmpresa empresas={empresas} valor={o.empresa_id} disabled={!edita || busy}
             poner={(eid) => hacer(() => actualizar('crm_oportunidades', o.id, { empresa_id: eid }), eid ? 'Administrador asignado.' : 'Administrador quitado.')} />
-          {o.empresa && <div class="datos"><Dato k="Teléfono">{tel(o.empresa.telefono)}</Dato><Dato k="Correo">{o.empresa.email}</Dato></div>}
+          {o.empresa && empBaja && <div class="aviso aviso-error">Administrador de baja (RGPD): no llamar ni escribir.</div>}
+          {o.empresa && <div class="datos"><Dato k="Teléfono">{empBaja ? o.empresa.telefono : tel(o.empresa.telefono)}</Dato><Dato k="Correo">{o.empresa.email}</Dato></div>}
+
+          <h2>Presupuesto</h2>
+          {o.presupuesto ? <div class="presu-mares">
+            <div class="banda-provisional" role="note">PRECIOS PROVISIONALES</div>
+            <div class="datos"><Dato k="Presupuesto">{o.presupuesto.titulo}</Dato><Dato k="Creado">{fecha(o.presupuesto.created_at)}</Dato>
+              <Dato k="Importe presupuestado">{o.importe_presupuesto == null ? 'sin registrar' : eur(o.importe_presupuesto)}</Dato></div>
+            <p class="sub">Precios, coeficientes, IVA y mínimo de obra pendientes de decisión: el cálculo con el motor de Marès llegará cuando estén fijados. Mientras, registra el importe en «Importe presupuestado» y pasa la etapa a «Presupuesto enviado» al mandarlo.</p>
+            {edita && antesDeEnviar && <div class="acciones"><button class="btn btn-sec" disabled={busy || o.importe_presupuesto == null} title={o.importe_presupuesto == null ? 'Registra antes el importe presupuestado' : ''}
+              onClick={() => hacer(() => moverEtapa(o, 'presupuesto_enviado'), 'Etapa: presupuesto enviado.')}>Marcar presupuesto enviado</button></div>}
+          </div> : o.presupuesto_id ? <p class="sub">Presupuesto enlazado (sin permiso para verlo).</p>
+            : <>{crea && edita ? <div class="acciones"><button class="btn btn-sec" disabled={busy} onClick={crearPresupuesto}>Crear presupuesto Marès</button></div>
+              : <p class="sub">Sin presupuesto.</p>}</>}
 
           <h2>Origen y campaña <span class="sub">(solo lectura)</span></h2>
           <div class="datos">{UTM.filter(([k]) => o[k]).map(([k, t]) => <Dato k={t}>{o[k]}</Dato>)}{!UTM.some(([k]) => o[k]) && <span class="sub">Sin datos de campaña.</span>}</div>
@@ -436,15 +464,18 @@ function Ficha({ id }) {
 
         <section class="detalle">
           <h2>Contacto</h2>
-          {ct && ct.baja_at && <div class="aviso aviso-error">Baja RGPD el {fecha(ct.baja_at)}: no enviar comunicaciones comerciales.</div>}
+          {ctBaja && <div class="aviso aviso-error">Baja RGPD{ct.baja_at ? ` el ${fecha(ct.baja_at)}` : ''}: no llamar ni enviar comunicaciones comerciales.</div>}
           <fieldset disabled={busy || (ct ? !edita : !(crea && edita))} class="sin-borde">
             <label class="campo"><span class="etq">Nombre</span><input value={c.nombre} onInput={pc('nombre')} /></label>
             <div class="dos"><label class="campo"><span class="etq">Teléfono</span><input type="tel" value={c.telefono} onInput={pc('telefono')} /></label>
               <label class="campo"><span class="etq">Correo</span><input type="email" value={c.email} onInput={pc('email')} /></label></div>
             <div class="acciones">
               {(ct ? edita : crea && edita) && <button class="btn btn-sec" disabled={ct ? !Object.keys(cambiosC).length : !(c.nombre.trim() || c.telefono.trim() || c.email.trim())} onClick={guardarContacto}>{ct ? 'Guardar contacto' : 'Añadir contacto'}</button>}
-              {ct && ct.telefono && <a class="btn btn-sec" href={`tel:${ct.telefono.replace(/\s/g, '')}`}>Llamar</a>}
-              {ct && !ct.baja_at && crea && edita && <button class="btn btn-ter" disabled={!ct.email_norm && !ct.telefono_norm} title={!ct.email_norm && !ct.telefono_norm ? 'Sin teléfono ni correo que excluir' : 'Excluir de comunicaciones (RGPD)'} onClick={() => setDialogo({ baja: true })}>Baja RGPD</button>}
+              {ct && ct.telefono && (ctBaja ? <button type="button" class="btn btn-sec" disabled title="Contacto de baja (RGPD)">Llamar</button>
+                : <a class="btn btn-sec" href={`tel:${ct.telefono.replace(/\s/g, '')}`}>Llamar</a>)}
+              {ct && ct.email && (ctBaja ? <button type="button" class="btn btn-sec" disabled title="Contacto de baja (RGPD)">Escribir</button>
+                : <a class="btn btn-sec" href={`mailto:${ct.email}`}>Escribir</a>)}
+              {ct && !ctBaja && crea && edita && <button class="btn btn-ter" disabled={!ct.email_norm && !ct.telefono_norm} title={!ct.email_norm && !ct.telefono_norm ? 'Sin teléfono ni correo que excluir' : 'Excluir de comunicaciones (RGPD)'} onClick={() => setDialogo({ baja: true })}>Baja RGPD</button>}
             </div>
           </fieldset>
 
@@ -479,7 +510,8 @@ function Administradores({ foco }) {
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
   const [busy, setBusy] = useState(false);
-  const cargar = () => Promise.all([cargarEmpresas(), cargarOps()]).then(([e, o]) => { setEmps(e); setOps(o); }).catch((e) => setError(msg(e)));
+  const [bajas, setBajas] = useState(new Set());
+  const cargar = () => Promise.all([cargarEmpresas(), cargarOps(), cargarExclusiones()]).then(([e, o, x]) => { setEmps(e); setOps(o); setBajas(juegoBajas(x)); }).catch((e) => setError(msg(e)));
   useEffect(() => { cargar(); }, []);
   const norm = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const filas = useMemo(() => emps && emps.filter((e) => (!fl.segmento || e.segmento === fl.segmento) && (!fl.estado || e.estado === fl.estado)
@@ -515,7 +547,7 @@ function Administradores({ foco }) {
             fl.prioridad && { t: `Prioridad: ${PRIORIDADES[fl.prioridad]}`, quitar: () => poner('prioridad', '') }].filter(Boolean)}
           pie={filas && `${filas.length} de ${emps.length}`}
           cols={[
-            { id: 'nombre', t: 'Nombre', f: (x) => <div class="trunc" title={x.nombre}>{x.nombre}</div>, v: (x) => x.nombre },
+            { id: 'nombre', t: 'Nombre', f: (x) => <div class="trunc" title={x.nombre}>{deBaja(bajas, x) && <span class="chip chip-ko">Baja</span>} {x.nombre}</div>, v: (x) => x.nombre },
             { id: 'segmento', t: 'Segmento', f: (x) => SEGMENTOS[x.segmento], v: (x) => SEGMENTOS[x.segmento], cls: 'c-numero', agrupar: true, oculta: true },
             { id: 'municipio', t: 'Municipio', f: (x) => x.municipio, v: (x) => x.municipio, cls: 'c-numero', agrupar: true },
             { id: 'prioridad', t: 'Prior.', f: (x) => PRIORIDADES[x.prioridad] || '—', v: (x) => ({ alta: 1, media: 2, baja: 3 }[x.prioridad] || 9), cls: 'c-corta', agrupar: true },
@@ -530,9 +562,10 @@ function Administradores({ foco }) {
           {!e ? <p class="sub">Elige un administrador de la lista (↑ ↓).</p> : <>
             <span class="etq">{SEGMENTOS[e.segmento]}{e.municipio ? ' · ' + e.municipio : ''}</span>
             <div class="concepto">{e.nombre}</div>
+            {deBaja(bajas, e) && <div class="aviso aviso-error">Baja RGPD: no llamar ni escribir (ver <a href="#/comercial/bajas">Bajas RGPD</a>).</div>}
             <div class="datos">
-              <Dato k="Teléfono">{tel(e.telefono)}</Dato>
-              <Dato k="Correo">{e.email && <a href={`mailto:${e.email}`}>{e.email}</a>}</Dato>
+              <Dato k="Teléfono">{deBaja(bajas, e) ? e.telefono : tel(e.telefono)}</Dato>
+              <Dato k="Correo">{e.email && (deBaja(bajas, e) ? e.email : <a href={`mailto:${e.email}`}>{e.email}</a>)}</Dato>
               <Dato k="Web">{e.web && /^https?:\/\//.test(e.web) ? <a href={e.web} target="_blank" rel="noopener">{e.web.replace(/^https?:\/\//, '')}</a> : e.web}</Dato>
               <Dato k="Comunidades">{e.n_comunidades}</Dato>
               <Dato k="Prioridad">{PRIORIDADES[e.prioridad]}</Dato>
@@ -796,5 +829,60 @@ function Gastos({ gastos, recargar }) {
           {edita && <td class="num"><button class="btn btn-ter btn-peq" onClick={() => { setAviso(''); setF({ id: g.id, fecha: g.fecha, canal: g.canal || '', campana: g.campana || '', importe: String(g.importe), notas: g.notas || '' }); }}>Editar</button></td>}</tr>)}</tbody>
       </table></div> : <p class="sub">Sin gastos registrados.</p>}
     </section>
+  );
+}
+
+// ---------- 7. Bajas RGPD (crm_exclusiones, A7) ----------
+// Lista de teléfonos y correos excluidos de toda comunicación comercial de Marès y alta manual. La base normaliza el
+// dato (mismo criterio que los contactos) y marca la baja en los contactos con ese teléfono o correo. Las entradas
+// por llamada IA o correo de un excluido solo dejan constancia (sin contenido) y no crean oportunidad.
+function Bajas() {
+  const vacio = { email: '', telefono: '', empresa: '', motivo: 'baja', canal: 'manual' };
+  const [exc, setExc] = useState(null);
+  const [f, setF] = useState(vacio);
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [aviso, setAviso] = useState('');
+  const crea = puede('comercial', 'crear');
+  const cargar = () => cargarExclusiones().then(setExc).catch((e) => setError(msg(e)));
+  useEffect(() => { cargar(); }, []);
+  const p = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const listo = !!(f.email.trim() || f.telefono.trim()) && (!f.email.trim() || /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(f.email.trim()))
+    && (!f.telefono.trim() || f.telefono.replace(/\D/g, '').length >= 6);
+  const guardar = async (e) => {
+    e.preventDefault();
+    if (!listo || !crea) return;
+    setBusy(true); setError(''); setAviso('');
+    try {
+      await leer(supabase.from('crm_exclusiones').insert({ marca: marcaActiva(), email_norm: f.email.trim() || null, telefono_norm: f.telefono.trim() || null,
+        empresa: f.empresa.trim() || null, motivo: f.motivo, canal: f.canal.trim() || 'manual' }).select('id'));
+      setAviso('Baja registrada: queda excluido de llamadas y correos comerciales.'); setF(vacio); await cargar();
+    } catch (x) { setError(msg(x)); }
+    setBusy(false);
+  };
+  const t = q.trim().toLowerCase();
+  const filas = (exc || []).filter((x) => !t || `${x.email_norm || ''} ${x.telefono_norm || ''} ${x.empresa || ''}`.toLowerCase().includes(t));
+  return (
+    <>
+      <header class="cab"><div><h1>Bajas RGPD</h1><span class="sub">Teléfonos y correos que no se llaman ni se escriben. Las entradas nuevas de estas personas no crean oportunidad.</span></div></header>
+      {crea && <form class="form-gasto" onSubmit={guardar} aria-label="Nueva baja">
+        <label class="campo"><span class="etq">Correo</span><input type="email" value={f.email} onInput={p('email')} /></label>
+        <label class="campo"><span class="etq">Teléfono</span><input type="tel" value={f.telefono} onInput={p('telefono')} /></label>
+        <label class="campo"><span class="etq">Administrador / nombre</span><input value={f.empresa} maxLength={200} onInput={p('empresa')} /></label>
+        <label class="campo"><span class="etq">Motivo</span><select value={f.motivo} onChange={p('motivo')}>{Object.entries(MOTIVOS_BAJA).map(([k, x]) => <option value={k}>{x}</option>)}</select></label>
+        <label class="campo"><span class="etq">Canal</span><input value={f.canal} maxLength={40} onInput={p('canal')} placeholder="teléfono, correo, carta…" /></label>
+        <div class="acciones"><button class="btn btn-pri" disabled={busy || !listo}>{busy ? 'Guardando…' : 'Dar de baja'}</button></div>
+      </form>}
+      {error && <div class="aviso aviso-error" role="alert">{error}</div>}
+      {aviso && <div class="aviso aviso-ok" role="status">{aviso}</div>}
+      <div class="filtros"><input class="buscar" type="search" placeholder="Buscar correo, teléfono o nombre" aria-label="Buscar" value={q} onInput={(e) => setQ(e.target.value)} /></div>
+      {exc === null ? <Esqueleto n={6} /> : filas.length ? <div class="tabla-scroll"><table class="mini tabla-gastos">
+        <thead><tr><th>Fecha</th><th>Correo</th><th>Teléfono</th><th>Administrador / nombre</th><th>Motivo</th><th>Canal</th></tr></thead>
+        <tbody>{filas.map((x) => <tr><td>{fecha(x.at)}</td><td>{x.email_norm || '—'}</td><td>{x.telefono_norm || '—'}</td><td>{x.empresa || '—'}</td>
+          <td><span class="chip chip-ko">{(MOTIVOS_BAJA[x.motivo] || x.motivo).split(' (')[0]}</span></td><td>{x.canal || '—'}</td></tr>)}</tbody>
+      </table></div> : <p class="sub">{exc.length ? 'Ninguna baja con esa búsqueda.' : 'Sin bajas registradas.'}</p>}
+      <p class="sub">{exc ? `${filas.length} de ${exc.length}` : ''}</p>
+    </>
   );
 }
