@@ -107,6 +107,7 @@ function atender(sim, r) {
   if (r.ruta.startsWith('/functions/v1/')) return { body: {} };
   if (r.ruta.startsWith('/rest/v1/rpc/')) {
     const fn = r.ruta.slice('/rest/v1/rpc/'.length);
+    if (fn === 'cuadrilla_hoy') return { body: sim.cuadrilla || [] };
     if (fn === 'crear_parte') {
       const p = JSON.parse(r.cuerpo || '{}').p || {};
       if (!db.partes.some((x) => x.id === p.id)) db.partes.push({ id: p.id, fecha: p.fecha, empleado_id: EMP.id, obra_id: p.obra_id || null });
