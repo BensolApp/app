@@ -47,7 +47,7 @@ const moduloDe = (mod, vista) => ((mod === 'facturacion' && vista === 'impuestos
 // Los documentos laborales y los fichajes (con su GPS) siguen solo para Administración aunque se vea Personal.
 // MAR-SIS-MEM-001 I2: con la marca activa Marès solo existe Comercial; con BENSOL, Comercial no se ve.
 const permitido = (mod, vista) => (esMares() ? mod === 'comercial' && puede('comercial') : mod !== 'comercial' && permitidoBensol(mod, vista));
-const permitidoBensol = (mod, vista) => esAdmin() || (moduloDe(mod, vista) != null && puede(moduloDe(mod, vista)) && !(mod === 'personal' && ['documentos', 'fichajes', 'registro'].includes(vista))
+const permitidoBensol = (mod, vista) => esAdmin() || (moduloDe(mod, vista) != null && puede(moduloDe(mod, vista)) && !(mod === 'personal' && ['documentos', 'fichajes', 'registro', 'coste'].includes(vista))
   && !(mod === 'compras' && !puede('facturas', 'ver_costes'))
   && !(moduloDe(mod, vista) === 'planificacion' && !puede('obras')));   // Planificación no abre las obras: exige además «ver obras»   // Compras (facturas recibidas y gastos) son costes
 const hashPermitido = (h) => { if (!h || h[0] !== '#') return true; const [mod = 'inicio', vista = ''] = rutaNueva(h).replace(/^#\/?/, '').split('/'); return permitido(mod || 'inicio', vista); };
@@ -159,6 +159,7 @@ const PANTALLAS = [
   { t: 'Personal y RRHH · registro de jornada (exportar y firmar)', h: '#/personal/registro', k: 'G J' },
   { t: 'Personal y RRHH · EPIs (entregar y reponer)', h: '#/personal/epis' },
   { t: 'Personal y RRHH · documentos laborales (firmados y pendientes de acuse)', h: '#/personal/documentos' },
+  { t: 'Personal y RRHH · coste por hora (empresa, obra y persona)', h: '#/personal/coste' },
   { t: 'Tesorería y bancos · conciliación (gastos sin banco, facturas sin gasto)', h: '#/tesoreria/conciliacion' },
   { t: 'Compras · gastos sin obra', h: '#/compras/sin-obra' },
   { t: 'Compras · proveedores (IBAN y BIC)', h: '#/compras/proveedores' },

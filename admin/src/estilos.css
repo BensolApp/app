@@ -708,3 +708,9 @@ button.ag-hueco:hover { border-color: var(--tinta); }
 /* Presupuesto Marès (A6, MAR-SIS-MEM-001 I4): banda «PRECIOS PROVISIONALES» hasta fijar precios, coeficientes, IVA y mínimo */
 .banda-provisional { margin: var(--e-2) 0; padding: var(--e-1) var(--e-3); border: 2px solid var(--ambar-o); background: var(--ambar-cl); color: var(--ambar-o);
   font-weight: 700; letter-spacing: .08em; text-align: center; }
+/* MEM-016 · histórico del coste por hora */
+.hist-coste { list-style: none; margin: var(--e-2) 0 0; padding: 0; }
+.hist-coste li { padding: var(--e-2) 0; border-top: 1px solid var(--l1); }
+.hist-coste .hist-cab { display: flex; justify-content: space-between; gap: var(--e-2); align-items: center; }
+.coste-personas { margin-top: var(--e-4); }
+@media (max-width: 900px) { .coste-personas .tabla-caja > .tabla { table-layout: auto; min-width: 640px; } }
