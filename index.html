@@ -7074,6 +7074,12 @@ function render() {
     V.view = 'agenda';
     if (!V.agenda.cargado) A.cargarAgenda();
   }
+  // Administración en pantalla ancha: el ERP de escritorio (/admin/) se abre solo una vez por sesión;
+  // si vuelve a la raíz, se queda aquí y tiene el botón «Abrir ERP de escritorio» en Hoy.
+  if (V.user && esAdmin() && V.view === 'hoy' && matchMedia('(min-width: 1024px)').matches) {
+    let visto = true; try { visto = sessionStorage.getItem('erpAbierto') === '1'; if (!visto) sessionStorage.setItem('erpAbierto', '1'); } catch (e) { /* sin almacenamiento: no redirige */ }
+    if (!visto) { location.href = '/admin/'; return; }
+  }
   sincronizarEnlace();
   const app = $('#app');
   const v = V.view;
@@ -7406,7 +7412,7 @@ function vHoyAdmin(u) {
   return `<div class="semaforo" style="background:var(--tinta)">
     ${marcaBensol(true)}
     <div class="row" style="justify-content:space-between">
-      <div class="lbl" style="color:var(--ambar)">Administración</div>
+      <div class="lbl" style="color:var(--ambar)">Administración${matchMedia('(min-width: 1024px)').matches ? ' · <a href="/admin/" style="color:#fff;text-decoration:underline">Abrir ERP de escritorio</a>' : ''}</div>
       ${avatarHTML(u.id, 'width:32px;height:32px;font-size:13px;background:rgba(255,255,255,.16);color:#fff;cursor:pointer', 'data-a="menuUsuario"')}
     </div>
     <div style="font:600 44px/1.05 var(--cond);margin-top:14px;color:#fff">${carga.fichajes === 'ok' ? dentroN : '—'} <span style="font:400 16px var(--sans);color:rgba(255,255,255,.5)">${carga.fichajes === 'ok' ? 'de ' + equipo().length + ' fichados ahora' : carga.fichajes === 'error' ? 'no se pudo comprobar' : 'comprobando…'}</span></div>

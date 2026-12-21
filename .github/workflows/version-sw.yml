@@ -1,0 +1,18 @@
+name: Versión del service worker
+# Cada cambio de la app (página, js o css de la raíz) debe subir CACHE en sw.js, para que los
+# navegadores bajen la versión nueva y la app y el ERP enseñen «Hay una versión nueva · Actualizar».
+on:
+  pull_request:
+    paths: ['index.html', '*.js', 'css/**', 'manifest.webmanifest', 'vendor/**']
+permissions:
+  contents: read
+jobs:
+  sw:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: |
+          git diff --quiet "origin/${{ github.base_ref }}...HEAD" -- sw.js && { echo "Falta subir la versión de CACHE en sw.js (bensol-vNN)."; exit 1; }
+          git diff "origin/${{ github.base_ref }}...HEAD" -- sw.js | grep -q "^+const CACHE = 'bensol-v" || { echo "sw.js cambia pero no sube CACHE."; exit 1; }
+          echo "sw.js sube de versión: OK"
