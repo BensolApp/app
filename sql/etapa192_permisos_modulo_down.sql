@@ -16,7 +16,6 @@ drop policy if exists p1_ver_teso_gastos on public.teso_gastos;
 drop policy if exists p1_ver_teso_terceros on public.teso_terceros;
 drop policy if exists p1_ver_teso_cuentas on public.teso_cuentas;
 drop policy if exists p1_ver_teso_movimientos on public.teso_movimientos;
-drop policy if exists p1_ver_teso_previsiones on public.teso_previsiones;
 drop policy if exists p1_ver_planificacion on public.planificacion;
 drop policy if exists p1_ver_epi_entregas on public.epi_entregas;
 drop policy if exists p1_ver_obra_docs on storage.objects;
@@ -37,7 +36,7 @@ create policy obra_docs_delete on storage.objects as permissive for delete to au
   WHERE ((o.id)::text = (storage.foldername(objects.name))[1])))));
 drop function if exists private.p1_obra_de_antes(text);
 drop function if exists private.p1_doc_sin_costes(text);
-drop function if exists private.p1_gasto_con_obra(uuid);
+drop function if exists private.p1_gasto_todo_en_obras(uuid);
 drop function if exists private.p1_cuenta_empresa(uuid);
 drop function if exists private.p1_marca_obra_txt(text);
 drop function if exists private.p1_gasto_personal(uuid);

@@ -64,6 +64,10 @@ const MENU = [
   { h: '#/informes/listados', t: 'Informes', mod: 'informes', g: 'r', ico: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
   { grupo: 'Sistema', h: '#/ajustes/usuarios', t: 'Ajustes', mod: 'ajustes', g: 'a', ico: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.8-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.2 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.8 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 20.9 10H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z' },
 ];
+// P1: sin administración, Certificaciones va en el lateral (tras Obras) para quien tenga «ver certificaciones»
+// sin «ver obras». El administrador ve el lateral de siempre.
+const CERT = { h: '#/certificaciones', t: 'Certificaciones', mod: 'certificaciones', g: '', ico: 'M6 2h9l5 5v15H6zM14 2v6h6M9 13l2 2 4-4' };
+const menuDe = (admin) => (admin ? MENU : [...MENU.slice(0, 3), CERT, ...MENU.slice(3)]);
 // Migas de la barra superior: nombre de cada vista o pestaña de la ruta
 const VISTAS = {
   movimientos: 'Movimientos', gastos: 'Gastos', conciliacion: 'Conciliación', 'sin-obra': 'Gastos sin obra', proveedores: 'Proveedores',
@@ -177,7 +181,7 @@ export function App() {
       if (a.estado !== 'ok') return;
       recargar();
       // Sin administración y sin ruta: el primer módulo que puede ver.
-      if (!esAdmin()) { if (!location.hash || location.hash === '#/inicio') { const m = MENU.find((x) => hashPermitido(x.h)); if (m) location.replace(m.h); } return; }
+      if (!esAdmin()) { if (!location.hash || location.hash === '#/inicio') { const m = menuDe(false).find((x) => hashPermitido(x.h)); if (m) location.replace(m.h); } return; }
       // Inicio: si esta semana no hay nada planificado, se abre «Semana».
       if (!location.hash) hayPlanSemana().then((hay) => { if (!hay && !location.hash) location.hash = '#/semana'; }).catch(() => {});
     }).catch((e) => setError(e.message));
@@ -208,8 +212,10 @@ export function App() {
   permisos.mod = moduloDe(ruta.mod, ruta.vista) || '';
   const libre = permitido(ruta.mod, ruta.vista);
   let grupo = '';
-  const menu = MENU.map((m) => ({ ...m, grupo: (grupo = m.grupo || grupo) })).filter((m) => permitido(m.mod, m.h.split('/')[2] || ''));
-  if (!menu.length) return <Aviso titulo="Sin acceso al panel">Tus permisos no abren ningún módulo del panel (por ejemplo, Planificación necesita además «ver obras»). Pídelo a Administración.<a class="btn btn-sec" href="/">Volver a la app</a></Aviso>;
+  const menu = menuDe(admin).map((m) => ({ ...m, grupo: (grupo = m.grupo || grupo) })).filter((m) => permitido(m.mod, m.h.split('/')[2] || ''))
+    .filter((m) => admin || m.mod !== 'certificaciones' || !permitido('obra', ''));   // con «ver obras», Certificaciones ya está en Obras
+  // Sin ninguna ruta permitida (lateral, pantallas de Ctrl K o certificaciones): sin acceso al panel
+  if (!menu.length && !PANTALLAS.some((x) => hashPermitido(x.h)) && !hashPermitido(CERT.h)) return <Aviso titulo="Sin acceso al panel">Tus permisos no abren ningún módulo del panel (por ejemplo, Planificación necesita además «ver obras»). Pídelo a Administración.<a class="btn btn-sec" href="/">Volver a la app</a></Aviso>;
 
   return (
     <div class="marco">
@@ -217,8 +223,8 @@ export function App() {
         <a class="logo" href="#/inicio" aria-label="BENSOL · Inicio"><img src="/logo-blanco.png?v=5" alt="BENSOL" /></a>
         {menu.map((m, i) => <>
           {(i === 0 || menu[i - 1].grupo !== m.grupo) && <div class="lateral-etq">{m.grupo}</div>}
-          <a href={m.h} title={`${m.t} (G ${m.g.toUpperCase()})`} class={'menu' + (ruta.mod === m.mod ? ' on' : '')} aria-current={ruta.mod === m.mod ? 'page' : undefined}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d={m.ico} /></svg>{m.t}<span class="k">G {m.g.toUpperCase()}</span></a>
+          <a href={m.h} title={m.g ? `${m.t} (G ${m.g.toUpperCase()})` : m.t} class={'menu' + (ruta.mod === m.mod ? ' on' : '')} aria-current={ruta.mod === m.mod ? 'page' : undefined}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d={m.ico} /></svg>{m.t}{m.g && <span class="k">G {m.g.toUpperCase()}</span>}</a>
         </>)}
         <a class="menu menu-app" href="/">Volver a la app</a>
       </nav>
@@ -330,7 +336,7 @@ function Ayuda({ cerrar, menu }) {
     <div class="paleta-fondo" onClick={cerrar}>
       <div class="paleta ayuda-atajos" role="dialog" aria-modal="true" aria-label="Atajos de teclado" onKeyDown={(e) => e.key === 'Escape' && cerrar()} onClick={(e) => e.stopPropagation()}>
         <div class="visor-cab"><h2>Atajos de teclado</h2><button ref={ref} class="btn btn-sec btn-peq" onClick={cerrar}>Cerrar <Kbd>Esc</Kbd></button></div>
-        {(esAdmin() ? ATAJOS : [[ATAJOS[0][0], ATAJOS[0][1].map(([t, d]) => (t === 'G y letra' ? [t, 'Ir a: ' + menu.map((m) => `${m.g.toUpperCase()} ${m.t}`).join(' · ')] : [t, d])).filter(([t]) => t !== 'Alt S' || hashPermitido('#/semana'))], ATAJOS[1]]).map(([grupo, ls]) => (
+        {(esAdmin() ? ATAJOS : [[ATAJOS[0][0], ATAJOS[0][1].map(([t, d]) => (t === 'G y letra' ? [t, 'Ir a: ' + menu.filter((m) => m.g).map((m) => `${m.g.toUpperCase()} ${m.t}`).join(' · ')] : [t, d])).filter(([t]) => t !== 'Alt S' || hashPermitido('#/semana'))], ATAJOS[1]]).map(([grupo, ls]) => (
           <section><h3>{grupo}</h3><table class="mini">{ls.map(([t, d]) => <tr><td class="ayuda-k"><Kbd>{t}</Kbd></td><td>{d}</td></tr>)}</table></section>
         ))}
         <p class="sub">Los atajos de letra no actúan mientras escribes en un campo. Todo lo que hacen también tiene su botón.</p>

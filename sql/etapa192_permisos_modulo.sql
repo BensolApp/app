@@ -35,8 +35,9 @@
 --   facturas_emitidas ................ NUEVA (facturas o contabilidad)
 --   teso_cobros_emitidas ............. NUEVA (v_emitida_cobro hereda)
 --   facturas_recibidas ............... NUEVA [COSTE] → ver+ver_costes (facturas o contabilidad)
---   teso_gastos ...................... NUEVA [COSTE] → facturas ver+ver_costes, u obras ver+ver_costes si el gasto
---                                      tiene alguna línea en una obra; fuera terceros de personal
+--   teso_gastos ...................... NUEVA [COSTE] → facturas ver+ver_costes, u obras ver+ver_costes si TODAS las
+--                                      líneas del gasto van a obras de su marca (un gasto mixto general/obra queda
+--                                      fuera; sus líneas de obra se ven en teso_gasto_lineas); fuera terceros de personal
 --   teso_terceros .................... NUEVA (facturas, tesoreria o contabilidad); fuera trabajadores y socios [PERSONAL]
 --   v_factura_pago, v_facturas_sin_gasto, v_libro_emitidas_aeat: invoker, heredan
 --   teso_conciliacion: sin cambios (solo Administración) → Tesorería › Conciliación vacía
@@ -47,8 +48,8 @@
 --   teso_movimientos ................. NUEVA [COSTE] → tesoreria ver+ver_costes; solo cuentas de empresa
 --                                      (private.p1_cuenta_empresa) y sin tipos de personal
 --                                      (nomina, personal, adelanto, prestamo_a_socio, devolucion_socio, sin tipo)
---   teso_previsiones ................. NUEVA [COSTE] → tesoreria ver+ver_costes; fuera las de nóminas, personal y
---                                      socios (por concepto). En el front, Previsión sigue solo para Administración.
+--   teso_previsiones: SIN política nueva (no tiene tipo y filtrar por palabras no es seguro): solo Administración,
+--                     igual que Tesorería › Previsión en el front
 --   v_inicio_caja, v_prevision_tesoreria: invoker, heredan (teso_saldos_terceros sigue solo Administración)
 --   teso_reglas, teso_importaciones, teso_pgc_*: configuración, solo Administración (sin cambios)
 -- Módulo «planificacion» (Semana, Gantt, Carga, Mano de obra):
@@ -86,14 +87,16 @@ create or replace function private.p1_gasto_personal(p uuid)
 as $$ select exists (select 1 from public.teso_gastos g where g.id = p and private.p1_tercero_personal(g.tercero_id)) $$;
 revoke all on function private.p1_tercero_personal(uuid), private.p1_gasto_personal(uuid) from public, anon;
 grant execute on function private.p1_tercero_personal(uuid), private.p1_gasto_personal(uuid) to authenticated;
--- ¿La cuenta es de empresa? ¿El gasto tiene alguna línea en una obra? ¿El archivo de obra-docs es un documento sin
+-- ¿La cuenta es de empresa? ¿Todas las líneas del gasto van a obras de su marca? ¿El archivo de obra-docs es un documento sin
 -- costes (tipo «otro»)? ¿Acceso a la obra como antes de P1? ¿Marca de la obra de una carpeta de obra-docs?
 create or replace function private.p1_cuenta_empresa(p uuid)
  returns boolean language sql stable security definer set search_path to ''
 as $$ select exists (select 1 from public.teso_cuentas c where c.id = p and c.tipo = 'empresa') $$;
-create or replace function private.p1_gasto_con_obra(p uuid)
+create or replace function private.p1_gasto_todo_en_obras(p uuid)
  returns boolean language sql stable security definer set search_path to ''
-as $$ select exists (select 1 from public.teso_gasto_lineas l where l.gasto_id = p and l.obra_id is not null) $$;
+as $$ select exists (select 1 from public.teso_gasto_lineas l where l.gasto_id = p)
+         and not exists (select 1 from public.teso_gasto_lineas l join public.teso_gastos g on g.id = l.gasto_id
+                          where l.gasto_id = p and (l.obra_id is null or private.marca_obra(l.obra_id) is distinct from g.marca::text)) $$;
 create or replace function private.p1_doc_sin_costes(p text)
  returns boolean language sql stable security definer set search_path to ''
 as $$ select exists (select 1 from public.obra_documentos d where d.ruta = p and d.tipo = 'otro') $$;
@@ -105,9 +108,9 @@ create or replace function private.p1_obra_de_antes(p text)
 as $$ select exists (select 1 from public.obras o
                       where o.id::text = p and public.ve_obra(o.id)
                         and o.marca::text = any (private.marcas_usuario())) $$;
-revoke all on function private.p1_cuenta_empresa(uuid), private.p1_gasto_con_obra(uuid), private.p1_doc_sin_costes(text),
+revoke all on function private.p1_cuenta_empresa(uuid), private.p1_gasto_todo_en_obras(uuid), private.p1_doc_sin_costes(text),
   private.p1_marca_obra_txt(text), private.p1_obra_de_antes(text) from public, anon;
-grant execute on function private.p1_cuenta_empresa(uuid), private.p1_gasto_con_obra(uuid), private.p1_doc_sin_costes(text),
+grant execute on function private.p1_cuenta_empresa(uuid), private.p1_gasto_todo_en_obras(uuid), private.p1_doc_sin_costes(text),
   private.p1_marca_obra_txt(text), private.p1_obra_de_antes(text) to authenticated;
 
 -- obras
@@ -148,7 +151,7 @@ create policy p1_ver_teso_gastos on public.teso_gastos as permissive for select 
   using (not (select private.p1_tercero_personal(tercero_id))
      and (((select private.puede('facturas', 'ver', marca::text)) and (select private.puede('facturas', 'ver_costes', marca::text)))
        or ((select private.puede('obras', 'ver', marca::text)) and (select private.puede('obras', 'ver_costes', marca::text))
-           and (select private.p1_gasto_con_obra(id)))));
+           and (select private.p1_gasto_todo_en_obras(id)))));
 create policy p1_ver_teso_terceros on public.teso_terceros as permissive for select to authenticated
   using (empleado_id is null and tipo not in ('trabajador', 'socio')
      and ((select private.puede('facturas', 'ver', marca::text)) or (select private.puede('tesoreria', 'ver', marca::text))
@@ -163,9 +166,6 @@ create policy p1_ver_teso_movimientos on public.teso_movimientos as permissive f
      and (tercero_id is null or not (select private.p1_tercero_personal(tercero_id)))
      and (select private.puede('tesoreria', 'ver', private.marca_teso_cuenta(cuenta_id)))
      and (select private.puede('tesoreria', 'ver_costes', private.marca_teso_cuenta(cuenta_id))));
-create policy p1_ver_teso_previsiones on public.teso_previsiones as permissive for select to authenticated
-  using (coalesce(concepto, '') !~* '(n[oó]mina|personal|socio|salario|sueldo|seguridad social|seguros sociales|finiquito|adelanto)'
-     and (select private.puede('tesoreria', 'ver', marca::text)) and (select private.puede('tesoreria', 'ver_costes', marca::text)));
 
 -- planificación
 create policy p1_ver_planificacion on public.planificacion as permissive for select to authenticated
