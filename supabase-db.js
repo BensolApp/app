@@ -620,18 +620,20 @@ export async function borrarAdjunto(id, ruta) {
   return true;
 }
 
-// Borrar un parte del todo. Se limpian primero los archivos del almacén: las
-// filas se van solas en cascada, pero las fotos se quedarían huérfanas ocupando
-// sitio sin que nadie pueda verlas ni borrarlas desde la app.
+// Borrar un parte del todo. Las filas se van solas en cascada, pero las fotos
+// del almacén se quedarían huérfanas: se apuntan antes y se borran solo si el
+// parte se borró de verdad (si el servidor lo rechaza, las fotos se conservan).
 export async function borrarParte(parteId) {
+  let rutas = [];
   try {
     const adj = await listarAdjuntosPartes(parteId);
-    const rutas = (adj || []).map((a) => a.ruta);
-    if (rutas.length) await supabase.storage.from(BUCKET).remove(rutas);
+    rutas = (adj || []).map((a) => a.ruta);
   } catch (e) { /* si no hay adjuntos o falta la tabla, seguimos */ }
-  await supabase.from('parte_materiales').delete().eq('parte_id', parteId);
-  await supabase.from('parte_horas').delete().eq('parte_id', parteId);
-  return unwrap(await supabase.from('partes').delete().eq('id', parteId).select());
+  const borrado = unwrap(await supabase.from('partes').delete().eq('id', parteId).select());
+  if (rutas.length && borrado && borrado.length) {
+    try { await supabase.storage.from(BUCKET).remove(rutas); } catch (e) { /* quedan en el almacén */ }
+  }
+  return borrado;
 }
 
 /* ---------------- albaranes y recibos de la obra ---------------- */
