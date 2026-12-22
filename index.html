@@ -12,8 +12,20 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png?v=5">
 <link rel="icon" href="icon-192.png?v=5">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<!-- Los módulos se piden ya, en paralelo con la página: si no, el navegador no los descubre hasta tenerla entera. -->
+<link rel="modulepreload" href="vendor/supabase-js-2.119.0.esm.js">
+<link rel="modulepreload" href="supabase-client.js">
+<link rel="modulepreload" href="supabase-auth.js">
+<link rel="modulepreload" href="supabase-db.js">
+<link rel="modulepreload" href="paginar.js">
+<link rel="modulepreload" href="sin-red.js">
+<link rel="modulepreload" href="visitas-schemas.js">
+<link rel="modulepreload" href="visitas-form.js">
+<link rel="modulepreload" href="visitas-db.js">
+<link rel="modulepreload" href="presu-idiomas.js">
+<link rel="modulepreload" href="partidas-calc.js">
+<link rel="modulepreload" href="facturas-recibidas.js">
+<link rel="modulepreload" href="tesoreria.js">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/componentes.css">
 <style>
@@ -671,7 +683,7 @@ async function restaurarSesion() {
   } catch (e) { /* sin token y sin red: se queda en login */ }
   restaurando = false;
   render();
-  refrescarDatos().then(() => { if (V.user && !/^p[123]$/.test(V.view) && V.view !== 'presupuestoVer') restaurarBorradorParte(); render(); comprobarFirmaPendiente(); cargarMisDocs(); });
+  refrescarDatos().then(() => { if (V.user && !/^p[123]$/.test(V.view) && V.view !== 'presupuestoVer') restaurarBorradorParte(); render(); comprobarFirmaPendiente(); cargarMisDocs(); }).finally(() => registrarSW());
   if (V.user) cargarEmpresaLeg();   // nombre, CIF y correo de copia del servidor
 }
 
@@ -1549,7 +1561,7 @@ async function geoAvisoPendiente() {
 }
 function seguirFichando() {
   const s = V.sheet || {};
-  V.sheet = { tipo: 'fichaje', userId: s.userId, salida: s.salida, propio: s.propio };
+  V.sheet = { tipo: 'fichaje', userId: s.userId, salida: s.salida, propio: s.propio, hora: s.hora };
   return A.confirmarFichaje(true);
 }
 A.gf_geoAhoraNo = () => { V.geoAvisoAhoraNo = V.user.id; return seguirFichando(); };
@@ -3031,21 +3043,24 @@ A.adminFichar = (userId) => {
   if (u && u.rol === 'admin') { avisar('Administración no ficha: no es una jornada de trabajo.'); return; }
   if (u && u.rol === 'presupuestos') { avisar('Presupuestos no ficha: solo toma datos de visitas.'); return; }
   const f = fichajeAbierto(userId);
-  V.sheet = { tipo: 'adminFichaje', userId, salida: !!f };
-  render();
+  const hoja = () => { V.sheet = { tipo: 'adminFichaje', userId, salida: !!f }; render(); };
+  if (!f) return hoja();
+  const hace = Date.now() - Date.parse(f.entrada);
+  if (hace >= SALIDA_CORTA_MS && hace <= SALIDA_LARGA_MS) return hoja();   // salida normal: la confirmación de siempre
+  return revisarSalida([userId], (horas) => { V.sheet = { tipo: 'adminFichaje', userId, salida: true, hora: horas[userId] }; return A.adminConfirmarFichaje(); });
 };
 A.adminConfirmarFichaje = async () => {
-  const { userId, salida } = V.sheet;
-  const hora = new Date().toISOString();
+  const { userId, salida, hora: horaPuesta } = V.sheet;
+  const hora = horaPuesta || new Date().toISOString();
   V.sheet = null; render();
-  if (!navigator.onLine) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora);
+  if (!navigator.onLine) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora, null, { manual: !!horaPuesta });
   const empId = empIdDeUser(userId);
   if (!empId) { avisar('Empleado no vinculado.'); return; }
   try {
     if (salida) {
       const abierto = await Bensol.db.fichajeAbierto(empId);
       if (!abierto) { avisar('Ese empleado no tiene ningún fichaje abierto.'); await refrescarDatos(); return render(); }
-      const cerrado = await Bensol.db.ficharSalida(abierto.id);
+      const cerrado = await Bensol.db.ficharSalida(abierto.id, horaPuesta ? { hora } : undefined);
       await refrescarDatos();
       toast(userById(userId).nombre + ' — salida registrada ' + hhmm(cerrado.salida));
     } else {
@@ -3057,7 +3072,7 @@ A.adminConfirmarFichaje = async () => {
     }
     render();
   } catch (e) {
-    if (esErrorDeRed(e)) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora);
+    if (esErrorDeRed(e)) return encolarFichaje(salida ? 'salida' : 'entrada', userId, hora, null, { manual: !!horaPuesta });
     avisar('No se pudo registrar el fichaje: ' + (e && e.message ? e.message : 'error'));
     await refrescarDatos(); render();
   }
@@ -3525,9 +3540,94 @@ A.pedirFichaje = (userId) => {
   if (uu && uu.activo === false) { avisar('Empleado inactivo: no puede fichar.'); return; }
   if (ficharPend && ficharPend.userId === userId) return A.ficharDeshacer();   // el botón dice «Deshacer»
   const f = fichajeAbierto(userId);
-  V.sheet = { tipo: 'fichaje', userId, salida: !!f, propio: userId === V.user.id };
   // 1 toque (BEN-SIS-INF-001, fase 1): sin hoja de confirmar; se ficha con «Deshacer» 5 s.
-  return A.ficharYa();
+  const fichar = (horas) => { V.sheet = { tipo: 'fichaje', userId, salida: !!f, propio: userId === V.user.id, hora: horas[userId] }; return A.ficharYa(); };
+  return f ? revisarSalida([userId], fichar) : fichar({});
+};
+
+/* --- Salidas dudosas (dic-2026) ---
+   Antes de fichar una salida: si la entrada es de hace menos de 2 minutos se
+   pide confirmar (toque sin querer); si hace más de 12 h, se pregunta a qué hora
+   fue (salida olvidada). `seguir(horas)` recibe { userId: ISO } con la hora
+   indicada, o {} si es «Ahora». Esa hora viaja como un fichaje diferido: el
+   servidor la respeta si es posterior a la entrada y de las últimas 72 h. --- */
+const HORA_SALIDA = '18:30';   // hora habitual de salida (Europe/Madrid)
+const SALIDA_CORTA_MS = 2 * 60000, SALIDA_LARGA_MS = 12 * 3600000, SALIDA_TOPE_MS = 72 * 3600000;
+function revisarSalida(ids, seguir, volver) {
+  const abiertos = ids.map((id) => ({ id, entrada: (fichajeAbierto(id) || {}).entrada })).filter((x) => x.entrada);
+  const hace = (x) => Date.now() - Date.parse(x.entrada);
+  const cortas = abiertos.filter((x) => hace(x) < SALIDA_CORTA_MS), largas = abiertos.filter((x) => hace(x) > SALIDA_LARGA_MS);
+  const hoja = (modo, filas, sigue) => { V.sheet = { tipo: 'salidaDuda', modo, filas, abiertos, seguir: sigue, volver: volver || null, hora: '', err: '' }; render(); };
+  const preguntarHora = () => (largas.length ? hoja('larga', largas, seguir) : seguir({}));
+  return cortas.length ? hoja('corta', cortas, preguntarHora) : preguntarHora();
+}
+// La primera vez que el reloj marcó HH:MM después de la entrada (puede ser al día siguiente).
+function horaTras(entrada, hm) {
+  const d = new Date(entrada); const [h, m] = hm.split(':').map(Number);
+  d.setHours(h, m, 0, 0);
+  if (d <= new Date(entrada)) d.setDate(d.getDate() + 1);
+  return d;
+}
+A.salidaNo = () => { const s = V.sheet; V.sheet = (s && s.volver) || null; render(); };
+A.salidaAhora = () => { const s = V.sheet; if (s && s.tipo === 'salidaDuda') return s.seguir({}); };
+A.salidaConHora = () => {
+  const s = V.sheet; if (!s || s.tipo !== 'salidaDuda') return;
+  if (!/^\d\d:\d\d$/.test(s.hora)) { s.err = 'Pon la hora de salida o toca «Ahora».'; return render(); }
+  const horas = {}, mal = [], viejas = [];
+  for (const x of s.abiertos) {
+    const t = horaTras(x.entrada, s.hora);
+    if (t > new Date()) mal.push(x);
+    else if (Date.now() - t > SALIDA_TOPE_MS && !esAdmin()) viejas.push(x);
+    else horas[x.id] = t.toISOString();
+  }
+  const quien = (l) => l.map((x) => userById(x.id).nombre + ' (entró a las ' + hhmm(x.entrada) + ')').join(', ');
+  s.err = mal.length ? 'Las ' + s.hora + ' no valen para ' + quien(mal) + ': tiene que ser después de la entrada y no más tarde de ahora.' + (mal.length < s.abiertos.length ? ' Ficha su salida aparte.' : '')
+    : viejas.length ? 'Han pasado más de 3 días: la salida de ' + quien(viejas) + ' la tiene que poner Administración.' : '';
+  return s.err ? render() : s.seguir(horas);
+};
+function salidaDudaHTML(s) {
+  const filas = s.filas.map((x) => `<div class="sub" style="margin-top:6px"><b>${esc(userById(x.id).nombre)}</b> · entrada ${fechaLocal(x.entrada) === hoyISO() ? '' : esc(fechaCorta(x.entrada)) + ' '}a las ${hhmm(x.entrada)}${s.modo === 'larga' ? ' · hace ' + durMin(minEntre(x.entrada, new Date().toISOString())) : ''}</div>`).join('');
+  const cancelar = '<button class="btn btn-gris" data-a="salidaNo" style="border-radius:var(--r-0)">Cancelar</button>';
+  if (s.modo === 'corta') return `<div class="sheet"><div>
+    <div style="font:600 25px/1.15 var(--cond)">¿Fichar ya la salida?</div>
+    <div class="sub" style="margin-top:8px">La entrada es de hace menos de 2 minutos.</div>${filas}
+    <div class="row g8" style="margin-top:20px">${cancelar}<button class="btn btn-rojo" data-a="salidaAhora" style="font-size:14px">Sí, fichar salida</button></div>
+  </div></div>`;
+  return `<div class="sheet"><div>
+    <div style="font:600 25px/1.15 var(--cond)">¿A qué hora salisteis?</div>
+    <div class="sub" style="margin-top:8px">Han pasado más de 12 horas desde la entrada.</div>${filas}
+    ${s.abiertos.length > s.filas.length ? `<div class="sub" style="margin-top:6px">La hora se pone a las ${s.abiertos.length} personas marcadas.</div>` : ''}
+    <input class="inp" type="time" data-f="salidaHora" value="${esc(s.hora)}" aria-label="Hora de salida" style="margin-top:14px;font-size:22px">
+    ${s.err ? `<div class="sub" role="alert" style="margin-top:8px;color:var(--rojo)">${esc(s.err)}</div>` : ''}
+    <button class="btn btn-verde" data-a="salidaConHora" style="margin-top:14px">Fichar salida a esa hora</button>
+    <div class="row g8" style="margin-top:10px">${cancelar}<button class="btn btn-gris" data-a="salidaAhora" style="border-radius:var(--r-0)">Ahora (${hhmm(new Date().toISOString())})</button></div>
+  </div></div>`;
+}
+// Quién sigue dentro pasada la hora habitual: la primera HORA_SALIDA de Madrid tras su entrada.
+const relojMadrid = (d) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid', dateStyle: 'short', timeStyle: 'short' }).format(new Date(d));   // «2026-12-21 18:30»
+function sinSalida() {
+  const ahora = relojMadrid(Date.now());
+  return equipo().filter((u) => {
+    const f = fichajeAbierto(u.id);
+    if (!f || (ficharPend && ficharPend.userId === u.id)) return false;
+    let [dia, hm] = relojMadrid(f.entrada).split(' ');
+    if (hm >= HORA_SALIDA) dia = new Date(Date.parse(dia + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
+    return ahora >= dia + ' ' + HORA_SALIDA;
+  });
+}
+function sinSalidaHTML() {
+  const l = carga.fichajes === 'ok' && puedeCrear() ? sinSalida() : [];
+  if (!l.length) return '';
+  return `<div class="alerta-roja" id="sin-salida" data-a="sinSalidaFichar" role="alert">
+    <div class="alerta-tit">${l.length === 1 ? '1 persona sin fichar la salida' : l.length + ' personas sin fichar la salida'}</div>
+    <div style="font:400 14px/1.4 var(--sans);margin-top:6px">${l.map((u) => { const e = fichajeAbierto(u.id).entrada; return esc(u.nombre) + ' (entrada ' + (fechaLocal(e) === hoyISO() ? '' : esc(fechaCorta(e)) + ' ') + hhmm(e) + ')'; }).join(', ')}</div>
+    <button class="btn alerta-btn" data-a="sinSalidaFichar">Fichar su salida</button>
+  </div>`;
+}
+// Abre la hoja de la cuadrilla con ellos marcados.
+A.sinSalidaFichar = () => {
+  const s = { tipo: 'cuadrilla', obraId: null, cargando: false, cuadrilla: sinSalida().map((u) => u.id), origen: 'sin_salida', tipoF: 'salida', marcados: {} };
+  cuadrillaMarcarTodos(s); V.sheet = s; render();
 };
 A.cerrarSheet = () => { V.sheet = null; V.rapidaTras = null; render(); };
 A.menuUsuario = () => { V.sheet = { tipo: 'menuUsuario' }; render(); };
@@ -3642,7 +3742,7 @@ function encolarFichaje(tipo, userId, hora, donde, op) {
   const o = op || {};
   const it = { id: 'cola-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7), uuid: crypto.randomUUID(), tipo, userId,
     nombre: (userById(userId) || {}).nombre || '', hora, t: Date.now(), donde: donde || null, gps: o.gps || null,
-    estado: o.espera ? 'espera' : 'pendiente', aviso: !!o.aviso, trasSalida: !!o.trasSalida };
+    estado: o.espera ? 'espera' : 'pendiente', aviso: !!o.aviso, trasSalida: !!o.trasSalida, manual: !!o.manual };
   const c = colaFichajes(); c.push(it);
   if (!guardarColaFichajes(c)) registrarError('encolarFichaje', new Error('localStorage no disponible'));
   if (!o.espera) {
@@ -3689,7 +3789,8 @@ async function enviarColaFichajes() {
           }
           quitarFichajeCola(c.id); hecho++;
           if (c.aviso && fila) toast(c.nombre + ' — ' + c.tipo + ' ' + hhmm(c.tipo === 'entrada' ? fila.entrada : fila.salida));
-          if (c.trasSalida && !tarde && puedeCrear() && !V.sheet) V.sheet = { tipo: 'trasSalida', userId: c.userId };
+          if (c.manual && fila && Math.abs(Date.parse(fila.salida) - Date.parse(c.hora)) > 60000) avisar('La salida de ' + c.nombre + ' ha quedado a las ' + hhmm(fila.salida) + ', no a las ' + hhmm(c.hora) + '. Avisa a Administración para corregirla.');
+          if (c.trasSalida && (!tarde || c.manual) && puedeCrear() && !V.sheet) V.sheet = { tipo: 'trasSalida', userId: c.userId };
           break;
         } catch (e) {
           const st = e && e.status;
@@ -3867,17 +3968,17 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // servidor lo deja pendiente de validar. La primera vez, la comunicación de
 // geolocalización (no bloquea: «Ahora no» ficha igualmente).
 A.confirmarFichaje = async (yaInformado) => {
-  const { userId, salida, propio } = V.sheet;
+  const { userId, salida, propio, hora: horaPuesta } = V.sheet;
   if (propio && yaInformado !== true && V.geoAvisoAhoraNo !== V.user.id && await geoAvisoPendiente()) {
-    V.sheet = { tipo: 'geoAviso', userId, salida, propio };
+    V.sheet = { tipo: 'geoAviso', userId, salida, propio, hora: horaPuesta };
     V.geoFirma = '';
     render(); return;
   }
-  const hora = new Date().toISOString();
+  const hora = horaPuesta || new Date().toISOString();
   // A la cola al momento (S8): si la app se cierra mientras busca el GPS, no se pierde.
-  const id = encolarFichaje(salida ? 'salida' : 'entrada', userId, hora, null, { gps: 'esperando', aviso: true, trasSalida: salida });
+  const id = encolarFichaje(salida ? 'salida' : 'entrada', userId, hora, null, { gps: 'esperando', aviso: true, trasSalida: salida, manual: !!horaPuesta });
   V.sheet = { tipo: 'gpsEspera', salida }; render();
-  const pos = await posicionAhora(10000);
+  const pos = horaPuesta ? null : await posicionAhora(10000);
   if (V.sheet && V.sheet.tipo === 'gpsEspera') V.sheet = null;
   actualizarFichajeCola(id, { donde: dondeDePos(pos), gps: null });
   render(); enviarColaFichajes();
@@ -3889,16 +3990,17 @@ A.confirmarFichaje = async (yaInformado) => {
 // La primera vez sigue saliendo la comunicación de geolocalización.
 // (ficharPend se declara junto a V: render() lo lee.)
 A.ficharYa = async () => {
-  const { userId, salida, propio } = V.sheet;
+  const { userId, salida, propio, hora } = V.sheet;
   if (ficharPend) ficharPendGuardar(ficharPend);   // otro toque con uno en espera: el primero sigue (ya está en la cola)
   if (propio && V.geoAvisoAhoraNo !== V.user.id && await geoAvisoPendiente()) return A.confirmarFichaje();
   V.sheet = null;
-  const p = { userId, salida, hora: new Date().toISOString(), pos: posicionAhora(10000) };
-  p.cola = encolarFichaje(salida ? 'salida' : 'entrada', userId, p.hora, null, { espera: true, aviso: true, trasSalida: salida });
+  // Con la hora puesta a mano no se toma la posición: la de ahora no es la de la salida.
+  const p = { userId, salida, hora: hora || new Date().toISOString(), pos: hora ? Promise.resolve(null) : posicionAhora(10000) };
+  p.cola = encolarFichaje(salida ? 'salida' : 'entrada', userId, p.hora, null, { espera: true, aviso: true, trasSalida: salida, manual: !!hora });
   p.t = setTimeout(() => ficharPendGuardar(p), 5000);
   // Geovalla (E17): se avisa al momento si cae fuera del radio de la obra de hoy.
   // Solo informa: el servidor decide y lo dudoso va a la cola de Administración.
-  p.pos.then((pos) => { if (ficharPend === p) { p.geo = geoPrevia(pos, userId === V.user.id ? obraDeHoy() : null); render(); } });
+  p.pos.then((pos) => { if (ficharPend === p) { p.geo = hora ? { t: 'Hora puesta a mano' } : geoPrevia(pos, userId === V.user.id ? obraDeHoy() : null); render(); } });
   ficharPend = p; render();
 };
 // ORIENTATIVO: repite la regla del servidor (etapa140_g: fuera si distancia > radio + min(precisión, 50);
@@ -3968,20 +4070,25 @@ A.cuadrillaFichar = async () => {
   const s = V.sheet; if (!s || s.tipo !== 'cuadrilla' || s.cargando) return;
   const ids = candidatosCuadrilla(s).filter((id) => s.marcados[id]);
   if (!ids.length) return;
+  return s.tipoF === 'salida' ? revisarSalida(ids, (horas) => cuadrillaGuardar(s, ids, horas), s) : cuadrillaGuardar(s, ids, {});
+};
+async function cuadrillaGuardar(s, ids, horas) {
   const hora = new Date().toISOString();
   // Todos a la cola AL MOMENTO; el GPS (uno, el del móvil del jefe) se apunta después en cada fila.
-  const cola = ids.map((id) => encolarFichaje(s.tipoF, id, hora, null, { gps: 'esperando' }));
+  // Con la hora puesta a mano no hay posición que valga: se mandan sin ella.
+  const cola = ids.map((id) => encolarFichaje(s.tipoF, id, horas[id] || hora, null, horas[id] ? { manual: true } : { gps: 'esperando' }));
   V.sheet = null;
-  toast(ids.length + (s.tipoF === 'entrada' ? ' entradas' : ' salidas') + ' a las ' + hhmm(hora) + '. Enviando…');
+  toast(ids.length + (s.tipoF === 'entrada' ? ' entradas' : ' salidas') + ' a las ' + hhmm(horas[ids[0]] || hora) + '. Enviando…');
   render();
+  if (horas[ids[0]]) return enviarColaFichajes();
   const donde = dondeDePos(await posicionAhora(10000));
   cola.forEach((id) => actualizarFichajeCola(id, { donde, gps: null }));
   enviarColaFichajes();
-};
+}
 function cuadrillaHTML(s) {
   const cand = s.cargando ? [] : candidatosCuadrilla(s);
   const n = cand.filter((id) => s.marcados[id]).length;
-  const que = s.cargando ? 'Buscando la cuadrilla…' : s.origen === 'plan' ? 'Planificados hoy en la obra' : s.origen === 'ultimo_dia' ? 'Los que ficharon el último día en la obra' : 'Sin cuadrilla conocida: marca a quién fichar';
+  const que = s.cargando ? 'Buscando la cuadrilla…' : s.origen === 'sin_salida' ? 'Los que siguen sin fichar la salida' : s.origen === 'plan' ? 'Planificados hoy en la obra' : s.origen === 'ultimo_dia' ? 'Los que ficharon el último día en la obra' : 'Sin cuadrilla conocida: marca a quién fichar';
   const pill = (t, l) => `<button class="pill ${s.tipoF === t ? 'pill-verde' : ''}" data-a="cuadrillaTipo" data-v="${t}">${l}</button>`;
   return `<div class="sheet"><div>
     <div style="font:600 23px/1.15 var(--cond)">Fichar a la cuadrilla</div>
@@ -7583,6 +7690,7 @@ function vHoy() {
     ${!dentro && !pend && (obraDeHoy() || obraPropuesta()) ? `<div class="fichar-obra">Hoy: ${esc(nombreObra(obraById(obraDeHoy() || obraPropuesta())))}</div>` : ''}
   </div>
   <div class="hoja"><div class="hoja-contenido">
+    ${sinSalidaHTML()}
     ${misDocsAvisoHTML()}
     ${hoyAccionesHTML()}
     ${V.firmaPendiente ? `<div class="card" data-a="firmarMesPendiente" style="margin-bottom:12px;cursor:pointer;box-shadow:0 0 0 1.5px var(--ambar),var(--sh)">
@@ -17489,6 +17597,7 @@ function sheet() {
     </div></div>`;
   }
   if (s.tipo === 'cuadrilla') return cuadrillaHTML(s);
+  if (s.tipo === 'salidaDuda') return salidaDudaHTML(s);
   if (s.tipo === 'trasSalida') {
     return `<div class="sheet"><div>
       <div class="av" style="width:52px;height:52px;font-size:22px;background:#e3efe5;color:var(--verde-o)">✓</div>
@@ -18578,6 +18687,10 @@ document.addEventListener('click', (e) => {
   if (a === 'cerrarSheet') return A.cerrarSheet();
   if (a === 'ficharDeshacer') return A.ficharDeshacer();
   if (a === 'imputarTrasSalida') return A.imputarTrasSalida(d.id);
+  if (a === 'salidaNo') return A.salidaNo();
+  if (a === 'salidaAhora') return A.salidaAhora();
+  if (a === 'salidaConHora') return A.salidaConHora();
+  if (a === 'sinSalidaFichar') return A.sinSalidaFichar();
   if (a === 'cuadrillaAbrir') return A.cuadrillaAbrir();
   if (a === 'cuadrillaTipo') return A.cuadrillaTipo(d.v);
   if (a === 'cuadrillaMarcar') return A.cuadrillaMarcar(d.id);
@@ -18988,6 +19101,7 @@ document.addEventListener('input', (e) => {
   }
   if (!f) return;
   if (f.startsWith('vf')) return A.vf(f, t.dataset, t.value);
+  if (f === 'salidaHora') { if (V.sheet && V.sheet.tipo === 'salidaDuda') V.sheet.hora = t.value; return; }
   if (f === 'cuadrillaObra') return t.value && A.cuadrillaAbrir(t.value);
   if (f === 'presuIvaNota') { if (V.presuVer) V.presuVer.ivaNota = t.value; return; }
   if (f === 'presuTlNumero') { clearTimeout(presuTlNumT); presuTlNumT = setTimeout(() => A.presuTlNumero(t.value), 900); return; }
@@ -19183,6 +19297,7 @@ setInterval(() => {
   if (V.user && V.view === 'hoy' && !V.sheet) sincronizarFichajes().then(render);
 }, 30000);
 
+let registrarSW = () => {};
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   /* ---------- la actualización, con cartel ----------------------------------
    * La gente no cierra nunca la app, así que cada móvil se quedaba con una
@@ -19225,8 +19340,11 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       if (sw.state === 'installed') { esperando = sw; cartelActualizar(); }
     });
   };
+  let conVersion = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (recargada) return;
+    // Primera instalación: lo que hay en pantalla ya es lo último; recargar solo hacía esperar dos veces.
+    if (!conVersion) { conVersion = true; return; }
     recargada = true;
     location.reload();
   });
@@ -19234,7 +19352,10 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   // updateViaCache: 'none' → al buscar si hay sw.js nuevo no se usa la caché
   // del navegador. GitHub Pages lo sirve con max-age=600 y, sin esto, la
   // comprobación podía tardar hasta 10 minutos en enterarse.
-  window.addEventListener('load', () => navigator.serviceWorker
+  // La copia para trabajar sin red se baja cuando ya están los datos en pantalla
+  // (o a los 10 s): antes competía por la línea con la primera carga.
+  let registrado = false;
+  registrarSW = () => { if (registrado) return; registrado = true; navigator.serviceWorker
     .register('sw.js', { updateViaCache: 'none' })
     .then((reg) => {
       regSW = reg;
@@ -19243,7 +19364,8 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       reg.addEventListener('updatefound', () => { if (navigator.serviceWorker.controller) vigilar(reg.installing); });
       buscar();
     })
-    .catch(() => {}));
+    .catch(() => { registrado = false; }); };
+  window.addEventListener('load', () => setTimeout(registrarSW, 10000));
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { buscar(); refrescarAlVolver(); } });
   setInterval(buscar, 30 * 60 * 1000);
 }

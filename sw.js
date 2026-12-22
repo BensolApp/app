@@ -1,5 +1,5 @@
-const CACHE = 'bensol-v83';
-const ASSETS = ['./', './index.html', './css/tokens.css', './css/componentes.css', './css/bensol.css', './manifest.webmanifest', './supabase-client.js', './supabase-auth.js', './supabase-db.js', './visitas-schemas.js', './visitas-form.js', './visitas-db.js', './presu-idiomas.js', './bc3-import.js', './partidas-calc.js', './facturas-recibidas.js', './tesoreria.js', './paginar.js', './sin-red.js', './icon-192.png?v=5', './icon-512.png?v=5', './icon-maskable.png?v=5', './logo-trans.png?v=5', './logo-blanco.png?v=5', './logo-s-blanco.png?v=5', './fondo-login.jpg', './icon-180.png?v=5', './vendor/html2canvas.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js', './vendor/supabase-js-2.119.0.esm.js'];
+const CACHE = 'bensol-v84';
+const ASSETS = ['./', './index.html', './css/tokens.css', './css/componentes.css', './css/bensol.css', './manifest.webmanifest', './supabase-client.js', './supabase-auth.js', './supabase-db.js', './visitas-schemas.js', './visitas-form.js', './visitas-db.js', './presu-idiomas.js', './bc3-import.js', './partidas-calc.js', './facturas-recibidas.js', './tesoreria.js', './paginar.js', './sin-red.js', './icon-192.png?v=5', './icon-512.png?v=5', './icon-maskable.png?v=5', './logo-trans.png?v=5', './logo-blanco.png?v=5', './logo-s-blanco.png?v=5', './fondo-login.jpg', './icon-180.png?v=5', './vendor/html2canvas.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js', './vendor/supabase-js-2.119.0.esm.js', './vendor/letra/barlow-semi-condensed-600.woff2', './vendor/letra/barlow-semi-condensed-700.woff2'];
 
 // Al instalarse una versión nueva NO se activa sola: se queda esperando y la
 // app enseña el cartel de «Actualizar». Antes se activaba y recargaba por su
@@ -7,9 +7,10 @@ const ASSETS = ['./', './index.html', './css/tokens.css', './css/componentes.css
 // (Si no hay ninguna versión controlando la página, sí se activa al momento:
 // es la primera instalación y no hay nada que actualizar.)
 self.addEventListener('install', (e) => {
-  // Los archivos se piden a la red (cache: 'reload'), no a la caché del
-  // navegador: si no, un logo cambiado con el mismo nombre seguía saliendo viejo.
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(async () => {
+  // Se pregunta siempre a la red (cache: 'no-cache'): si no, un logo cambiado con
+  // el mismo nombre seguía saliendo viejo. Lo que no ha cambiado (lo que la página
+  // acaba de bajar) contesta 304 y no se descarga otra vez.
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'no-cache' })))).then(async () => {
     const abiertas = await self.clients.matchAll({ includeUncontrolled: true });
     if (!abiertas.some((c) => c.frameType === 'top-level' && self.registration.active)) return self.skipWaiting();
   }));
