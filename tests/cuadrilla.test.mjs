@@ -64,6 +64,7 @@ const filasDe = (sim, e) => sim.db.fichajes.filter((f) => f.empleado_id === e.id
   await page.click('#cuadrilla-lista [data-a="cuadrillaMarcar"][data-id="e_' + SEPTIMO.id + '"]');
   ok(/\(5\)/.test(await page.locator('[data-a="cuadrillaFichar"]').innerText()), 'quitar a uno: 5 marcados');
   await page.click('[data-a="cuadrillaFichar"]');
+  await page.click('[data-a="salidaAhora"]');   // entradas de hace menos de 2 minutos: pide confirmar
   const cerradas = await esperar(() => seis.slice(0, 5).every((e) => filasDe(sim, e)[0].salida), 90000);
   ok(cerradas && !filasDe(sim, SEPTIMO)[0].salida, 'salida de 5; el que se quitó sigue dentro');
   ok(sim.db.fichajes.length === 6, 'sigue sin duplicados (' + sim.db.fichajes.length + ' filas)');

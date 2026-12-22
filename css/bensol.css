@@ -5,6 +5,9 @@
  * etiquetas #f2f2f2. Marca cuadrada: radio 2 px.
  * Se aplica dentro de .bs (de momento: Hoy, parte y factura). El resto de la
  * app se irá pasando pantalla a pantalla. Lo nuevo, con clases, sin style="". */
+/* Letra de los títulos, alojada aquí (licencia: vendor/letra/OFL.txt). Se baja al pintar el primer título. */
+@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url(../vendor/letra/barlow-semi-condensed-600.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:700;font-display:swap;src:url(../vendor/letra/barlow-semi-condensed-700.woff2) format("woff2")}
 /* Valores (tokens): css/tokens.css, único origen con el panel /admin. */
 
 /* --- lo existente, dentro de .bs: radio de marca, toque de 48 px y escala de letra ---

@@ -96,6 +96,7 @@ for (const [e, ms] of [[EMPS[2], 1000], [EMPS[3], 7000]]) {
   await page.waitForSelector('[data-a="pedirFichaje"][data-id="' + uid(e) + '"]:has-text("Salida")', { timeout: 15000 });
   sim.falloUnaVez((r) => r.metodo === 'PATCH' && esFich(r), { procesar: true, status: 504, tipo: 'text/html', body: '<html>504</html>' });
   await tocar(page, e);
+  await page.click('[data-a="salidaAhora"]');   // entrada de hace menos de 2 minutos: pide confirmar
   const cerrada = await esperar(async () => filasDe(sim, e).every((f) => f.salida) && (await page.evaluate(() => JSON.parse(localStorage.getItem('bensol.colaFichajes') || '[]').length)) === 0, 40000);
   ok(cerrada && filasDe(sim, e).length === 1, 'salida con respuesta perdida: 1 fila cerrada, sin duplicar (' + filasDe(sim, e).length + ')');
   ok(!!(filasDe(sim, e)[0] || {}).salida_cliente_id, 'la salida lleva salida_cliente_id');
