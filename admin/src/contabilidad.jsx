@@ -3,9 +3,9 @@
 // en R6 a Facturación › Impuestos. Los borradores NO se presentan desde aquí: los revisa y
 // presenta la gestoría. Solo BENSOL (cada empresa lleva su propia contabilidad).
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { supabase, leer, MARCA, esAdmin } from './datos.js';
+import { supabase, leer, leerTodo, MARCA, esAdmin } from './datos.js';
 import { eur, fecha, hoyIso } from './util.js';
-import { Campo, Esqueleto, Dato } from './comun.jsx';
+import { Campo, Esqueleto, Dato, Kpi, TextoConEnlaces } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
 import { Lineas } from './grafico.jsx';
 
@@ -84,7 +84,40 @@ export function Prevision({ p, recargarP }) {
           </div>
         </form>
       </div>
+      {esAdmin() && <SaldoSocio />}
     </div>
+  );
+}
+
+// Cuenta con el socio (v_saldo_socio_pendiente, solo Administración y solo lectura): lo documentado y, si hay, lo que
+// espera justificante. En positivo, la empresa debe al socio; en negativo, al revés (como saldoSocio de tesoreria.js).
+function SaldoSocio() {
+  const [d, setD] = useState(null);
+  const [aviso, setAviso] = useState('');
+  useEffect(() => {
+    Promise.all([
+      leer(supabase.from('v_saldo_socio_pendiente').select('*').eq('marca', MARCA).maybeSingle()),
+      leerTodo(() => supabase.from('socio_pendiente_justificar').select('id,concepto,importe,nota').eq('marca', MARCA).eq('estado', 'pendiente').order('fecha').order('id')),
+    ]).then(([s, lineas]) => setD({ s, lineas })).catch((e) => setAviso('No se pudo cargar la cuenta con el socio: ' + msg(e)));
+  }, []);
+  const quien = (x) => (n(x) > 0 ? 'la empresa debe al socio' : n(x) < 0 ? 'el socio debe a la empresa' : 'sin deuda');
+  const s = d && d.s;
+  return (
+    <section class="saldo-socio">
+      <h2>Cuenta con el socio</h2>
+      {aviso ? <div class="aviso aviso-error" role="alert">{aviso}</div> : !d ? <Esqueleto n={2} /> : !s ? <div class="sub">Sin movimientos con el socio.</div> : <>
+        <div class="tarjetas">
+          <Kpi e="Saldo documentado" v={eur(s.saldo_documentado)} nota={quien(s.saldo_documentado)} />
+          {n(s.pendiente_justificar) ? <>
+            <Kpi e="Pendiente de justificante" v={eur(s.pendiente_justificar)} nota="falta el documento" />
+            <Kpi e="Con lo pendiente" v={eur(s.saldo_con_pendiente)} nota={quien(s.saldo_con_pendiente)} />
+          </> : null}
+        </div>
+        {n(s.pendiente_justificar) ? <table class="mini reparto"><tbody>
+          {d.lineas.map((x) => <tr key={x.id}><td>{x.concepto}{x.nota && <div class="sub"><TextoConEnlaces texto={x.nota} /></div>}</td><td class="num">{eur(x.importe)}</td></tr>)}
+        </tbody></table> : null}
+      </>}
+    </section>
   );
 }
 

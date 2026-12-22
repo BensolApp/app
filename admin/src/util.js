@@ -13,3 +13,10 @@ export const pct = (n) => (n == null || n === '' ? '—' : Number(n).toLocaleStr
 export const num = (n, d = 2) => (n == null || n === '' ? '—' : Number(n).toLocaleString('es-ES', { maximumFractionDigits: d, useGrouping: 'always' }));
 export const hoyIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export const mesTxt = (f) => (f ? new Date(String(f).slice(0, 10) + 'T12:00').toLocaleDateString('es-ES', { month: 'short', year: 'numeric' }) : '');
+// Texto con enlaces → [{ t }, { url }]. Solo https; el resto se queda como texto (lo escapa Preact al pintarlo).
+export const trozosConEnlaces = (texto) => String(texto ?? '').split(/(https:\/\/[^\s<>"'«»]+)/).flatMap((t, i) => {
+  if (i % 2 === 0) return t ? [{ t }] : [];
+  const url = t.replace(/[.,;:!?)\]]+$/, '');
+  try { if (new URL(url).protocol !== 'https:') return [{ t }]; } catch { return [{ t }]; }
+  return url === t ? [{ url }] : [{ url }, { t: t.slice(url.length) }];
+});

@@ -3,21 +3,20 @@
 // Lo emitido no se edita nunca (regla 7): se regulariza en la certificación siguiente.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
-import { supabase, leer, MARCA, esAdmin, puede, veCostes } from './datos.js';
+import { supabase, leer, leerTodo, MARCA, esAdmin, puede, veCostes } from './datos.js';
 import { eur, fecha, pct, num, nombreObra, codigoObra, porId, hoyIso, mesTxt, trimestre } from './util.js';
-import { Dato, Campo, Esqueleto, Dividido, Visor, urlVisor, EnlaceDrive, useTeclas, Kpi, Estado, Vacio } from './comun.jsx';
+import { Dato, Campo, Esqueleto, Dividido, Visor, urlVisor, EnlaceDrive, useTeclas, Kpi, Estado, Vacio, TextoConEnlaces } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
 import { Lineas } from './grafico.jsx';
 import { Gantt } from './planificacion.jsx';
 import { Hoja, numEs } from './hoja.jsx';
 import { CosteObraPersonas } from './coste-hora.jsx';
+import { importe, pendiente, descartada, precioTxt, certificadoTxt, aprobacionTxt, sinDescartadas } from './partida-estado.js';
 
 export const PESTANAS = [['resumen', 'Resumen'], ['presupuesto', 'Presupuesto'], ['coste', 'Coste'], ['mano-obra', 'Mano de obra'], ['compras', 'Compras y gastos'], ['certificaciones', 'Certificaciones'], ['planificacion', 'Planificación'], ['documentos', 'Documentos'], ['historial', 'Historial']];
 const CLASE = { adicional: 'AD', contradictorio: 'PC' };
 const n = (x) => (x == null || x === '' ? null : Number(x));
 const vigente = (p) => p.clase === 'contrato' || (p.aprobado && (p.clase === 'adicional' || (p.clase === 'contradictorio' && !p.sustituye_id)));
-const pendiente = (p) => p.clase !== 'contrato' && !p.aprobado;
-const importe = (p) => (n(p.medicion) != null && n(p.precio) != null ? Math.round(n(p.medicion) * n(p.precio) * 100) / 100 : null);
 const msg = (e) => (e && e.message) || String(e);
 const r2 = (x) => Math.round(x * 100) / 100;
 
@@ -45,21 +44,34 @@ const porCapitulo = (partidas, fila, sumas) => {
   return { filas, total };
 };
 
-// Presupuesto (solo lectura): importe solo de lo vigente; AD/PC sin aprobar en gris
+// Partidas descartadas (de una obra o de todas), con su precio: no cuentan como pendientes ni como «sin importe»
+export async function leerDescartadas(obra) {
+  const de = (q) => (obra ? q.eq('obra_id', obra) : q);
+  const ps = await leerTodo(() => de(supabase.from('obra_partidas').select('id,obra_id,clase,aprobado,medicion,certificado_estado').eq('certificado_estado', 'descartada')).order('id'));
+  if (!ps.length) return ps;
+  const pr = new Map((await leerTodo(() => supabase.from('obra_partidas_precios').select('id,precio').in('id', ps.map((p) => p.id)).order('id'))).map((x) => [x.id, x.precio]));
+  return ps.map((p) => ({ ...p, precio: pr.get(p.id) }));
+}
+export const conDescartadas = (obras, ds) => obras.map((o) => sinDescartadas(o, ds.filter((p) => p.obra_id === o.obra_id)));
+
+// Presupuesto (solo lectura): importe solo de lo vigente. Certificado y Aprobación solo salen si la obra los usa.
 const COLS_PRES = [
   { field: 'codigo', headerName: 'Código', width: 80 },
   { field: 'resumen', headerName: 'Resumen', flex: 1, minWidth: 170, tooltipField: 'resumen', colSpan: (p) => (p.data._tipo ? 5 : 1) },
-  { field: 'clase_txt', headerName: 'Clase', width: 120, cellClass: (p) => (p.data.pendiente ? 'hoja-aviso' : '') },
+  { field: 'clase_txt', headerName: 'Clase', width: 84 },
   { field: 'unidad', headerName: 'Ud', width: 52 },
   { field: 'medicion', headerName: 'Medición', ...NUM, valueFormatter: f3 },
-  { field: 'precio', headerName: 'Precio', ...NUM, valueFormatter: fe },
+  { field: 'precio_txt', headerName: 'Precio', ...NUM, cellClass: (p) => (p.data.precio === null && !p.data.descartada ? 'hoja-aviso' : '') },
   { field: 'importe', headerName: 'Importe', ...NUM, width: 120, valueFormatter: fe, cellClass: (p) => (p.data.vigente === false ? 'hoja-gris' : '') },
+  { field: 'certificado', headerName: 'Certificado', width: 162 },
+  { field: 'aprobacion', headerName: 'Aprobación', width: 172, cellClass: (p) => (p.data.pendiente ? 'hoja-aviso' : '') },
   { field: 'objetivo', headerName: 'Coste objetivo', ...NUM, width: 120, valueFormatter: fe },
   { field: 'margen', headerName: 'Margen', ...NUM, width: 86, valueFormatter: fp },
 ];
 const filasPres = (partidas) => porCapitulo(partidas, (x) => ({
-  id: x.id, codigo: x.codigo, resumen: x.resumen, unidad: x.unidad, medicion: n(x.medicion), precio: n(x.precio),
-  clase_txt: x.clase === 'contrato' ? 'Contrato' : `${CLASE[x.clase]} · ${x.aprobado ? 'aprobado' : 'pendiente'}`, pendiente: pendiente(x), vigente: vigente(x),
+  id: x.id, codigo: x.codigo, resumen: x.resumen, unidad: x.unidad, medicion: n(x.medicion), precio: x.precio, precio_txt: precioTxt(x),
+  clase_txt: CLASE[x.clase] || 'Contrato', certificado: (certificadoTxt(x) || [])[1] || '', aprobacion: (aprobacionTxt(x) || [])[1] || '',
+  pendiente: pendiente(x), descartada: descartada(x), vigente: vigente(x),
   importe: vigente(x) ? importe(x) : null, objetivo: vigente(x) && x.coste_objetivo != null ? r2((n(x.medicion) || 0) * n(x.coste_objetivo)) : null,
   margen: n(x.precio) && x.coste_objetivo != null ? (100 * (n(x.precio) - n(x.coste_objetivo))) / n(x.precio) : null,
 }), ['importe', 'objetivo']);
@@ -98,7 +110,7 @@ const mapaCant = (lineas) => new Map(lineas.map((l) => [l.partida_id, n(l.cantid
 async function cargarPresupuesto(obra) {
   const [caps, partidas, precios] = await Promise.all([
     leer(supabase.from('obra_capitulos').select('id,nombre,orden').eq('obra_id', obra).order('orden')),
-    leer(supabase.from('obra_partidas').select('id,capitulo_id,codigo,resumen,unidad,medicion,orden,clase,aprobado,aprobado_ref,sustituye_id').eq('obra_id', obra).order('orden')),
+    leer(supabase.from('obra_partidas').select('id,capitulo_id,codigo,resumen,unidad,medicion,orden,clase,aprobado,aprobado_ref,sustituye_id,certificado_estado').eq('obra_id', obra).order('orden')),
     leer(supabase.from('obra_partidas_precios').select('id,precio,coste_objetivo').eq('obra_id', obra)),
   ]);
   const pr = new Map(precios.map((p) => [p.id, p]));
@@ -124,7 +136,8 @@ export function Obras({ base }) {
       admin ? leer(supabase.from('v_obra_margen').select('*').eq('marca', MARCA).order('numero', { ascending: false }))
         : Promise.resolve(base.obras.filter((o) => !o.marca || o.marca === MARCA).map((o) => ({ obra_id: o.id, numero: o.numero, codigo: codigoObra(o), nombre: o.nombre, cliente: o.cliente, estado: o.estado }))),
       leer(supabase.from('obra_empleados').select('obra_id,empleado_id,principal')).catch(() => []),
-    ]).then(([r, eq]) => setFilas(r.map((o) => ({ ...o, id: o.obra_id, poblacion: (porId(base.obras, o.obra_id) || {}).poblacion || '', jefe: jefeDeObra(eq.filter((x) => x.obra_id === o.obra_id), base.empleados) }))))
+      admin ? leerDescartadas().catch((e) => { setAviso('Partidas descartadas: ' + msg(e)); return []; }) : [],
+    ]).then(([r, eq, ds]) => setFilas(conDescartadas(r, ds).map((o) => ({ ...o, id: o.obra_id, poblacion: (porId(base.obras, o.obra_id) || {}).poblacion || '', jefe: jefeDeObra(eq.filter((x) => x.obra_id === o.obra_id), base.empleados) }))))
       .catch((e) => { setFilas([]); setAviso(msg(e)); });
   }, []);
   const ver = useMemo(() => (filas ? filas.filter((o) => !estado || (estado === 'marcha' ? EN_MARCHA.includes(o.estado) : o.estado === estado)) : null), [filas, estado]);
@@ -206,11 +219,11 @@ const Avisos = ({ m, corto }) => (
     {perdidas(m) && <span class="chip chip-ko">pérdidas{corto ? '' : ` · ${eur(m.margen_devengado)}`}</span>}
     {n(m.dias_sin_coste) > 0 && <span class="chip chip-aviso" title={`${m.dias_sin_coste} días con horas sin coste por hora`}>sin coste/h · {m.dias_sin_coste} d</span>}
     {m.mano_obra_completa === false && !(n(m.dias_sin_coste) > 0) && <span class="chip chip-aviso">mano de obra incompleta{corto ? '' : ` (${num(m.horas_sin_coste, 1)} h sin coste/hora)`}</span>}
-    {Number(m.pendiente_aprobar) > 0 && <span class="chip chip-aviso">AD/PC pendiente{corto ? '' : ` de confirmar · ${eur(m.pendiente_aprobar)}`}</span>}
-    {Number(m.partidas_sin_importe) > 0 && <span class="chip chip-aviso">{m.partidas_sin_importe} sin importe</span>}
+    {Number(m.pendiente_aprobar) > 0 && <span class="chip chip-aviso" title={`Falta la aprobación escrita de ${eur(m.pendiente_aprobar)} en AD/PC`}>AD/PC sin aprobación{corto ? '' : ` escrita · ${eur(m.pendiente_aprobar)}`}</span>}
+    {Number(m.partidas_sin_importe) > 0 && <span class="chip chip-aviso" title="Partidas sin precio o sin medición">{m.partidas_sin_importe} sin importe</span>}
   </>
 );
-const textoAvisos = (m) => [perdidas(m) && 'pérdidas', n(m.dias_sin_coste) > 0 && 'sin coste/h', m.mano_obra_completa === false && 'mano de obra incompleta', Number(m.pendiente_aprobar) > 0 && 'AD/PC pendiente', Number(m.partidas_sin_importe) > 0 && 'sin importe'].filter(Boolean).join(' ');
+const textoAvisos = (m) => [perdidas(m) && 'pérdidas', n(m.dias_sin_coste) > 0 && 'sin coste/h', m.mano_obra_completa === false && 'mano de obra incompleta', Number(m.pendiente_aprobar) > 0 && 'AD/PC sin aprobación', Number(m.partidas_sin_importe) > 0 && 'sin importe'].filter(Boolean).join(' ');
 
 // Cabecera de ERP de la ficha (R3): datos, avance, 6 cifras, acciones y pestañas con contador.
 const H = { count: 'exact', head: true };
@@ -225,13 +238,19 @@ export function Obra({ base, id, pestana }) {
   const [cab, setCab] = useState(null);   // fases, equipo y contadores de pestañas
   const [aviso, setAviso] = useState('');
   const [vuelta, setVuelta] = useState(0);   // recargar tras una acción
+  const [cond, setCond] = useState(null);    // { fila }: condiciones de facturación y aviso de la obra (solo Administración)
+  const [verCond, setVerCond] = useState(false);
   const obra = porId(base.obras, id);
+  const sumarAviso = (t) => setAviso((a) => [a, t].filter(Boolean).join(' · '));
+  const cargarCond = () => { if (admin) leer(supabase.from('obra_condiciones_factura').select('*').eq('obra_id', id).eq('marca', MARCA).maybeSingle()).then((fila) => setCond({ fila })).catch((e) => sumarAviso('No se pudo leer el aviso de la obra: ' + msg(e))); };
+  useEffect(cargarCond, [id]);
   useEffect(() => {
     setM(null);
     Promise.all([
       admin ? leer(supabase.from('v_obra_margen').select('*').eq('obra_id', id).maybeSingle()) : null,
       admin ? leer(supabase.rpc('obra_venta', { p_marca: MARCA }).eq('obra_id', id).maybeSingle()) : null,
-    ]).then(([mg, v]) => setM({ ...(mg || {}), venta: v || {} })).catch((e) => { setAviso(msg(e)); setM({ venta: {} }); });
+      admin ? leerDescartadas(id).catch((e) => { sumarAviso('Partidas descartadas: ' + msg(e)); return []; }) : [],
+    ]).then(([mg, v, ds]) => setM({ ...sinDescartadas(mg || {}, ds), venta: sinDescartadas(v || {}, ds) })).catch((e) => { sumarAviso(msg(e)); setM({ venta: {} }); });
     Promise.all([
       leer(supabase.from('obra_fases').select('id,pct,no_aplica,inicio,fin').eq('obra_id', id)).catch(() => []),
       leer(supabase.from('obra_empleados').select('empleado_id,principal').eq('obra_id', id)).catch(() => []),
@@ -256,9 +275,12 @@ export function Obra({ base, id, pestana }) {
         <header class="cab cab-obra"><h1>{nombreObra(obra)}</h1><EstadoObra e={obra.estado} />
           <div class="cab-acc">
             {pestanaVisible('compras') && <a class="btn btn-sec btn-peq" href={`#/compras/gastos/obra=${id}`}>Gastos de la obra</a>}
+            {cond && <button class="btn btn-sec btn-peq escribe" aria-expanded={verCond} onClick={() => setVerCond(!verCond)}>Condiciones y aviso</button>}
             <a class="btn btn-pri btn-peq escribe" href={`#/obra/${id}/certificaciones`}>Nueva certificación</a>
           </div>
         </header>
+        {cond && cond.fila && cond.fila.aviso && <div class="aviso sin-red aviso-obra" role="note"><b>Aviso de la obra:</b> {cond.fila.aviso}</div>}
+        {verCond && <Condiciones obra={id} k={{ ...(cond.fila || {}), regimen: (cond.fila || {}).regimen_iva }} nueva={!cond.fila} hecho={() => { setVerCond(false); cargarCond(); }} cerrar={() => setVerCond(false)} />}
         <div class="meta">
           {obra.cliente && <span>Cliente <b>{obra.cliente}</b></span>}
           {obra.poblacion && <span>Población <b>{obra.poblacion}</b></span>}
@@ -284,7 +306,7 @@ export function Obra({ base, id, pestana }) {
         : tab === 'planificacion' ? <Gantt base={base} obra={id} />
         : tab === 'documentos' ? <Documentos id={id} />
         : tab === 'historial' ? <Historial id={id} base={base} />
-        : <Certificaciones id={id} m={m} recargar={recargar} />}
+        : <Certificaciones id={id} m={m} recargar={recargar} cargarCond={cargarCond} />}
     </div>
   );
 }
@@ -430,8 +452,8 @@ function Alertas({ id, m, caps }) {
   if (perdidas(m)) al.push(['ko', `Margen devengado negativo: ${eur(m.margen_devengado)}`, `${pct(m.margen_devengado_pct)} sobre lo devengado`, `#/obra/${id}/coste`]);
   (caps || []).filter((c) => c.objetivo > 0 && c.mo + c.gastos > c.objetivo).forEach((c) => al.push(['ko', `${c.capitulo}: coste ${pct(Math.round((100 * (c.mo + c.gastos)) / c.objetivo))} del objetivo`, `desviación ${eur(c.mo + c.gastos - c.objetivo)}`, `#/obra/${id}/coste`]));
   if (n(m.dias_sin_coste) > 0 || m.mano_obra_completa === false) al.push(['av', `Horas sin coste por hora${n(m.dias_sin_coste) > 0 ? ` en ${m.dias_sin_coste} ${Number(m.dias_sin_coste) === 1 ? 'día' : 'días'}` : ''}`, `${num(m.horas_sin_coste, 1)} h: la mano de obra real sale por debajo`, '#/personal']);
-  if (sinImp > 0) al.push(['av', `${sinImp} ${sinImp === 1 ? 'partida' : 'partidas'} sin importe`, 'no suman a la venta', `#/obra/${id}/presupuesto`]);
-  if (pend > 0) al.push(['av', 'AD/PC pendiente de confirmar', eur(pend), `#/obra/${id}/presupuesto`]);
+  if (sinImp > 0) al.push(['av', `${sinImp} ${sinImp === 1 ? 'partida' : 'partidas'} sin importe`, 'sin precio o sin medición: no suman a la venta', `#/obra/${id}/presupuesto`]);
+  if (pend > 0) al.push(['av', 'AD/PC: falta aprobación escrita', eur(pend), `#/obra/${id}/presupuesto`]);
   if (!al.length) return <div class="sub alertas-ok">Sin alertas.</div>;
   return <ul class="alertas">{al.map(([tono, t, s, h]) => <li class={'al-' + tono}><a href={h}>{t}</a><span class="sub">{s}</span></li>)}</ul>;
 }
@@ -455,6 +477,8 @@ function Presupuesto({ id, m, recargar }) {
   const p = porId(filas, sel);
   const total = (filas || []).filter(vigente).reduce((a, x) => a + (importe(x) || 0), 0);
   const hojaP = useMemo(() => filasPres(filas || []), [filas]);
+  const conEstados = (filas || []).some((x) => x.clase !== 'contrato' || x.certificado_estado);
+  const colsP = COLS_PRES.filter((c) => (veCostes() || !['objetivo', 'margen'].includes(c.field)) && (conEstados || !['certificado', 'aprobacion'].includes(c.field)));
   const hacer = async (fn, ok) => {
     if (!esAdmin()) return;   // P1: sin administración, solo lectura
     setBusy(true); setAviso(''); setHecho('');
@@ -466,7 +490,7 @@ function Presupuesto({ id, m, recargar }) {
   return (
     <div class="obra-cuerpo con-hoja">
       <div class="filtros">
-        <span><b>Venta vigente {eur(total)}</b> <span class="sub">· {(filas || []).length} partidas{Number(m.venta && m.venta.pendiente_aprobar) ? ` · AD/PC pendiente de confirmar ${eur(m.venta.pendiente_aprobar)}` : ''}</span></span>
+        <span><b>Venta vigente {eur(total)}</b> <span class="sub">· {(filas || []).length} partidas{Number(m.venta && m.venta.pendiente_aprobar) ? ` · AD/PC sin aprobación escrita ${eur(m.venta.pendiente_aprobar)}` : ''}</span></span>
         <div class="acciones escribe">
           {congelar == null ? <button class="btn btn-sec btn-peq" disabled={busy || !(filas || []).length} onClick={() => setCongelar('')} title="Guarda una foto del presupuesto (R00, R01…) para comparar">Congelar versión</button> : (
             <form class="tabla-nueva" onSubmit={doCongelar}>
@@ -481,7 +505,7 @@ function Presupuesto({ id, m, recargar }) {
       {hecho && <div class="aviso aviso-ok" role="status">{hecho}</div>}
       <Dividido>
         <div class="hoja-caja">
-          <Hoja etiqueta="Presupuesto de la obra (solo lectura)" cols={veCostes() ? COLS_PRES : COLS_PRES.filter((c) => !['objetivo', 'margen'].includes(c.field))} filas={hojaP.filas} total={hojaP.total} alSel={setSel} alto csv="presupuesto.csv" />
+          <Hoja key={'p' + conEstados} etiqueta="Presupuesto de la obra (solo lectura)" cols={colsP} filas={hojaP.filas} total={hojaP.total} alSel={setSel} alto csv="presupuesto.csv" />
           {filas && !filas.length && <div class="vacio">La obra no tiene presupuesto cargado (se carga desde la app: Obra › Presupuesto).</div>}
           <div class="pie">{(filas || []).length} partidas · venta vigente <b>{eur(total)}</b><span class="coste"> · coste objetivo {eur((filas || []).filter(vigente).reduce((a, x) => a + (n(x.medicion) || 0) * (n(x.coste_objetivo) || 0), 0))}</span></div>
         </div>
@@ -495,6 +519,8 @@ function Presupuesto({ id, m, recargar }) {
 function FichaPartida({ p, busy, hacer }) {
   const [obj, setObj] = useState(p.coste_objetivo ?? '');
   const [ref, setRef] = useState('');
+  const cert = certificadoTxt(p), apr = aprobacionTxt(p);
+  const falta = [n(p.medicion) == null && 'medición', n(p.precio) == null && 'precio'].filter(Boolean).join(' y ');
   const guardarObj = (e) => {
     if (!esAdmin()) return;   // P1: sin administración, solo lectura
     e.preventDefault();
@@ -509,10 +535,12 @@ function FichaPartida({ p, busy, hacer }) {
       <div class="concepto">{p.resumen}</div>
       <div class="datos">
         <Dato k="Medición">{num(p.medicion, 3)} {p.unidad}</Dato>
-        <Dato k="Precio">{eur(p.precio)}</Dato>
+        <Dato k="Precio">{precioTxt(p)}</Dato>
         <Dato k="Importe">{eur(importe(p))}</Dato>
-        <Dato k="Clase">{p.clase === 'contrato' ? 'Contrato' : `${CLASE[p.clase]} · ${p.aprobado ? 'aprobado' : 'pendiente de confirmar'}`}</Dato>
-        {p.aprobado_ref && <Dato k="Referencia">{p.aprobado_ref}</Dato>}
+        <Dato k="Clase">{p.clase === 'contrato' ? 'Contrato' : `${CLASE[p.clase]} · ${p.clase}`}</Dato>
+        {cert && <Dato k="Certificado"><Estado tono={cert[0]}>{cert[1]}</Estado></Dato>}
+        {apr && <Dato k="Aprobación escrita"><Estado tono={apr[0]}>{apr[1]}</Estado></Dato>}
+        {p.aprobado_ref && <Dato k="Referencia"><TextoConEnlaces texto={p.aprobado_ref} /></Dato>}
         {!vigente(p) && <Dato k="Venta">No suma a la venta vigente</Dato>}
       </div>
       <form class="escribe coste" onSubmit={guardarObj}>
@@ -521,10 +549,10 @@ function FichaPartida({ p, busy, hacer }) {
       </form>
       {pendiente(p) && (
         <form class="acciones-bloque escribe" onSubmit={aprobar}>
-          <div class="aviso sin-red">{CLASE[p.clase]} pendiente de confirmar: no suma a la venta hasta aprobarlo.</div>
-          {(p.medicion == null || p.precio == null) && <div class="falta">Necesita medición y precio para aprobarse.</div>}
+          <div class="aviso sin-red">Falta la aprobación escrita del {CLASE[p.clase]}: no suma a la venta hasta aprobarlo.</div>
+          {falta && <div class="falta">Para aprobarse le falta: {falta}.</div>}
           <Campo k="Referencia de la aprobación (acta, correo, firma…)"><input value={ref} maxLength={200} onInput={(e) => setRef(e.target.value)} /></Campo>
-          <div class="acciones"><button class="btn btn-pri" disabled={busy || !ref.trim() || p.medicion == null || p.precio == null}>Aprobar {CLASE[p.clase]}</button></div>
+          <div class="acciones"><button class="btn btn-pri" disabled={busy || !ref.trim() || !!falta}>Aprobar {CLASE[p.clase]}</button></div>
         </form>
       )}
     </div>
@@ -532,6 +560,7 @@ function FichaPartida({ p, busy, hacer }) {
 }
 
 // Comparador de versiones (en el cliente, desde el jsonb de cada versión)
+const enVersion = (p) => `${num(p.medicion, 3)} × ${precioTxt(p)}${descartada(p) ? ' · descartada' : pendiente(p) ? ' · falta aprobación escrita' : ''}`;
 function Versiones({ versiones, actual }) {
   const [a, setA] = useState('');
   const [b, setB] = useState('actual');
@@ -562,9 +591,9 @@ function Versiones({ versiones, actual }) {
           <div class="comparador-caja"><table class="mini comparador">
             <thead><tr><th>Cambio</th><th>Código</th><th>Resumen</th><th class="num">{nom(a)}</th><th class="num">{nom(b)}</th></tr></thead>
             <tbody>
-              {cmp.altas.map((p) => <tr><td><span class="chip">Alta</span></td><td>{p.codigo}</td><td class="trunc">{p.resumen}</td><td class="num">—</td><td class="num">{num(p.medicion, 3)} × {eur(p.precio)}</td></tr>)}
-              {cmp.bajas.map((p) => <tr><td><span class="chip falta">Baja</span></td><td>{p.codigo}</td><td class="trunc">{p.resumen}</td><td class="num">{num(p.medicion, 3)} × {eur(p.precio)}</td><td class="num">—</td></tr>)}
-              {cmp.cambios.map(({ antes, ahora }) => <tr><td><span class="chip chip-aviso">Cambio</span></td><td>{ahora.codigo}</td><td class="trunc">{ahora.resumen}</td><td class="num">{num(antes.medicion, 3)} × {eur(antes.precio)}{antes.aprobado ? '' : antes.clase !== 'contrato' ? ' (pte.)' : ''}</td><td class="num">{num(ahora.medicion, 3)} × {eur(ahora.precio)}{ahora.aprobado ? '' : ahora.clase !== 'contrato' ? ' (pte.)' : ''}</td></tr>)}
+              {cmp.altas.map((p) => <tr><td><span class="chip">Alta</span></td><td>{p.codigo}</td><td class="trunc">{p.resumen}</td><td class="num">—</td><td class="num">{enVersion(p)}</td></tr>)}
+              {cmp.bajas.map((p) => <tr><td><span class="chip falta">Baja</span></td><td>{p.codigo}</td><td class="trunc">{p.resumen}</td><td class="num">{enVersion(p)}</td><td class="num">—</td></tr>)}
+              {cmp.cambios.map(({ antes, ahora }) => <tr><td><span class="chip chip-aviso">Cambio</span></td><td>{ahora.codigo}</td><td class="trunc">{ahora.resumen}</td><td class="num">{enVersion(antes)}</td><td class="num">{enVersion(ahora)}</td></tr>)}
               {!cmp.altas.length && !cmp.bajas.length && !cmp.cambios.length && <tr><td colSpan={5} class="sub">Sin diferencias.</td></tr>}
             </tbody>
           </table></div>
@@ -693,7 +722,7 @@ function Compras({ id, base }) {
 }
 
 // ---------- Certificaciones (X5): borrador → Emitir → Facturar ----------
-function Certificaciones({ id, m, recargar }) {
+function Certificaciones({ id, m, recargar, cargarCond }) {
   const [d, setD] = useState(null);
   const [sel, setSel] = useState(null);
   const [aviso, setAviso] = useState('');
@@ -808,7 +837,7 @@ function Certificaciones({ id, m, recargar }) {
           : c.estado === 'borrador' ? <Borrador key={c.id + (d ? d.lineas.length : 0)} c={c} d={d} m={m} ultima={ultima} busy={busy} hacer={hacer}
             cant={cant} porLineas={porLineas} setPorLineas={setPorLineas} hoja={hojaB} exceso={exceso} bajas={bajas} sucio={sucio} copiar={antes.size ? copiar : null}
             destino={destino} editar={editar} avisoHoja={avisoHoja} />
-          : <Emitida key={c.id} c={c} d={d} m={m} hoja={hojaE} factura={facDe(c)} busy={busy} hacer={hacer} />}</aside>
+          : <Emitida key={c.id} c={c} d={d} m={m} hoja={hojaE} factura={facDe(c)} busy={busy} hacer={hacer} cargarCond={cargarCond} />}</aside>
       </Dividido>
       <div ref={setDestino} />
       {hojaE && hojaE.filas.length > 0 && (
@@ -1010,7 +1039,7 @@ async function descargarPdfCert(c, d, m, hoja, factura) {
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
-function Emitida({ c, d, m, hoja, factura, busy, hacer }) {
+function Emitida({ c, d, m, hoja, factura, busy, hacer, cargarCond }) {
   const ultimaSerie = (d.facturas.filter((f) => f.serie).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0] || {}).serie || '';
   const [f, setF] = useState({ serie: ultimaSerie, numero: '', fecha: hoyIso(), iva: '', regimen: '', amort: '', ret: '', vencimiento: '', motivo: '' });
   const [k, setK] = useState(null);          // desglose calculado por la base
@@ -1080,7 +1109,7 @@ function Emitida({ c, d, m, hoja, factura, busy, hacer }) {
           {avisoK && <div class="aviso aviso-error" role="alert">{avisoK}</div>}
           {k && k.bloqueo && <div class="aviso aviso-error" role="alert">{k.bloqueo}</div>}
           {k && k.sin_facturar_antes && <div class="aviso aviso-error" role="alert">Factura antes las certificaciones anteriores (nº {k.sin_facturar_antes}): el anticipo y la garantía se descuentan en orden.</div>}
-          {k && (k.bloqueo || verCond) && <Condiciones obra={c.obra_id} k={k} hecho={() => { setVerCond(false); calcular(); }} cerrar={k.bloqueo ? null : () => setVerCond(false)} />}
+          {k && (k.bloqueo || verCond) && <Condiciones obra={c.obra_id} k={k} hecho={() => { setVerCond(false); calcular(); cargarCond(); }} cerrar={k.bloqueo ? null : () => setVerCond(false)} />}
           {!k && !avisoK && <div class="sub">{esAdmin() ? 'Calculando el desglose…' : 'Sin facturar: la factura la hace Administración.'}</div>}
           {k && !k.bloqueo && (
             <>
@@ -1121,8 +1150,11 @@ function Emitida({ c, d, m, hoja, factura, busy, hacer }) {
 }
 
 // Condiciones de facturación de la obra (anticipo, garantía, IVA y régimen): solo Administración
-function Condiciones({ obra, k, hecho, cerrar }) {
+// nueva: la obra aún no tiene condiciones guardadas (se avisa: al guardar, sus facturas se calculan con ellas).
+function Condiciones({ obra, k, nueva, hecho, cerrar }) {
   const [v, setV] = useState({ anticipo_importe: aEs(k.anticipo_importe), anticipo_pct: aEs(k.anticipo_pct), retencion_pct: aEs(k.retencion_pct), tipo_iva: String(Number(k.tipo_iva) || 21), regimen_iva: k.regimen || 'ordinario', nota: '' });
+  const [avisoObra, setAvisoObra] = useState(null);   // null: sin leer (no se puede guardar: se borraría el que hubiera)
+  useEffect(() => { leer(supabase.from('obra_condiciones_factura').select('aviso').eq('obra_id', obra).eq('marca', MARCA).maybeSingle()).then((r) => setAvisoObra((r && r.aviso) || '')).catch((e) => setAviso('No se pudo leer el aviso de la obra: ' + msg(e))); }, [obra]);
   const [aviso, setAviso] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (x) => (e) => setV({ ...v, [x]: e.target.value });
@@ -1133,7 +1165,7 @@ function Condiciones({ obra, k, hecho, cerrar }) {
     setBusy(true); setAviso('');
     try {
       const fila = { obra_id: obra, marca: MARCA, anticipo_importe: nums[0], anticipo_pct: nums[1], retencion_pct: nums[2],
-        regimen_iva: v.regimen_iva, tipo_iva: v.regimen_iva === 'isp' ? 0 : Number(v.tipo_iva), nota: v.nota.trim() || null, actualizado_en: new Date().toISOString() };
+        regimen_iva: v.regimen_iva, tipo_iva: v.regimen_iva === 'isp' ? 0 : Number(v.tipo_iva), nota: v.nota.trim() || null, aviso: avisoObra.trim() || null, actualizado_en: new Date().toISOString() };
       if (!fila.nota) delete fila.nota;
       await leer(supabase.from('obra_condiciones_factura').upsert(fila, { onConflict: 'obra_id' }));
       hecho();
@@ -1144,6 +1176,7 @@ function Condiciones({ obra, k, hecho, cerrar }) {
     <div class="confirmar" role="group" aria-label="Condiciones de facturación de la obra">
       <b>Condiciones de facturación de la obra</b>
       <p class="sub">Del contrato: anticipo cobrado (base) y % que se descuenta en cada certificación; garantía a origen; IVA y régimen. Valen para las próximas facturas de la obra; las emitidas no cambian.</p>
+      {nueva && <div class="aviso sin-red">Esta obra aún no tiene condiciones guardadas: rellena las del contrato (anticipo, garantía e IVA) antes de guardar.</div>}
       {aviso && <div class="aviso aviso-error" role="alert">{aviso}</div>}
       <div class="datos">
         <Campo k="Anticipo a descontar (base, €)"><input inputMode="decimal" value={v.anticipo_importe} onInput={set('anticipo_importe')} /></Campo>
@@ -1153,7 +1186,8 @@ function Condiciones({ obra, k, hecho, cerrar }) {
         {v.regimen_iva !== 'isp' && <Campo k="Tipo de IVA"><select value={v.tipo_iva} onChange={set('tipo_iva')}><option value="21">21 %</option><option value="10">10 %</option><option value="4">4 %</option></select></Campo>}
         <Campo k="Nota (origen del dato)"><input value={v.nota} maxLength={500} onInput={set('nota')} /></Campo>
       </div>
-      <div class="acciones"><button type="button" class="btn btn-pri" disabled={busy} onClick={guardar}>Guardar condiciones</button>{cerrar && <button type="button" class="btn btn-sec" onClick={cerrar}>Cancelar</button>}</div>
+      <Campo k="Aviso de la obra (sale arriba en su ficha; vacío, sin aviso)"><textarea rows={3} maxLength={300} value={avisoObra ?? ''} disabled={avisoObra == null} onInput={(e) => setAvisoObra(e.target.value)} /></Campo>
+      <div class="acciones"><button type="button" class="btn btn-pri" disabled={busy || avisoObra == null} onClick={guardar}>Guardar condiciones</button>{cerrar && <button type="button" class="btn btn-sec" onClick={cerrar}>Cancelar</button>}</div>
     </div>
   );
 }

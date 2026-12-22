@@ -38,7 +38,7 @@ export function sesionFalsa(emp = EMP) {
 // devuelva algo manda (y se puede quitar sola si es de un solo uso).
 export function crearSim() {
   const db = { fichajes: [], empleados: EMPS.map((e) => ({ ...e })), parte_adjuntos: [], partes: [], storage: [], obras: [] };
-  const sim = { db, fallos: [], retardo: {}, log: [], refrescos: 0 };
+  const sim = { db, rpc: {}, fallos: [], retardo: {}, log: [], refrescos: 0 };
   sim.falloUnaVez = (pred, resp) => { const f = (r) => (pred(r) ? (sim.fallos.splice(sim.fallos.indexOf(f), 1), resp) : null); sim.fallos.push(f); };
   sim.instalar = async (ctx) => {
     await ctx.route(URL_SB + '/**', async (route) => {
@@ -107,6 +107,7 @@ function atender(sim, r) {
   if (r.ruta.startsWith('/functions/v1/')) return { body: {} };
   if (r.ruta.startsWith('/rest/v1/rpc/')) {
     const fn = r.ruta.slice('/rest/v1/rpc/'.length);
+    if (sim.rpc[fn]) return unaOVarias(r, filtrar(sim.rpc[fn], r.q));   // filas fijas por función (panel)
     if (fn === 'cuadrilla_hoy') return { body: sim.cuadrilla || [] };
     if (fn === 'crear_parte') {
       const p = JSON.parse(r.cuerpo || '{}').p || {};
@@ -122,6 +123,7 @@ function atender(sim, r) {
     if (tabla === 'empleados' && r.q.get('user_id')) return unaOVarias(r, filas.filter((e) => 'eq.' + e.user_id === r.q.get('user_id')));
     return unaOVarias(r, filtrar(filas, r.q));
   }
+  if (r.metodo === 'HEAD') { const k = filtrar(filas, r.q).length; return { cab: { 'content-range': (k ? '0-' + (k - 1) : '*') + '/' + k } }; }   // count: 'exact', head: true
   if (r.metodo === 'POST') {
     const cuerpo = JSON.parse(r.cuerpo || '{}');
     const nuevas = [];

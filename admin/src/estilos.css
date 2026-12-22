@@ -763,3 +763,31 @@ button.ag-hueco:hover { border-color: var(--tinta); }
   .presu-acciones { margin-left: 0; }
   .presu-cat td:nth-child(6), .presu-cat th:nth-child(6) { display: none; }
 }
+/* Facturación › Proyectos: la pantalla baja entera y el reparto acompaña a la lista */
+.proyectos { overflow: auto; }
+.proyectos > .tabla-caja, .proyectos > .dividido, .proyectos > h2 { flex: none; }
+.proyectos > h2:first-child { margin-top: 0; }
+.proyectos .dividido { align-items: start; }
+.proyectos .detalle { position: sticky; top: 0; }
+.proyectos .detalle h2 { margin-top: var(--e-4); }
+.tabla-fija { min-width: 860px; }
+.tabla-fija tr, .tabla tr.anio { cursor: default; }
+.tabla-proy { min-width: 700px; }
+.tabla-proy td .sub { display: block; }
+.tabla tr.anio td { height: 26px; padding: 4px 10px; color: var(--t2); font-weight: 600; font-size: var(--f-xs); }
+.reparto td { vertical-align: top; padding: var(--e-2) 0; }
+.reparto .num { padding-left: var(--e-3); }
+.reparto .est { white-space: normal; margin-top: 2px; }
+.proyectos .nota, .reparto .sub { overflow-wrap: anywhere; }
+@media (max-width: 900px) { .proyectos .detalle { position: static; } .proyectos > .tabla-caja { max-height: none; } }
+/* Ficha de obra: aviso de la obra, referencias largas y texto del aviso en Condiciones */
+.aviso-obra { white-space: pre-line; overflow-wrap: anywhere; }
+.dato { min-width: 0; overflow-wrap: anywhere; }
+.dato .est { white-space: normal; }
+.confirmar textarea { width: 100%; font: inherit; color: inherit; padding: var(--e-2); border: 1px solid var(--l2); border-radius: var(--r-0); background: var(--papel); resize: vertical; }
+.ficha-cab .confirmar { margin-bottom: var(--e-3); }
+/* En el móvil la hoja y la ficha de la partida, una debajo de otra sin taparse */
+@media (max-width: 900px) { .con-hoja > .dividido { height: auto; } }
+/* Previsión con la cuenta del socio debajo: la pantalla baja entera y el formulario no se recorta */
+.contab:has(> .saldo-socio) { overflow: auto; }
+.contab:has(> .saldo-socio) > * { flex: none; }

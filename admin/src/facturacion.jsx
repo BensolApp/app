@@ -1,5 +1,6 @@
 // Facturación (#/facturacion, R6 · BEN-SIS-MEM-015 §3): facturas emitidas, vencidos por tramos,
 // retenciones en garantía, libro de emitidas e impuestos (303/111/115, antes en Contabilidad).
+// Proyectos (proyectos.jsx) se carga aparte y llega de app.jsx.
 // Solo consulta y cara a clientes: desde aquí no se emite, ni se envía, ni se cambia nada.
 // Las facturas salen de la certificación de cada obra y los cobros, de la conciliación con el banco.
 import { useEffect, useMemo, useState } from 'preact/hooks';
@@ -9,11 +10,12 @@ import { Dato, EnlaceDrive, Dividido, Visor, urlVisor, useTeclas, Estado, Kpi, E
 import { TablaPro, celdaCsv } from './tablapro.jsx';
 import { Impuestos } from './contabilidad.jsx';
 
-const PESTANAS = [['emitidas', 'Emitidas'], ['vencidos', 'Vencidos'], ['retenciones', 'Retenciones'], ['libro', 'Libro de emitidas'], ['impuestos', 'Impuestos']];
+const PESTANAS = [['emitidas', 'Emitidas'], ['vencidos', 'Vencidos'], ['retenciones', 'Retenciones'], ['libro', 'Libro de emitidas'], ['proyectos', 'Proyectos'], ['impuestos', 'Impuestos']];
 const n = (x) => Number(x) || 0;
 const r2 = (x) => Math.round(x * 100) / 100;
 const dias = (desde, hoy) => Math.round((new Date(hoy + 'T12:00') - new Date(String(desde).slice(0, 10) + 'T12:00')) / 864e5);
 const msg = (e) => (e && e.message) || String(e);
+const SOLO_ADMIN = ['impuestos', 'proyectos'];
 
 // Cobro de cada factura emitida (v_emitida_cobro) con su PDF y la factura que rectifica.
 // v_emitida_cobro.pendiente = total − retención IRPF − cobrado. La garantía no va en las facturas (se resta
@@ -86,12 +88,18 @@ export const cargarGarantias = () => leerTodo(() => supabase.from('v_obra_garant
 const TRAMOS = [['sin', 'Sin vencer', 0], ['t30', '1 a 30 días', 30], ['t60', '31 a 60 días', 60], ['t90', '61 a 90 días', 90], ['mas', 'Más de 90 días', Infinity]];
 const tramo = (d) => TRAMOS.find(([, , h]) => d <= h)[0];
 
-export function Facturacion({ base, vista, foco }) {
+export function Facturacion({ base, vista, foco, proyectos }) {
   const v = PESTANAS.some(([k]) => k === vista) ? vista : 'emitidas';
   const [c, setC] = useState(null);
   const [g, setG] = useState(null);
+  const [proy, setProy] = useState(() => new Map());   // factura → proyecto (solo Administración, RLS)
   const [aviso, setAviso] = useState('');
-  useEffect(() => { cargarCobros().then(setC).catch((e) => { setAviso('No se pudieron cargar las facturas emitidas: ' + msg(e)); setC([]); }); }, []);
+  const fallo = (t) => (e) => setAviso((a) => [a, t + ': ' + msg(e)].filter(Boolean).join(' · '));
+  useEffect(() => { cargarCobros().then(setC).catch((e) => { fallo('No se pudieron cargar las facturas emitidas')(e); setC([]); }); }, []);
+  useEffect(() => {
+    if (esAdmin()) leerTodo(() => supabase.from('proyecto_facturas').select('factura_id,proyecto:proyectos_cliente(id,nombre)').eq('marca', MARCA).order('factura_id'))
+      .then((r) => setProy(new Map(r.map((x) => [x.factura_id, x.proyecto])))).catch(fallo('No se pudo cargar el proyecto de cada factura'));
+  }, []);
   useEffect(() => { cargarGarantias().then(setG); }, []);
   const gar = g ? r2(g.reduce((a, x) => a + n(x.pendiente_facturar), 0)) : null;
   const k = useMemo(() => {
@@ -113,14 +121,15 @@ export function Facturacion({ base, vista, foco }) {
         <Kpi href="#/facturacion/retenciones" e="Garantía retenida" v={gar == null ? '…' : eur(gar)} nota="pendiente de facturar al final · no suma al cobro" />
       </div>
       <nav class="pestanas pestanas-obra" aria-label="Facturación">
-        {PESTANAS.filter(([id]) => esAdmin() || id !== 'impuestos').map(([id, t]) => <a href={`#/facturacion/${id}`} class={v === id ? 'on' : ''} aria-current={v === id ? 'page' : undefined}>{t}</a>)}
+        {PESTANAS.filter(([id]) => esAdmin() || !SOLO_ADMIN.includes(id)).map(([id, t]) => <a href={`#/facturacion/${id}`} class={v === id ? 'on' : ''} aria-current={v === id ? 'page' : undefined}>{t}</a>)}
       </nav>
       {v === 'impuestos' ? <Impuestos />
+        : v === 'proyectos' ? proyectos
         : !c ? <Esqueleto n={8} />
         : v === 'libro' ? <Libro c={c} />
         : v === 'vencidos' ? <Vencidos c={c} />
         : v === 'retenciones' ? <Retenciones g={g} base={base} />
-        : <Emitidas key={foco || ''} c={c} base={base} foco={foco} />}
+        : <Emitidas key={foco || ''} c={c} base={base} foco={foco} proy={proy} />}
     </>
   );
 }
@@ -135,20 +144,21 @@ const pasa = (x, e) => (!e ? true : e === 'rect' ? x.rectificativa
 const numero = (x) => x.numero || '—';
 const enlace = (x) => <a href={`#/facturacion/emitidas/${x.id}`}>{numero(x)}</a>;
 
-function Emitidas({ c, base, foco }) {
+function Emitidas({ c, base, foco, proy }) {
   const trims = useMemo(() => [...new Set(c.map((x) => trimestre(x.fecha)).filter(Boolean))].sort().reverse(), [c]);
   const [trim, setTrim] = useState('');
   const [estado, setEstado] = useState('');
   const [texto, setTexto] = useState('');
   const [sel, setSel] = useState(foco || null);
   const [visor, setVisor] = useState(false);
-  const obra = (x) => nombreObra(porId(base.obras, x.obra_id));
+  // Sin obra, el proyecto de cliente de la factura (si tiene)
+  const obra = (x) => nombreObra(porId(base.obras, x.obra_id)) || (proy.get(x.id) ? `Proyecto · ${proy.get(x.id).nombre}` : '');
   const filas = useMemo(() => {
     const t = texto.trim().toLowerCase();
     return c.filter((x) => (!trim || trimestre(x.fecha) === trim) && pasa(x, estado)
       && (!t || [x.cliente_nombre, x.numero, obra(x), String(x.total)].join(' ').toLowerCase().includes(t)))
       .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)) || String(b.numero).localeCompare(String(a.numero), 'es', { numeric: true }));
-  }, [c, trim, estado, texto]);
+  }, [c, trim, estado, texto, proy]);
   useEffect(() => { if (!filas.some((x) => x.id === sel)) setSel((filas[0] || {}).id || null); }, [filas]);
   const suma = (k) => r2(filas.reduce((a, x) => a + n(x[k]), 0));
   const f = porId(filas, sel);
@@ -185,13 +195,13 @@ function Emitidas({ c, base, foco }) {
             { id: 'vence', t: 'Vence', f: (x) => fecha(x.vencimiento), v: (x) => x.vencimiento, cls: 'c-fecha' },
             { id: 'estado', t: 'Cobro', f: (x) => <EstadoCobro x={x} />, v: (x) => estadoCobro(x)[1], cls: 'c-media', agrupar: true },
           ]} />
-        <aside class="detalle">{f ? <FichaEmitida key={f.id} f={f} obra={obra(f)} verPdf={() => setVisor(true)} /> : <div class="vacio">Elige una factura.</div>}</aside>
+        <aside class="detalle">{f ? <FichaEmitida key={f.id} f={f} obra={nombreObra(porId(base.obras, f.obra_id))} proyecto={proy.get(f.id)} verPdf={() => setVisor(true)} /> : <div class="vacio">Elige una factura.</div>}</aside>
       </Dividido>
     </>
   );
 }
 
-function FichaEmitida({ f, obra, verPdf }) {
+function FichaEmitida({ f, obra, proyecto, verPdf }) {
   return (
     <div class="ficha">
       <div class="etq">{fecha(f.fecha)} · {trimestre(f.fecha).replace('-', ' ')}{f.rectificativa ? ' · rectificativa' : ''}</div>
@@ -209,7 +219,8 @@ function FichaEmitida({ f, obra, verPdf }) {
         {f.compensado > 0.005 ? <Dato k={f.resta ? 'Compensa a su factura' : 'Compensado por rectificativa'}>{eur(f.compensado)}</Dato> : null}
         {n(f.retencion) ? <Dato k="Retención IRPF">{eur(f.retencion)}</Dato> : null}
         {f.rect && <Dato k="Rectifica a">{`Factura ${numero(f.rect)} del ${fecha(f.rect.fecha)}`}</Dato>}
-        <Dato k="Obra">{obra || null}</Dato>
+        {(obra || !proyecto) && <Dato k="Obra">{obra || null}</Dato>}
+        {proyecto && <Dato k="Proyecto"><a href={`#/facturacion/proyectos/${proyecto.id}`}>{proyecto.nombre}</a></Dato>}
       </div>
       <div class="acciones">
         {urlVisor(f.drive_url) && <button class="btn btn-sec solo-escritorio" onClick={verPdf}>Ver PDF al lado</button>}
