@@ -4,7 +4,7 @@
 // presenta la gestoría. Solo BENSOL (cada empresa lleva su propia contabilidad).
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { supabase, leer, leerTodo, MARCA, esAdmin } from './datos.js';
-import { eur, fecha, hoyIso } from './util.js';
+import { eur, fecha, hoyIso, nombreObra } from './util.js';
 import { Campo, Esqueleto, Dato, Kpi, TextoConEnlaces } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
 import { Lineas } from './grafico.jsx';
@@ -19,17 +19,23 @@ export function Prevision({ p, recargarP }) {
   const [sel, setSel] = useState(null);
   const [aviso, setAviso] = useState('');
   const [busy, setBusy] = useState(false);
-  const vacia = () => ({ concepto: '', importe: '', signo: '-', fecha: hoyIso(), repetir: 'no', hasta: '' });
+  const [obras, setObras] = useState([]);
+  const [dup, setDup] = useState([]);   // previsiones que ya tienen factura: contarían dos veces
+  const vacia = () => ({ concepto: '', importe: '', signo: '-', fecha: hoyIso(), repetir: 'no', hasta: '', obra_id: '', cert_numero: '' });
   const [f, setF] = useState(vacia);
   const cargar = () => Promise.all([
     leer(supabase.from('teso_previsiones').select('*').eq('marca', MARCA).order('fecha')),
+    leer(supabase.from('v_previsiones_duplicadas').select('*').eq('marca', MARCA)),
     lista && recargarP(),   // al abrir, ya las ha pedido Tesorería; después de guardar o borrar, otra vez
-  ]).then(([b]) => setLista(b)).catch((e) => { setAviso(msg(e)); setLista([]); });
-  useEffect(() => { cargar(); }, []);
+  ]).then(([b, dd]) => { setLista(b); setDup(dd); }).catch((e) => { setAviso(msg(e)); setLista([]); });
+  useEffect(() => {
+    cargar();
+    leerTodo(() => supabase.from('obras').select('id,numero,nombre').eq('marca', MARCA).order('numero').order('id')).then(setObras).catch((e) => setAviso(msg(e)));
+  }, []);
   const editar = (id) => {
     setSel(id);
     const x = (lista || []).find((r) => r.id === id);
-    if (x) setF({ id: x.id, concepto: x.concepto, importe: String(Math.abs(x.importe)), signo: x.importe < 0 ? '-' : '+', fecha: x.fecha, repetir: x.repetir, hasta: x.hasta || '' });
+    if (x) setF({ id: x.id, concepto: x.concepto, importe: String(Math.abs(x.importe)), signo: x.importe < 0 ? '-' : '+', fecha: x.fecha, repetir: x.repetir, hasta: x.hasta || '', obra_id: x.obra_id || '', cert_numero: x.cert_numero ? String(x.cert_numero) : '' });
   };
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const guardar = async (e) => {
@@ -37,8 +43,10 @@ export function Prevision({ p, recargarP }) {
     e.preventDefault();
     const imp = Number(String(f.importe).replace(',', '.'));
     if (!f.concepto.trim() || !(imp > 0)) { setAviso('Pon concepto e importe mayor que 0.'); return; }
+    const cert = f.signo === '+' && f.repetir === 'no' && f.obra_id && String(f.cert_numero).trim() ? Number(f.cert_numero) : null;
+    if (cert != null && !(Number.isInteger(cert) && cert > 0)) { setAviso('El nº de certificación tiene que ser un número entero.'); return; }
     setBusy(true); setAviso('');
-    const fila = { marca: MARCA, concepto: f.concepto.trim(), importe: f.signo === '-' ? -imp : imp, fecha: f.fecha, repetir: f.repetir, hasta: f.repetir === 'no' ? null : f.hasta || null };
+    const fila = { marca: MARCA, concepto: f.concepto.trim(), importe: f.signo === '-' ? -imp : imp, fecha: f.fecha, repetir: f.repetir, hasta: f.repetir === 'no' ? null : f.hasta || null, obra_id: f.obra_id || null, cert_numero: cert };
     try {
       if (f.id) await leer(supabase.from('teso_previsiones').update(fila).eq('id', f.id));
       else await leer(supabase.from('teso_previsiones').insert(fila));
@@ -53,12 +61,18 @@ export function Prevision({ p, recargarP }) {
     setBusy(false);
   };
   const hoy = p && p[0] ? n(p[0].saldo_hoy) : null;
+  const ap = (p && p[0]) || {};
+  const aparte = [['sin_fecha_cobrar', 'Por cobrar sin fecha'], ['sin_fecha_pagar', 'Por pagar sin fecha'], ['se_compensa', 'Se compensa con trabajo']].filter(([k]) => n(ap[k]));
   return (
     <div class="contab">
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       {!p && <Esqueleto n={3} />}
       {p && p.length > 0 && <Lineas titulo="Saldo previsto" alto={140} x={['Hoy', ...p.map((x) => `${x.dias} d`)]} series={[{ t: 'Saldo previsto', cls: 'g-cert', v: [hoy, ...p.map((x) => n(x.saldo_previsto))] }]} />}
-      <p class="sub">Incluye cobros de facturas emitidas, pagos de facturas recibidas, saldos con terceros y las previsiones manuales de abajo (nóminas, alquiler, impuestos…).</p>
+      <p class="sub">Incluye cobros de facturas emitidas, pagos de facturas recibidas, saldos con terceros con fecha y las previsiones manuales de abajo (nóminas, alquiler, impuestos…).</p>
+      {aparte.length > 0 && <div class="fuera-prevision"><p class="sub">No están en el saldo previsto:</p><div class="tarjetas">{aparte.map(([k, t]) => <Kpi key={k} e={t} v={eur(ap[k])} />)}</div></div>}
+      {dup.length > 0 && <div class="aviso aviso-error" role="alert">{dup.map((x) => <div key={x.prevision_id + x.factura_id}>
+        {x.segura ? 'Ya está facturada' : 'Puede estar ya facturada'}: «{x.concepto}» ({eur(x.importe)}) y la factura {x.factura} del {fecha(x.factura_fecha)}. {x.segura ? 'Borra la previsión: se está contando dos veces.' : 'Si es la misma, borra la previsión para no contarla dos veces.'}{' '}
+        <button type="button" class="btn btn-sec btn-peq" onClick={() => editar(x.prevision_id)}>Ver previsión</button></div>)}</div>}
       <div class="contab-prev">
         <TablaPro id="previsiones" filas={lista} sel={sel} onSel={editar} vacio="Sin previsiones manuales."
           cols={[
@@ -76,6 +90,8 @@ export function Prevision({ p, recargarP }) {
             <Campo k="Fecha"><input type="date" value={f.fecha} onInput={set('fecha')} /></Campo>
             <Campo k="Repetir"><select value={f.repetir} onChange={set('repetir')}>{Object.entries(REPETIR).map(([k, t]) => <option value={k}>{t}</option>)}</select></Campo>
             {f.repetir !== 'no' && <Campo k="Hasta"><input type="date" value={f.hasta} onInput={set('hasta')} /></Campo>}
+            <Campo k="Obra (opcional)"><select value={f.obra_id} onChange={set('obra_id')}><option value="">Sin obra</option>{obras.map((o) => <option value={o.id}>{nombreObra(o)}</option>)}</select></Campo>
+            {f.signo === '+' && f.repetir === 'no' && f.obra_id && <Campo k="Certificación nº"><input inputMode="numeric" value={f.cert_numero} onInput={set('cert_numero')} placeholder="Avisa al facturarla" /></Campo>}
           </div>
           <div class="acciones">
             <button class="btn btn-pri escribe" disabled={busy}>{f.id ? 'Guardar' : 'Añadir'}</button>
@@ -84,8 +100,38 @@ export function Prevision({ p, recargarP }) {
           </div>
         </form>
       </div>
+      {esAdmin() && <SaldosTerceros recargarP={recargarP} />}
       {esAdmin() && <SaldoSocio />}
     </div>
+  );
+}
+
+// Saldos abiertos con terceros (v_saldos_terceros). «Se compensa con trabajo» los saca de la previsión; el importe no se toca aquí.
+function SaldosTerceros({ recargarP }) {
+  const [filas, setFilas] = useState(null);
+  const [aviso, setAviso] = useState('');
+  const [busy, setBusy] = useState(false);
+  const cargar = () => leerTodo(() => supabase.from('v_saldos_terceros').select('id,tercero,concepto,sentido,pendiente,vencimiento,situacion,se_compensa').eq('marca', MARCA).in('situacion', ['abierto', 'vencido']).order('fecha').order('id'))
+    .then(setFilas).catch((e) => setAviso('No se pudieron cargar los saldos con terceros: ' + msg(e)));
+  useEffect(() => { cargar(); }, []);
+  const marcar = async (x) => {
+    if (!esAdmin()) return;
+    setBusy(true); setAviso('');
+    try { await leer(supabase.from('teso_saldos_terceros').update({ se_compensa: !x.se_compensa }).eq('id', x.id)); await cargar(); await recargarP(); } catch (e) { setAviso(msg(e)); }
+    setBusy(false);
+  };
+  return (
+    <section class="saldos-terceros">
+      <h2>Saldos con terceros</h2>
+      {aviso && <div class="aviso aviso-error" role="alert">{aviso}</div>}
+      {!filas ? !aviso && <Esqueleto n={2} /> : !filas.length ? <div class="sub">Sin saldos abiertos.</div> : <table class="mini reparto"><tbody>
+        {filas.map((x) => <tr key={x.id}>
+          <td>{x.tercero}<div class="sub">{x.concepto} · {x.se_compensa ? 'se compensa con trabajo' : x.vencimiento ? `vence ${fecha(x.vencimiento)}` : 'sin fecha'}</div>
+            <button type="button" class="btn btn-sec btn-peq escribe" disabled={busy} onClick={() => marcar(x)}>{x.se_compensa ? 'Volver a contar como dinero' : 'Se compensa con trabajo'}</button></td>
+          <td class="num">{x.sentido === 'cobrar' ? 'Nos deben' : 'Debemos'}<br />{eur(x.pendiente)}</td>
+        </tr>)}
+      </tbody></table>}
+    </section>
   );
 }
 
