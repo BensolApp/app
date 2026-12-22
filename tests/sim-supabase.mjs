@@ -146,7 +146,10 @@ function atender(sim, r) {
     for (const f of afect) {
       if (tabla === 'fichajes' && 'salida' in cambios) {
         if (f.salida) { const c = { ...cambios }; delete c.salida; delete c.salida_cliente_id; Object.assign(f, c); continue; }
-        if (!cambios.salida_diferida) cambios.salida = new Date().toISOString();
+        // Como fichajes_hora_servidor: Administración, la hora que mande; diferida, si es posterior a la entrada y de las últimas 72 h; si no, la del servidor.
+        const ahora = sim.ahora ? sim.ahora() : Date.now(), t = Date.parse(cambios.salida);
+        const vale = cambios.salida_diferida ? t > Date.parse(f.entrada) && t >= ahora - 72 * 36e5 && t <= ahora + 120000 : (sim.emp || EMP).rol === 'admin';
+        if (!vale) cambios.salida = new Date(ahora).toISOString();
       }
       Object.assign(f, cambios);
     }
