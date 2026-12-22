@@ -353,6 +353,7 @@ a.tarjeta:hover { border-color: var(--l3); }
 .modelos { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--e-5); }
 .modelo .mini td { padding: var(--e-1) var(--e-2) var(--e-1) 0; }
 .modelo tr.total td { border-top: 1px solid var(--tinta); }
+.contab > .grafico, .contab > .aviso { flex-shrink: 0; }
 .contab-prev { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--e-4); min-height: 280px; }
 .sin-margen { margin-top: 0; }
 /* Gantt */

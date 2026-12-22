@@ -1073,8 +1073,12 @@ function Emitida({ c, d, m, hoja, factura, busy, hacer, cargarCond }) {
     if (!esAdmin()) return;   // P1: sin administración, solo lectura
     e.preventDefault();
     if (!valido) return;
-    hacer(() => leer(supabase.rpc('certificacion_facturar', { p_cert: c.id, p_serie: f.serie.trim(), p_numero: f.numero.trim(), p_fecha: f.fecha, p_tipo_iva: tipo, p_vencimiento: f.vencimiento || null, p_motivo: rect ? f.motivo.trim() || null : null, p_regimen: f.regimen, p_amortizacion: am, p_retencion: rt })),
-      () => (rect ? 'Factura rectificativa creada.' : 'Factura creada.'));
+    hacer(async () => {
+      const fac = await leer(supabase.rpc('certificacion_facturar', { p_cert: c.id, p_serie: f.serie.trim(), p_numero: f.numero.trim(), p_fecha: f.fecha, p_tipo_iva: tipo, p_vencimiento: f.vencimiento || null, p_motivo: rect ? f.motivo.trim() || null : null, p_regimen: f.regimen, p_amortizacion: am, p_retencion: rt }));
+      // Previsión manual de esta certificación: ya no hace falta (contaría dos veces). Si no se puede leer, la factura ya está hecha.
+      const dup = await leer(supabase.from('v_previsiones_duplicadas').select('concepto').eq('marca', MARCA).eq('tipo', 'emitida').eq('factura', `${f.serie.trim()} ${f.numero.trim()}`)).catch(() => []);
+      return { fac, dup };
+    }, ({ dup }) => (rect ? 'Factura rectificativa creada.' : 'Factura creada.') + (dup.length ? ` La previsión «${dup[0].concepto}» se está contando dos veces: enlázala a la factura en Tesorería › Previsión.` : ''));
   };
   return (
     <div class="ficha">

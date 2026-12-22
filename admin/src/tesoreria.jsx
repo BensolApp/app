@@ -36,8 +36,8 @@ export function Tesoreria({ base, recargar, vista }) {
       <div class="tarjetas tarjetas-2">
         {esAdmin() && <Kpi href="#/tesoreria/prevision" e="Saldo hoy" v={p ? eur(hoy) : '…'} nota={caja ? `${caja.length} ${caja.length === 1 ? 'cuenta' : 'cuentas'} de BENSOL` : ''} />}
         {(p || []).map((x) => (
-          <Kpi href="#/tesoreria/prevision" e={`A ${x.dias} días`} v={eur(x.saldo_previsto)} aviso={Number(x.saldo_previsto) < 0} falta={Number(x.saldo_previsto) < 0}
-            nota={`entra ${eur(x.entradas)} · sale ${eur(x.salidas)}${Number(x.de_ello_vencido) ? ` · de ello vencido ${eur(x.de_ello_vencido)}` : ''}`} />
+          <Kpi href="#/tesoreria/prevision" e={`A ${x.dias} días · firme`} v={eur(x.saldo_firme)} aviso={Number(x.saldo_firme) < 0} falta={Number(x.saldo_firme) < 0}
+            nota={`con estimados ${eur(x.saldo_previsto)}${Number(x.de_ello_vencido) ? ` · de ello vencido ${eur(x.de_ello_vencido)}` : ''}`} />
         ))}
         <Kpi href="#/tesoreria/movimientos" e="Sin clasificar" v={caja ? sinClas : '…'} aviso={sinClas > 0} nota={caja ? eur(sinClasImp) : ''} />
       </div>
