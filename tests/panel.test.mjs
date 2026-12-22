@@ -1,5 +1,5 @@
 // Prueba de navegador del panel (/admin, el build publicado) con Supabase simulado y datos inventados.
-// A 1440 y 390 px: Panel, Bandeja, ficha de obra, Proyectos, Emitidas y Previsión sin errores de consola, sin desborde
+// A 1440 y 390 px: Panel, Bandeja, ficha de obra, Proyectos, Emitidas, Previsión y Comercial (el de cada empresa) sin errores de consola, sin desborde
 // horizontal y con contraste suficiente; los textos de estado; guardar el aviso de la obra; y que un 500 se ve.
 // Uso: node tests/panel.test.mjs [raíz de la app]   (CAPTURAS=carpeta guarda una imagen de cada pantalla)
 import { chromium } from 'playwright';
@@ -52,10 +52,11 @@ function simPanel() {
   return sim;
 }
 
-async function abrir(sim, ancho, hash) {
+async function abrir(sim, ancho, hash, empresa) {
   const ctx = await nav.newContext({ serviceWorkers: 'block', viewport: { width: ancho, height: ancho < 900 ? 844 : 900 }, deviceScaleFactor: 2, colorScheme: 'light' });
   await sim.instalar(ctx);
   await ctx.addInitScript((s) => localStorage.setItem('bensol_auth', JSON.stringify(s)), sesionFalsa(ADMIN));
+  if (empresa) await ctx.addInitScript((m) => localStorage.setItem('erp-marca', m), empresa);
   const page = await ctx.newPage();
   const errores = [];
   page.on('pageerror', (e) => errores.push(e.message));
@@ -175,11 +176,168 @@ for (const ancho of [1440, 390]) {
   await ctx.close();
 }
 
+// ---------- Comercial ----------
+const HOY = new Date(), dias = (n) => { const d = new Date(HOY); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const LISTAS = { aviso: [['antes', 'Aviso inventado antes de llamar']], segmento: [['hotel', 'Hotel'], ['constructora', 'Constructora'], ['otro', 'Otro', true]], estado: [['sin_contactar', 'Sin contactar', true], ['contactado', 'Contactado', true], ['descartado', 'Descartado', true]],
+  prioridad: [['alta', 'Alta', true], ['media', 'Media', true], ['baja', 'Baja', true]], resultado_llamada: [['hablado', 'Hablado'], ['no_contesta', 'No contesta']], motivo_perdida: [['precio', 'Precio'], ['otro', 'Otro', true]], motivo_baja: [['baja', 'Baja de prueba', true]],
+  oposicion: [['no_aplica', 'No consta comprobación', true], ['sin_verificar', 'Oposición a publicidad sin verificar', true], ['verificada', 'Verificado: sin oposición', true], ['opuesto', 'Se opone a la publicidad: no llamar', true]],
+  resultado_filtro: [['oferta', 'Visita y oferta completa', true], ['estimacion', 'Estimación de una página', true], ['volver', 'Volver a llamar en 2-3 meses', true], ['estudio', 'Estudio de pago']] };
+const PREGUNTAS = ['Dinero', 'Proyecto y licencia', 'Fecha', 'Quién decide', 'Importe orientativo'];
+function simComercial() {
+  const sim = simPanel();
+  const c = (n, x) => ({ id: 'con-' + n, nombre: 'Empresa inventada ' + n, segmento: 'hotel', prioridad: 'media', estado: 'sin_contactar', municipio: 'Pueblo', telefono: '600 000 00' + n, telefono_norm: '60000000' + n, email: `c${n}@ejemplo.test`, email_norm: `c${n}@ejemplo.test`,
+    preguntar_por: 'Dirección técnica', objetivo: 'Objetivo inventado', senal_obra: 'Señal inventada de una obra larga que ocupa más de una línea en la lista', senal_fecha: '2026-01-05', fuente_url: 'https://ejemplo.test/a | https://ejemplo.test/b', oposicion: 'no_aplica', tel_verificado: false, proximo_seguimiento: null, ...M, ...x });
+  Object.assign(sim.db, {
+    crm_empresas: [c(1, { prioridad: 'baja' }), c(2, { prioridad: 'alta', oposicion: 'sin_verificar', proximo_seguimiento: dias(9) }), c(3, { segmento: 'constructora', telefono: null, telefono_norm: null, proximo_seguimiento: dias(-1) }), c(4, { oposicion: 'opuesto' }),
+      { ...c(5), marca: 'MARES', nombre: 'Despacho de la otra empresa', segmento: 'administrador' }],
+    crm_listas: Object.entries(LISTAS).flatMap(([lista, xs]) => xs.map(([codigo, etiqueta, fijo], i) => ({ lista, codigo, etiqueta, orden: i + 1, activo: true, fijo: !!fijo, ...M }))),
+    crm_exclusiones: [], crm_oportunidades: [], crm_actividades: [], crm_gastos: [], usuario_marcas: [{ user_id: ADMIN.user_id, marca: 'BENSOL', rol: 'admin' }, { user_id: ADMIN.user_id, marca: 'MARES', rol: 'admin' }],
+  });
+  sim.llamadas = [];
+  // Lo que hace la base: llamada de una vez (sin duplicar) y quién y cuándo verificó
+  sim.fallos.push((r) => {
+    const f = r.cuerpo && !Array.isArray(r.cuerpo) ? JSON.parse(r.cuerpo) : {};
+    if (r.ruta.endsWith('/rpc/crm_registrar_llamada')) {
+      if (sim.llamadas.some((x) => x.p_clave === f.p_clave)) return { status: 200, body: '"act"' };
+      sim.llamadas.push(f);
+      const e = sim.db.crm_empresas.find((x) => x.id === f.p_empresa);
+      sim.db.crm_actividades.push({ id: 'act-' + sim.llamadas.length, empresa_id: e.id, tipo: 'llamada', resultado: f.p_resultado, texto: f.p_texto, at: new Date().toISOString(), por: ADMIN.user_id, ...M });
+      Object.assign(e, f.p_no_llamar ? { estado: 'descartado', proximo_seguimiento: null, oposicion: 'opuesto' } : { estado: f.p_estado, proximo_seguimiento: f.p_proximo });
+      if (f.p_no_llamar) sim.db.crm_exclusiones.push({ id: 'exc-1', telefono_norm: e.telefono_norm, email_norm: e.email_norm, empresa: e.nombre, motivo: 'baja', canal: 'llamada', at: new Date().toISOString(), ...M });
+      return { status: 200, body: '"act"' };
+    }
+    if (r.metodo === 'PATCH' && r.ruta.endsWith('/crm_empresas')) {
+      const e = sim.db.crm_empresas.find((x) => 'eq.' + x.id === r.q.get('id')), sello = { en: new Date().toISOString(), por: ADMIN.user_id };
+      if ('tel_verificado' in f) Object.assign(e, { tel_verificado_en: sello.en, tel_verificado_por: sello.por });
+      if ('oposicion' in f) Object.assign(e, { oposicion_en: sello.en, oposicion_por: sello.por });
+    }
+    return null;
+  });
+  return sim;
+}
+const DE_LA_OTRA = /Mar[eè]s|administrador|comunidad|fachada|embudo|agenda|llamada IA/i;
+for (const ancho of [1440, 390]) {
+  const foto = async (page, n) => { if (CAPTURAS) await page.screenshot({ path: path.join(CAPTURAS, `crm-${n}-${ancho}.png`), fullPage: true }); };
+  const bien = async (page, n) => { const r = await revisar(page); ok(r.sale <= 0 && !r.mal.length, `comercial ${n} ${ancho}: sin desborde y con contraste${r.sale > 0 ? ` · ${r.sale} px` : ''} ${r.mal.slice(0, 5).join(' | ')}`); ok(!DE_LA_OTRA.test(await texto(page, '.com-bensol, .com-ficha')), `comercial ${n} ${ancho}: ningún texto de la otra empresa`); };
+  const espera = (page, t, sel = '.com-ficha') => page.waitForFunction(([s, x]) => (document.querySelector(s) || { innerText: '' }).innerText.includes(x), [sel, t], { timeout: 5000 }).then(() => true, () => false);
+
+  // Lista
+  const sim = simComercial();
+  const { ctx, page, errores } = await abrir(sim, ancho, '#/comercial/contactos');
+  let t = await texto(page);
+  ok(t.includes('Aviso inventado antes de llamar') && t.includes('Empresa inventada 1') && !t.includes('otra empresa'), `comercial lista ${ancho}: aviso arriba, contactos de BENSOL y ninguno de la otra`);
+  ok(t.indexOf('Empresa inventada 2') < t.indexOf('Empresa inventada 1'), `comercial lista ${ancho}: primero la prioridad alta`);
+  ok(!(await texto(page, '.lateral')).match(/Embudo|Administradores|Agenda/), `comercial ${ancho}: el menú no lleva pantallas de la otra empresa`);
+  await bien(page, 'lista'); await foto(page, 'lista');
+  await page.click('button:has-text("Para hoy (1)")'); await page.waitForTimeout(150);
+  t = await texto(page);
+  ok(t.includes('Empresa inventada 3') && !t.includes('Empresa inventada 2'), `comercial lista ${ancho}: «Para hoy», solo lo vencido`);
+  await page.click('button:has-text("Para hoy (1)")');
+
+  // Ficha: los avisos, antes de «Llamar»
+  await page.click(ancho < 900 ? 'a.tarjeta:has-text("Empresa inventada 2")' : '.tabla tr:has-text("Empresa inventada 2")');
+  await page.waitForSelector('.com-ficha .historial');
+  t = await texto(page, '.com-ficha');
+  const orden = ['Aviso inventado antes de llamar', 'Teléfono sin verificar', 'Oposición a publicidad sin verificar', 'Llamar\n'].map((x) => t.indexOf(x));
+  ok(orden.every((x, i) => x >= 0 && (!i || x > orden[i - 1])), `comercial ficha ${ancho}: avisos antes de «Llamar» (${orden})`);
+  ok(await page.locator('.com-ficha a[href^="tel:"], .com-ficha a[href^="mailto:"]').count() === 0, `comercial ficha ${ancho}: sin comprobar, «Llamar» no marca directamente`);
+  await bien(page, 'ficha'); await foto(page, 'ficha');
+  await page.click('.com-llamar button:has-text("Llamar")'); await foto(page, 'antes-de-llamar');
+  ok((await texto(page, '.dialogo')).includes('¿Has comprobado'), `comercial ficha ${ancho}: pregunta antes de llamar`);
+  await page.click('.dialogo button:has-text("marcar como comprobado")');
+  ok(await espera(page, 'Verificado: sin oposición · Prueba, '), `comercial ficha ${ancho}: comprobado, con quién y cuándo`);
+  ok(await page.locator('.com-llamar a[href="tel:60000000' + '2"]').count() === 1, `comercial ficha ${ancho}: ya se puede llamar`);
+  await page.click('button:has-text("Marcar verificado")');
+  ok(await espera(page, 'Teléfono verificado · Prueba, '), `comercial ficha ${ancho}: teléfono verificado, con quién y cuándo`);
+  await page.click('.com-marca button:has-text("Quitar")');
+  ok(await espera(page, 'Teléfono sin verificar'), `comercial ficha ${ancho}: el aviso se vuelve a poner a mano`);
+
+  // Registrar llamada: propone el seguimiento que ya había y no se duplica al reintentar
+  await page.click('button:has-text("Registrar llamada")');
+  ok(await page.inputValue('.dialogo input[type=date]') === dias(9), `comercial llamada ${ancho}: propone el seguimiento que ya había`);
+  await page.selectOption('.dialogo select >> nth=0', 'hablado'); await page.fill('.dialogo textarea', 'Texto inventado'); await foto(page, 'llamada');
+  ok(await page.evaluate(() => document.querySelector('.dialogo').scrollWidth <= document.querySelector('.dialogo').clientWidth), `comercial llamada ${ancho}: sin desborde`);
+  sim.fallos.unshift(function corte(r) { if (!r.ruta.endsWith('/rpc/crm_registrar_llamada')) return null; sim.fallos.splice(sim.fallos.indexOf(corte), 1); sim.fallos.at(-1)(r); return { abortar: true }; });
+  await page.click('.dialogo button:has-text("Guardar llamada")');
+  ok(await espera(page, 'Lo escrito sigue aquí', '.dialogo'), `comercial llamada ${ancho}: si se corta la red, se dice y no se pierde lo escrito`);
+  await page.click('.dialogo button:has-text("Guardar llamada")');
+  ok(await espera(page, 'Texto inventado') && sim.llamadas.length === 1 && sim.db.crm_empresas[1].proximo_seguimiento === dias(9), `comercial llamada ${ancho}: una sola llamada y el seguimiento sigue`);
+  errores.splice(0, errores.length, ...errores.filter((x) => !/ERR_FAILED|Failed to fetch/.test(x)));
+
+  // Filtro: 1, 3 y 5 síes, y resultado a mano
+  await page.click('button:has-text("Añadir obra")'); await page.fill('input[aria-label="Obra y municipio"]', 'Obra inventada'); await page.click('.com-alta button:has-text("Añadir"):enabled');
+  await page.waitForSelector('.com-filtro');
+  ok((await texto(page, '.com-resultado')).includes('Faltan 5 preguntas'), `comercial filtro ${ancho}: sin contestar no hay resultado`);
+  const contestar = async (p, v) => { await page.click(`.com-filtro [role=group][aria-label="${p}"] button:has-text("${v}")`); await page.waitForFunction(([q, x]) => [...document.querySelectorAll(`.com-filtro [aria-label="${q}"] button`)].some((b) => b.innerText === x && b.getAttribute('aria-pressed') === 'true' && !b.matches(':disabled')), [p, v]); };
+  for (const [i, p] of PREGUNTAS.entries()) await contestar(p, i < 1 ? 'Sí' : 'No');
+  t = await texto(page, '.com-resultado'); ok(t.includes('Volver a llamar en 2-3 meses'), `comercial filtro ${ancho}: 1 sí, volver a llamar`);
+  await page.click('button:has-text("Poner seguimiento")'); await espera(page, 'Volver a llamar el');
+  ok(sim.db.crm_empresas[1].proximo_seguimiento === dias(75), `comercial filtro ${ancho}: pone el seguimiento a 75 días`);
+  await contestar(PREGUNTAS[1], 'Sí'); await contestar(PREGUNTAS[2], 'Sí');
+  ok((await texto(page, '.com-resultado')).includes('Estimación de una página'), `comercial filtro ${ancho}: 3 síes, estimación`); await foto(page, 'filtro');
+  await contestar(PREGUNTAS[3], 'Sí'); await contestar(PREGUNTAS[4], 'Sí');
+  ok((await texto(page, '.com-resultado')).includes('Visita y oferta completa'), `comercial filtro ${ancho}: 5 síes, oferta completa`);
+  await page.selectOption('.com-filtro select >> nth=0', 'estudio');
+  ok(await espera(page, 'Estudio de pago', '.com-resultado b') && sim.db.crm_oportunidades[0].filtro_resultado === 'estudio' && sim.db.crm_oportunidades[0].marca === 'BENSOL', `comercial filtro ${ancho}: el resultado se cambia a mano`);
+  await page.selectOption('.com-filtro select >> nth=1', 'perdido'); await page.selectOption('.dialogo select', 'precio'); await page.click('.dialogo button:has-text("Guardar")');
+  ok(await espera(page, 'Motivo: Precio') && sim.db.crm_oportunidades[0].etapa === 'perdido', `comercial filtro ${ancho}: perdida, con su motivo`);
+  await bien(page, 'ficha con filtro');
+
+  // Baja inmediata
+  await page.click('button:has-text("Registrar llamada")'); await page.selectOption('.dialogo select >> nth=0', 'hablado'); await page.check('.com-no input'); await foto(page, 'baja');
+  await page.click('.dialogo button:has-text("Guardar y dar de baja")');
+  ok(await espera(page, 'Baja: no llamar ni escribir') && await page.locator('.com-llamar button:disabled:has-text("Llamar")').count() === 1 && sim.llamadas.at(-1).p_no_llamar === true, `comercial baja ${ancho}: queda de baja y no se puede llamar`);
+  await foto(page, 'ficha-baja');
+  ok(!errores.length, `comercial ficha ${ancho}: sin errores de consola ${errores.join(' | ')}`);
+  await ctx.close();
+
+  // «No consta»: neutro; sin teléfono; opuesto
+  for (const [n, pide, comprobar] of [[1, 'No consta comprobación', '.com-marca:not(.aviso-ambar):not(.aviso-error):has-text("No consta")'], [3, 'Sin teléfono', '.com-llamar button:has-text("Añadir teléfono")'], [4, 'no llamar', '.com-marca.aviso-error']]) {
+    const x = await abrir(simComercial(), ancho, `#/comercial/contacto/con-${n}`);
+    ok((await texto(x.page, '.com-ficha')).includes(pide) && await x.page.locator(comprobar).count() === 1, `comercial ficha ${ancho}: «${pide}» como corresponde`);
+    await x.ctx.close();
+  }
+
+  // Alta: con su empresa siempre puesta
+  { const s = simComercial(), x = await abrir(s, ancho, '#/comercial/contactos');
+    await x.page.click('button:has-text("Nuevo contacto")'); await x.page.fill('.dialogo input >> nth=0', 'Empresa nueva inventada'); await x.page.selectOption('.dialogo select >> nth=0', 'hotel'); await foto(x.page, 'alta');
+    await x.page.click('.dialogo button:has-text("Guardar")'); await espera(x.page, 'Empresa nueva inventada');
+    const n = s.db.crm_empresas.at(-1);
+    ok(n.marca === 'BENSOL' && n.oposicion === 'sin_verificar' && n.estado === 'sin_contactar' && x.page.url().endsWith(n.id), `comercial alta ${ancho}: de BENSOL, sin verificar, y abre su ficha`);
+    await x.ctx.close(); }
+
+  // Etiquetas: añadir, renombrar, ordenar y desactivar
+  { const s = simComercial(), x = await abrir(s, ancho, '#/comercial/etiquetas'), E = (k) => s.db.crm_listas.find((y) => y.etiqueta === k);
+    await bien(x.page, 'etiquetas'); await foto(x.page, 'etiquetas');
+    await x.page.fill('input[aria-label="Nueva en Segmentos"]', 'Promoción pública'); await x.page.click('section[aria-label=Segmentos] form button'); await x.page.waitForSelector('input[aria-label="Etiqueta Promoción pública"]');
+    ok(E('Promoción pública').codigo === 'promocion_publica' && E('Promoción pública').marca === 'BENSOL', `etiquetas ${ancho}: se añade`);
+    await x.page.fill('input[aria-label="Etiqueta Hotel"]', 'Hotel y apartamentos'); await x.page.press('input[aria-label="Etiqueta Hotel"]', 'Enter'); await x.page.waitForSelector('input[aria-label="Etiqueta Hotel y apartamentos"]:enabled');
+    ok(E('Hotel y apartamentos').codigo === 'hotel', `etiquetas ${ancho}: se renombra sin cambiar el código`);
+    await x.page.click('button[aria-label="Bajar Hotel y apartamentos"]'); await espera(x.page, 'Orden guardado', '.principal'); await x.page.waitForTimeout(200);
+    ok(E('Constructora').orden === 1 && E('Hotel y apartamentos').orden === 2, `etiquetas ${ancho}: se ordena`);
+    await x.page.click('input[aria-label="Activa Aviso inventado antes de llamar"]'); await x.page.waitForFunction(() => !document.querySelector('.aviso-modulo'));
+    ok(E('Aviso inventado antes de llamar').activo === false, `etiquetas ${ancho}: al desactivar un aviso, deja de salir`);
+    ok(await x.page.locator('input[aria-label="Activa Sin contactar"]:disabled').count() === 1 && await x.page.locator('section[aria-label="Oposición a publicidad"] form').count() === 0, `etiquetas ${ancho}: las fijas no se desactivan y a oposición no se le añaden`);
+    await x.ctx.close(); }
+
+  { const x = await abrir(simComercial(), ancho, '#/comercial/bajas'); await bien(x.page, 'bajas'); await x.ctx.close(); }
+
+  // La otra empresa: igual que antes aunque no existan las tablas nuevas, y sin pantallas de BENSOL
+  { const s = simComercial(); delete s.db.crm_listas;
+    for (const [v, pide] of [['bandeja', 'Bandeja de entradas'], ['administradores', 'Despacho de la otra empresa'], ['bajas', 'llamada IA']]) {
+      const x = await abrir(s, ancho, '#/comercial/' + v, 'MARES'), y = await texto(x.page, 'body');
+      ok(y.includes(pide) && !/Etiquetas|Señal de obra|Empresa inventada|Contactos/.test(y) && !x.errores.length, `comercial de la otra empresa ${ancho} · ${v}: sin cambios ${x.errores.join(' | ')}`);
+      await x.ctx.close();
+    }
+    ok(!s.log.some((l) => l.includes('crm_listas')), `comercial de la otra empresa ${ancho}: no pide las tablas nuevas`); }
+}
+
 // Un 500 del servidor se ve en pantalla
 for (const [tabla, hash, dice] of [
   ['v_inicio_caja', '#/inicio', 'No se pudo cargar el panel'], ['v_inicio_bandeja', '#/bandeja', 'No se pudo leer'],
   ['obra_condiciones_factura', `#/obra/${O}`, 'No se pudo leer el aviso de la obra'], ['obra_partidas', `#/obra/${O}/presupuesto`, 'error 500'],
   ['v_proyecto_margen', '#/facturacion/proyectos', 'No se pudieron cargar los proyectos'], ['v_proyecto_reparto', '#/facturacion/proyectos', 'No se pudieron cargar los proyectos'],
+  ['crm_listas', '#/comercial/contactos', 'No se pudo cargar Comercial'],
   ['proyecto_facturas', '#/facturacion/emitidas', 'No se pudo cargar el proyecto'], ['v_saldo_socio_pendiente', '#/tesoreria/prevision', 'No se pudo cargar la cuenta con el socio'],
 ]) {
   const sim = simPanel();

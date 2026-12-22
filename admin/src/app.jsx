@@ -45,8 +45,9 @@ const MODULO = { comercial: 'comercial', inicio: null, bandeja: null, documentos
 // Impuestos (303/111/115), Proyectos (reparto a colaboradores) y Tesorería › Previsión: solo Administración en P1 (sin ver todo, las cifras saldrían incompletas).
 const moduloDe = (mod, vista) => ((mod === 'facturacion' && ['impuestos', 'proyectos'].includes(vista)) || (mod === 'tesoreria' && vista === 'prevision') ? null : mod in MODULO ? MODULO[mod] : 'tesoreria');
 // Los documentos laborales y los fichajes (con su GPS) siguen solo para Administración aunque se vea Personal.
-// MAR-SIS-MEM-001 I2: con la marca activa Marès solo existe Comercial; con BENSOL, Comercial no se ve.
-const permitido = (mod, vista) => (esMares() ? mod === 'comercial' && puede('comercial') : mod !== 'comercial' && permitidoBensol(mod, vista));
+// MAR-SIS-MEM-001 I2: con la marca activa Marès solo existe Comercial (su CRM). BENSOL tiene el suyo (BEN-SIS-MEM-026), con otras vistas.
+const DE_BENSOL = ['contactos', 'contacto', 'etiquetas'];
+const permitido = (mod, vista) => (mod === 'comercial' ? puede('comercial') && (['', 'bajas'].includes(vista) || DE_BENSOL.includes(vista) !== esMares()) : !esMares() && permitidoBensol(mod, vista));
 const permitidoBensol = (mod, vista) => esAdmin() || (moduloDe(mod, vista) != null && puede(moduloDe(mod, vista)) && !(mod === 'personal' && ['documentos', 'fichajes', 'registro', 'coste'].includes(vista))
   && !(mod === 'compras' && !puede('facturas', 'ver_costes'))
   && !(moduloDe(mod, vista) === 'planificacion' && !puede('obras')));   // Planificación no abre las obras: exige además «ver obras»   // Compras (facturas recibidas y gastos) son costes
@@ -58,6 +59,7 @@ const MENU = [
   { grupo: 'Producción', h: '#/obra', t: 'Obras', mod: 'obra', g: 'o', ico: 'M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6' },
   { h: '#/semana', t: 'Semana', mod: 'semana', g: 's', ico: 'M4 5h16v16H4zM4 10h16M9 3v4M15 3v4' },
   { h: '#/planificacion/gantt', t: 'Planificación', mod: 'planificacion', g: 'l', ico: 'M4 6h10M8 12h12M4 18h8' },
+  { grupo: 'Comercial', h: '#/comercial/contactos', t: 'Comercial', mod: 'comercial', v: ['contactos', 'contacto', 'bajas', 'etiquetas', ''], g: '', ico: 'M5 3h4l2 5-3 2a12 12 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2z' },
   { grupo: 'Compras y finanzas', h: '#/compras/facturas', t: 'Compras', mod: 'compras', g: 'c', ico: 'M2 3h3l3 12h11l2-8H6M9 20h.01M18 20h.01' },
   { h: '#/tesoreria/movimientos', t: 'Tesorería y bancos', mod: 'tesoreria', g: 't', ico: 'M3 10h18M5 10v8M10 10v8M14 10v8M19 10v8M2 21h20M12 3l9 5H3z' },
   { h: '#/facturacion/emitidas', t: 'Facturación', mod: 'facturacion', g: 'f', ico: 'M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h8' },
@@ -87,12 +89,12 @@ const VISTAS = {
   obras: 'Obras', personas: 'Personas', empresa: 'Empresa', firmas: 'Firmas pendientes', listados: 'Listados', programados: 'Informes programados',
   usuarios: 'Usuarios y permisos', auditoria: 'Auditoría', reglas: 'Reglas de banco', catalogos: 'Catálogos',
 };
-const VISTAS_COM = { bandeja: 'Bandeja de entradas', embudo: 'Embudo', oportunidad: 'Oportunidad', administradores: 'Administradores', agenda: 'Agenda', indicadores: 'Indicadores', bajas: 'Bajas RGPD', presupuesto: 'Presupuesto', precios: 'Precios y ajustes' };
+const VISTAS_COM = { contactos: 'Contactos', contacto: 'Contacto', etiquetas: 'Etiquetas', bandeja: 'Bandeja de entradas', embudo: 'Embudo', oportunidad: 'Oportunidad', administradores: 'Administradores', agenda: 'Agenda', indicadores: 'Indicadores', bajas: 'Bajas RGPD', presupuesto: 'Presupuesto', precios: 'Precios y ajustes' };
 const enMenu = (m, ruta) => ruta.mod === m.mod && (!m.v || m.v.includes(ruta.vista));
 function Migas({ ruta, base }) {
   if (ruta.mod === 'comercial') {
-    const t = VISTAS_COM[ruta.vista] || VISTAS_COM.bandeja;
-    return <nav class="migas" aria-label="Estás en"><a href="#/comercial/bandeja">Comercial</a><span aria-hidden="true">›</span>
+    const t = VISTAS_COM[ruta.vista] || VISTAS_COM[esMares() ? 'bandeja' : 'contactos'];
+    return <nav class="migas" aria-label="Estás en"><a href={esMares() ? '#/comercial/bandeja' : '#/comercial/contactos'}>Comercial</a><span aria-hidden="true">›</span>
       {['oportunidad', 'presupuesto'].includes(ruta.vista) && <><a href="#/comercial/embudo">Embudo</a><span aria-hidden="true">›</span></>}<b aria-current="page">{t}</b></nav>;
   }
   const m = MENU.find((x) => x.mod === ruta.mod) || (ruta.mod === 'certificaciones' ? { t: 'Certificaciones' } : MENU.find((x) => x.mod === 'tesoreria'));
@@ -174,6 +176,8 @@ const PANTALLAS = [
   { t: 'Ajustes · reglas de banco', h: '#/ajustes/reglas' },
   { t: 'Ajustes · catálogos (categorías, tipos, EPIs)', h: '#/ajustes/catalogos' },
   { t: 'Ajustes · seguridad (contraseña y código de acceso)', h: '#/ajustes/seguridad' },
+  { t: 'Comercial · contactos a llamar y su filtro', h: '#/comercial/contactos' },
+  { t: 'Comercial · etiquetas (segmentos, resultados, motivos y avisos)', h: '#/comercial/etiquetas' },
   { t: 'Comercial · bandeja de entradas (nuevas y vencidas)', h: '#/comercial/bandeja' },
   { t: 'Comercial · embudo de oportunidades', h: '#/comercial/embudo' },
   { t: 'Comercial · administradores de fincas', h: '#/comercial/administradores' },
@@ -246,7 +250,8 @@ export function App() {
   permisos.mod = moduloDe(ruta.mod, ruta.vista) || '';
   const libre = permitido(ruta.mod, ruta.vista);
   let grupo = '';
-  const menu = menuDe(admin).map((m) => ({ ...m, grupo: (grupo = m.grupo || grupo) })).filter((m) => permitido(m.mod, m.h.split('/')[2] || ''))
+  const menu = menuDe(admin).map((m) => ({ ...m, grupo: (grupo = m.grupo || grupo) })).filter((m) => permitido(m.mod, m.h.split('/')[2] || '') && (m.h !== '#/comercial/bajas' || esMares()))   // en BENSOL, Bajas va dentro de Comercial
+
     .filter((m) => admin || m.mod !== 'certificaciones' || !permitido('obra', ''));   // con «ver obras», Certificaciones ya está en Obras
   // Sin ninguna ruta permitida (lateral, pantallas de Ctrl K o certificaciones): sin acceso al panel
   if (!menu.length && !PANTALLAS.some((x) => hashPermitido(x.h)) && !hashPermitido(CERT.h)) return <Aviso titulo="Sin acceso al panel">Tus permisos no abren ningún módulo del panel (por ejemplo, Planificación necesita además «ver obras»). Pídelo a Administración.<a class="btn btn-sec" href="/">Volver a la app</a></Aviso>;
@@ -278,7 +283,7 @@ export function App() {
         {error && <div class="aviso aviso-error">{error}</div>}
         {!base ? <Esqueleto n={12} />
           : !libre ? <div class="vacio sin-acceso" role="alert"><h1>Sin acceso a este módulo</h1><p class="sub">Pide a Administración el permiso de verlo.</p>{menu[0] && <a class="btn btn-sec" href={menu[0].h}>Ir a {menu[0].t}</a>}</div>
-          : ruta.mod === 'comercial' ? <Diferido key="com" carga={cargarComercial} props={{ vista: ruta.vista, foco: ruta.foco }} />
+          : ruta.mod === 'comercial' ? <Diferido key="com" carga={esMares() ? cargarComercial : cargarComercialBensol} props={{ vista: ruta.vista, foco: ruta.foco }} />
           : ruta.mod === 'inicio' ? <Inicio nombre={(acc.emp.nombre || '').split(' ')[0]} />
           : ruta.mod === 'bandeja' ? <Bandeja base={base} />
           : ruta.mod === 'obra' && ruta.vista ? <Obra key={ruta.vista} base={base} id={ruta.vista} pestana={ruta.foco} />
@@ -308,6 +313,7 @@ const cargarDocumentos = diferir(() => import('./documentos.jsx').then((m) => m.
 const cargarInformes = diferir(() => import('./informes.jsx').then((m) => m.Informes));
 const cargarAjustes = diferir(() => import('./ajustes.jsx').then((m) => m.Ajustes));
 const cargarComercial = diferir(() => import('./comercial.jsx').then((m) => m.Comercial));
+const cargarComercialBensol = diferir(() => import('./comercial-bensol.jsx').then((m) => m.ComercialBensol));
 // Pestaña abierta antes de un despliegue: el trozo de código que pide ya no existe (cambia el nombre con cada build).
 // Se recarga la página una sola vez por sesión (marca en sessionStorage) para no entrar en bucle; si vuelve a fallar,
 // se muestra el error con el botón «Recargar».
