@@ -1,8 +1,8 @@
-# Pruebas de navegador de la app con Supabase simulado (tests/): no tocan el servidor real.
+# Pruebas de navegador de la app y del panel con Supabase simulado (tests/): no tocan el servidor real.
 name: Pruebas de navegador
 on:
   pull_request:
-    paths: ['index.html', '*.js', 'tests/**', '.github/workflows/pruebas-navegador.yml']
+    paths: ['index.html', '*.js', 'admin/**', 'tests/**', '.github/workflows/pruebas-navegador.yml']
 permissions:
   contents: read
 jobs:
@@ -13,5 +13,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - run: node --test tests/calculo/*.test.mjs
       - run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps chromium
       - run: for t in tests/*.test.mjs; do echo "== $t"; node "$t" || exit 1; done

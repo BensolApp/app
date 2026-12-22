@@ -42,8 +42,8 @@ const leerRuta = () => {
 // P1 (etapa192): módulo de permisos de cada ruta. Sin módulo (null): solo Administración
 // (Panel y Bandeja son de caja y de aprobar; Documentos mezcla datos personales; Ajustes, siempre).
 const MODULO = { comercial: 'comercial', inicio: null, bandeja: null, documentos: null, ajustes: null, obra: 'obras', certificaciones: 'certificaciones', semana: 'planificacion', planificacion: 'planificacion', compras: 'facturas', facturacion: 'facturas', tesoreria: 'tesoreria', personal: 'personal', informes: 'informes' };
-// Impuestos (303/111/115) y Tesorería › Previsión: solo Administración en P1 (sin ver todo, las cifras saldrían incompletas).
-const moduloDe = (mod, vista) => ((mod === 'facturacion' && vista === 'impuestos') || (mod === 'tesoreria' && vista === 'prevision') ? null : mod in MODULO ? MODULO[mod] : 'tesoreria');
+// Impuestos (303/111/115), Proyectos (reparto a colaboradores) y Tesorería › Previsión: solo Administración en P1 (sin ver todo, las cifras saldrían incompletas).
+const moduloDe = (mod, vista) => ((mod === 'facturacion' && ['impuestos', 'proyectos'].includes(vista)) || (mod === 'tesoreria' && vista === 'prevision') ? null : mod in MODULO ? MODULO[mod] : 'tesoreria');
 // Los documentos laborales y los fichajes (con su GPS) siguen solo para Administración aunque se vea Personal.
 // MAR-SIS-MEM-001 I2: con la marca activa Marès solo existe Comercial; con BENSOL, Comercial no se ve.
 const permitido = (mod, vista) => (esMares() ? mod === 'comercial' && puede('comercial') : mod !== 'comercial' && permitidoBensol(mod, vista));
@@ -82,7 +82,7 @@ const menuDe = (admin) => (admin ? MENU : [...MENU.slice(0, 3), CERT, ...MENU.sl
 const VISTAS = {
   movimientos: 'Movimientos', gastos: 'Gastos', conciliacion: 'Conciliación', 'sin-obra': 'Gastos sin obra', proveedores: 'Proveedores',
   facturas: 'Facturas recibidas', prevision: 'Previsión y saldo', impuestos: 'Impuestos',
-  emitidas: 'Emitidas', vencidos: 'Vencidos', retenciones: 'Retenciones', libro: 'Libro de emitidas', gantt: 'Gantt', carga: 'Carga por persona', 'mano-obra': 'Mano de obra', registro: 'Registro de jornada',
+  emitidas: 'Emitidas', vencidos: 'Vencidos', retenciones: 'Retenciones', libro: 'Libro de emitidas', proyectos: 'Proyectos', gantt: 'Gantt', carga: 'Carga por persona', 'mano-obra': 'Mano de obra', registro: 'Registro de jornada',
   plantilla: 'Plantilla', fichajes: 'Fichajes por revisar', epis: 'EPIs', documentos: 'Documentos laborales',
   obras: 'Obras', personas: 'Personas', empresa: 'Empresa', firmas: 'Firmas pendientes', listados: 'Listados', programados: 'Informes programados',
   usuarios: 'Usuarios y permisos', auditoria: 'Auditoría', reglas: 'Reglas de banco', catalogos: 'Catálogos',
@@ -150,6 +150,7 @@ const PANTALLAS = [
   { t: 'Facturación · vencidos por antigüedad y por cliente', h: '#/facturacion/vencidos' },
   { t: 'Facturación · retenciones en garantía', h: '#/facturacion/retenciones' },
   { t: 'Facturación · libro de emitidas por trimestre (CSV)', h: '#/facturacion/libro' },
+  { t: 'Facturación · proyectos: margen y reparto entre colaboradores', h: '#/facturacion/proyectos' },
   { t: 'Facturación · impuestos: borradores 303, 111 y 115 (para la gestoría)', h: '#/facturacion/impuestos', k: 'G N' },
   { t: 'Semana · planificación de obras', h: '#/semana', k: 'G S' },
   { t: 'Tesorería y bancos · movimientos (aceptar sugerencias en bloque)', h: '#/tesoreria/movimientos', k: 'G T' },
@@ -284,7 +285,7 @@ export function App() {
           : ruta.mod === 'obra' ? <Obras base={base} />
           : ruta.mod === 'certificaciones' ? <TodasCertificaciones base={base} />
           : ruta.mod === 'planificacion' ? <Planificacion base={base} vista={ruta.vista} />
-          : ruta.mod === 'facturacion' ? <Facturacion base={base} vista={ruta.vista} foco={ruta.foco} />
+          : ruta.mod === 'facturacion' ? <Facturacion base={base} vista={ruta.vista} foco={ruta.foco} proyectos={<Diferido key="pr" carga={cargarProyectos} props={{ foco: ruta.foco }} />} />
           : ruta.mod === 'semana' ? <Semana base={base} lunesRuta={ruta.vista} />
           : ruta.mod === 'personal' ? <Diferido key="p" carga={cargarRrhh} props={{ base, vista: ruta.vista, foco: ruta.foco }} />
           : ruta.mod === 'documentos' ? <Diferido key="d" carga={cargarDocumentos} props={{ base, vista: ruta.vista }} />
@@ -299,8 +300,9 @@ export function App() {
   );
 }
 
-// Personal y RRHH (R7), Documentos, Informes y Ajustes (R8) se cargan aparte: solo pesan al abrirlos.
+// Proyectos (de Facturación), Personal y RRHH (R7), Documentos, Informes y Ajustes (R8) se cargan aparte: solo pesan al abrirlos.
 const diferir = (cargar) => { let p; return () => (p ||= cargar().catch((e) => { p = null; throw e; })); };
+const cargarProyectos = diferir(() => import('./proyectos.jsx').then((m) => m.Proyectos));
 const cargarRrhh = diferir(() => import('./rrhh.jsx').then((m) => m.Rrhh));
 const cargarDocumentos = diferir(() => import('./documentos.jsx').then((m) => m.Documentos));
 const cargarInformes = diferir(() => import('./informes.jsx').then((m) => m.Informes));

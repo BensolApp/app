@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { enCampo, conModificador, paletaAbierta } from './util.js';
+import { enCampo, conModificador, paletaAbierta, trozosConEnlaces } from './util.js';
 
 // Atajos de teclado mientras el componente está montado. teclas: { 'g': fn, 'enter': fn, ... }
 export function useTeclas(teclas, deps) {
@@ -59,6 +59,9 @@ export const Kbd = ({ children }) => <kbd>{children}</kbd>;
 
 export const EnlaceDrive = ({ url, children }) => (url && /^https:\/\//.test(url)
   ? <a class="btn btn-sec" href={url} target="_blank" rel="noopener">{children}</a> : null);
+
+// Texto libre (referencias, notas) con sus direcciones https enlazadas
+export const TextoConEnlaces = ({ texto }) => trozosConEnlaces(texto).map((x) => (x.url ? <a href={x.url} target="_blank" rel="noopener">Abrir enlace</a> : x.t));
 
 // Carga: filas grises en lugar de «Cargando…» (se ve dónde va a salir el dato).
 export const Esqueleto = ({ n = 8 }) => <div class="esqueleto" role="status" aria-label="Cargando">{Array.from({ length: n }, () => <div />)}</div>;

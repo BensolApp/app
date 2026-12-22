@@ -7,7 +7,7 @@ import { supabase, leer, MARCA } from './datos.js';
 import { eur, fecha, pct } from './util.js';
 import { Esqueleto, useTeclas, Kpi, Estado } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
-import { EstadoObra } from './obra.jsx';
+import { EstadoObra, leerDescartadas, conDescartadas } from './obra.jsx';
 import { cargarCobros, resumenCobros } from './facturacion.jsx';
 
 // Las rutas de v_inicio_bandeja, llevadas a las pantallas del panel
@@ -49,7 +49,7 @@ export function Inicio({ nombre }) {
     const id = setTimeout(() => requestAnimationFrame(() => {
       leer(supabase.from('v_obra_margen').select('obra_id,numero,codigo,nombre,estado,venta_presupuestada,certificado,pendiente_certificar,ingreso_devengado,gastado,margen_devengado,margen_devengado_pct,dias_sin_coste,partidas_sin_importe')
         .eq('marca', MARCA).in('estado', ['planificada', 'en_curso']).order('numero', { ascending: false }))
-        .then((o) => vivo && setObras(o)).catch((e) => vivo && (setObras([]), setAviso('Obras: ' + e.message)));
+        .then(async (o) => { const ds = await leerDescartadas().catch((e) => { if (vivo) setAviso('Partidas descartadas: ' + e.message); return []; }); if (vivo) setObras(conDescartadas(o, ds)); }).catch((e) => vivo && (setObras([]), setAviso('Obras: ' + e.message)));
     }), 0);
     return () => { vivo = false; clearTimeout(id); };
   }, []);
