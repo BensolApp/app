@@ -81,7 +81,7 @@ export function Prevision({ p, recargarP }) {
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
       {!p && <Esqueleto n={3} />}
       {p && p.length > 0 && <Lineas titulo="Saldo previsto" alto={140} x={['Hoy', ...p.map((x) => `${x.dias} d`)]} series={[{ t: 'Firme', cls: 'g-cert', v: [hoy, ...p.map((x) => n(x.saldo_firme))] }, { t: 'Con estimados', cls: 'g-venta', v: [hoy, ...p.map((x) => n(x.saldo_previsto))] }]} />}
-      <p class="sub"><b>Firme</b>: facturas, saldos con fecha y previsiones confirmadas. <b>Con estimados</b> suma además lo que está sin confirmar.</p>
+      <p class="sub"><b>Firme</b>: cuenta todos los pagos, también los estimados, y solo los cobros con factura, con fecha acordada o confirmados. <b>Con estimados</b> suma además los cobros sin confirmar.</p>
       <p class="sub">Incluye cobros de facturas emitidas, pagos de facturas recibidas, saldos con terceros con fecha y las previsiones manuales de abajo (nóminas, alquiler, impuestos…).</p>
       {aparte.length > 0 && <div class="fuera-prevision"><p class="sub">No están en el saldo previsto:</p><div class="tarjetas">{aparte.map(([k, t]) => <Kpi key={k} e={t} v={eur(ap[k])} />)}</div></div>}
       {dup.length > 0 && <div class="aviso aviso-error" role="alert">{dup.map((x) => <div key={x.prevision_id + x.factura_id}>
