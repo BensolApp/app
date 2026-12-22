@@ -38,7 +38,7 @@ export function Inicio({ nombre }) {
     let vivo = true;
     Promise.all([
       leer(supabase.from('v_inicio_caja').select('*').eq('marca', MARCA)),
-      leer(supabase.from('v_prevision_tesoreria').select('dias,entradas,salidas,saldo_previsto').eq('marca', MARCA).eq('dias', 30)),
+      leer(supabase.from('v_prevision_tesoreria').select('dias,saldo_firme,saldo_previsto').eq('marca', MARCA).eq('dias', 30)),
       cargarCobros(),   // R6: mismas cifras que Facturación (rectificativas restan; garantía aparte)
       cargarBandeja(),
       leer(supabase.from('v_inicio_vencidos').select('sentido,n,importe').eq('marca', MARCA).eq('sentido', 'pago')),
@@ -84,9 +84,9 @@ export function Inicio({ nombre }) {
         <div class="tarjetas">
           <Kpi href="#/tesoreria/movimientos" e="Caja hoy" v={eur(caja)}
             nota={`${t.caja.length} ${t.caja.length === 1 ? 'cuenta' : 'cuentas'}${t.caja[0] && t.caja[0].saldo_fecha ? ` · saldo a ${fecha(t.caja.map((c) => c.saldo_fecha).filter(Boolean).sort()[0])}` : ''}`} />
-          <Kpi href="#/tesoreria/prevision" e="Previsión a 30 días" aviso={!!(t.prev && n(t.prev.saldo_previsto) < 0) || !!pagoVenc} falta={!!(t.prev && n(t.prev.saldo_previsto) < 0)}
-            v={t.prev ? eur(t.prev.saldo_previsto) : <span class="sub">—</span>}
-            nota={(t.prev ? `entran ${eur(t.prev.entradas)} · salen ${eur(t.prev.salidas)}` : 'Sin previsión') + (pagoVenc ? ` · ${eur(pagoVenc.importe)} en pagos vencidos` : '')} />
+          <Kpi href="#/tesoreria/prevision" e="Previsión a 30 días · firme" aviso={!!(t.prev && n(t.prev.saldo_firme) < 0) || !!pagoVenc} falta={!!(t.prev && n(t.prev.saldo_firme) < 0)}
+            v={t.prev ? eur(t.prev.saldo_firme) : <span class="sub">—</span>}
+            nota={(t.prev ? `con estimados ${eur(t.prev.saldo_previsto)}` : 'Sin previsión') + (pagoVenc ? ` · ${eur(pagoVenc.importe)} en pagos vencidos` : '')} />
           <Kpi href={vencido > 0 ? '#/facturacion/vencidos' : '#/facturacion/emitidas'} e="Pendiente de cobro" aviso={vencido > 0}
             v={t.cobrosCargados ? eur(cobro) : <span class="sub">—</span>}
             nota={!t.cobrosCargados ? 'Pendiente de cargar cobros' : (vencido > 0 ? `${eur(vencido)} vencido · ${rc.nVenc} ${rc.nVenc === 1 ? 'factura' : 'facturas'}` : `${rc.n} ${rc.n === 1 ? 'factura' : 'facturas'} · nada vencido`) + (rc.devolver > 0.005 ? ` · ${eur(rc.devolver)} a devolver` : '')} />

@@ -1078,7 +1078,7 @@ function Emitida({ c, d, m, hoja, factura, busy, hacer, cargarCond }) {
       // Previsión manual de esta certificación: ya no hace falta (contaría dos veces). Si no se puede leer, la factura ya está hecha.
       const dup = await leer(supabase.from('v_previsiones_duplicadas').select('concepto').eq('marca', MARCA).eq('tipo', 'emitida').eq('factura', `${f.serie.trim()} ${f.numero.trim()}`)).catch(() => []);
       return { fac, dup };
-    }, ({ dup }) => (rect ? 'Factura rectificativa creada.' : 'Factura creada.') + (dup.length ? ` Borra la previsión «${dup[0].concepto}» en Tesorería › Previsión: se está contando dos veces.` : ''));
+    }, ({ dup }) => (rect ? 'Factura rectificativa creada.' : 'Factura creada.') + (dup.length ? ` La previsión «${dup[0].concepto}» se está contando dos veces: enlázala a la factura en Tesorería › Previsión.` : ''));
   };
   return (
     <div class="ficha">

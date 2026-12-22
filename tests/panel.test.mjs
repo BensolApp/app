@@ -32,10 +32,12 @@ function simPanel() {
     obra_condiciones_factura: [{ obra_id: O, anticipo_importe: 0, anticipo_pct: 0, retencion_pct: 5, tipo_iva: 10, regimen_iva: 'ordinario', aviso: 'No facturar sin avisar a la dirección facultativa.', ...M }],
     v_inicio_bandeja: [{ tipo: 'facturas', titulo: 'Facturas por revisar', n: 2, desde: '2026-01-10', ruta: '#/facturas' }],
     v_inicio_caja: [{ tipo: 'empresa', saldo: 1000, saldo_fecha: '2026-01-10', ...M }],
-    v_prevision_tesoreria: [30, 60, 90].map((dias) => ({ dias, saldo_hoy: 1000, entradas: 10, salidas: 20, saldo_previsto: 990, sin_fecha_cobrar: 77, sin_fecha_pagar: 0, se_compensa: 55, ...M })),
+    v_prevision_tesoreria: [30, 60, 90].map((dias) => ({ dias, saldo_hoy: 1000, entradas: 10, salidas: 20, saldo_previsto: 990, saldo_firme: 880, sin_fecha_cobrar: 77, sin_fecha_pagar: 0, se_compensa: 55, ...M })),
     v_previsiones_duplicadas: [{ prevision_id: 'pre-1', concepto: 'Certificación de prueba', importe: 121, tipo: 'emitida', factura_id: 'fac-1', factura: 'X-001', factura_fecha: '2026-01-01', segura: true, ...M }],
-    teso_previsiones: [{ id: 'pre-1', concepto: 'Certificación de prueba', importe: 121, fecha: '2026-01-10', repetir: 'no', obra_id: O, cert_numero: 1, ...M }],
-    v_saldos_terceros: [{ id: 'sal-1', tercero: 'Tercero de prueba', concepto: 'Acuerdo', sentido: 'cobrar', pendiente: 77, vencimiento: null, situacion: 'abierto', se_compensa: false, fecha: '2026-01-01', ...M }],
+    teso_previsiones: [{ id: 'pre-1', concepto: 'Certificación de prueba', importe: 121, fecha: '2026-01-10', repetir: 'no', obra_id: O, cert_numero: 1, importe_confirmado: true, fecha_confirmada: false, estado: 'estimado', ...M }],
+    teso_terceros: [{ id: 'ter-1', nombre: 'Tercero de prueba', ...M }],
+    auditoria: [{ id: 1, tabla: 'teso_previsiones', registro_id: 'pre-1', accion: 'U', cambios: { importe: [100, 121] }, usuario: ADMIN.user_id, en: '2026-01-05T10:00:00Z', ...M }],
+    v_saldos_terceros: [{ id: 'sal-1', tercero_id: 'ter-1', importe: 77, tercero: 'Tercero de prueba', concepto: 'Acuerdo', sentido: 'cobrar', pendiente: 77, vencimiento: null, situacion: 'abierto', se_compensa: false, fecha: '2026-01-01', ...M }],
     teso_saldos_terceros: [{ id: 'sal-1', se_compensa: false, ...M }],
     v_emitida_cobro: [1, 2].map((n) => ({ factura_id: 'fac-' + n, numero: 'X-00' + n, fecha: '2026-01-0' + n, cliente_nombre: 'Cliente inventado', total: 121, cobrado: n === 1 ? 121 : 0, pendiente: n === 1 ? 0 : 121, vencimiento: '2026-02-01', obra_id: null, ...M })),
     facturas_emitidas: [1, 2].map((n) => ({ id: 'fac-' + n, estado: 'emitida', base: 100, cuota_iva: 21, tipo_iva: 21, ...M })),
@@ -89,7 +91,7 @@ const PANTALLAS = [
   ['obra-presupuesto', `#/obra/${O}/presupuesto`, ['Partida de prueba 2', 'AD/PC sin aprobación escrita 700,00 €']],
   ['proyectos', '#/facturacion/proyectos/pro-1', ['A pagar', 'Previsto, cuando se cobre la factura', 'En espera de confirmar', 'Pagado', 'Cliente inventado', 'Reparto por colaborador y factura']],
   ['emitidas', '#/facturacion/emitidas/fac-1', ['X-001', 'Proyecto de ejemplo']],
-  ['prevision', '#/tesoreria/prevision', ['Saldo documentado', 'Pendiente de justificante', 'Con lo pendiente', 'Compra de prueba', 'Falta el tique', 'Por cobrar sin fecha', 'Se compensa con trabajo', 'Ya está facturada', 'Tercero de prueba', 'sin fecha']],
+  ['prevision', '#/tesoreria/prevision', ['Saldo documentado', 'Pendiente de justificante', 'Con lo pendiente', 'Compra de prueba', 'Falta el tique', 'Por cobrar sin fecha', 'Se compensa, no es dinero', 'Ya está facturada', 'Estimado · falta la fecha', 'Con estimados', 'Firme', 'Añadir saldo', 'Tercero de prueba', 'sin fecha']],
 ];
 for (const ancho of [1440, 390]) {
   for (const [nombre, hash, pide] of PANTALLAS) {
@@ -139,13 +141,27 @@ for (const ancho of [1440, 390]) {
   await ctx.close();
 }
 
-// Saldo con tercero: marcarlo como compensado no toca el importe
-{
+// Saldos y previsiones: todo se cambia y se añade a mano, también en el móvil
+for (const ancho of [1440, 390]) {
   const sim = simPanel();
-  const { ctx, page } = await abrir(sim, 1440, '#/tesoreria/prevision');
-  await page.click('.saldos-terceros button'); await page.waitForTimeout(300);
-  const x = sim.db.teso_saldos_terceros[0];
-  ok(x.se_compensa === true && !('importe' in x), 'saldos: se marca como compensado sin tocar el importe');
+  const { ctx, page } = await abrir(sim, ancho, '#/tesoreria/prevision');
+  const S = '.saldos-terceros ';
+  await page.click(S + 'td button'); await page.check(S + 'input[type=checkbox]');
+  await page.fill(S + 'input[list]', 'Se compensa con alquiler'); await page.click(S + 'form .btn-pri'); await page.waitForTimeout(300);
+  let x = sim.db.teso_saldos_terceros[0];
+  ok(x.se_compensa === true && x.motivo_compensa === 'Se compensa con alquiler' && x.importe === 77, `saldos ${ancho}: el motivo se escribe a mano y el importe no cambia`);
+  await page.click(S + '> .acciones button'); await page.selectOption(S + 'select', 'ter-1');
+  await page.fill(S + 'input[inputmode=decimal]', '50,5'); await page.fill(S + 'input[maxlength="160"]', 'Saldo nuevo'); await page.click(S + 'form .btn-pri'); await page.waitForTimeout(300);
+  x = sim.db.teso_saldos_terceros[1];
+  ok(x && x.importe === 50.5 && x.sentido === 'cobrar' && x.se_compensa === false, `saldos ${ancho}: se añade uno nuevo`);
+  await page.click('.contab .aviso-error button:has-text("Ver previsión")');
+  await page.waitForSelector('.historial-prev'); await page.click('.historial-prev summary');
+  ok((await texto(page, '.historial-prev')).includes('100,00'), `previsión ${ancho}: se ve el valor anterior`);
+  await page.fill('.contab-prev form input[type=date]', '2026-02-02'); await page.click('.contab-prev button:has-text("Confirmar")'); await page.waitForTimeout(300);
+  x = sim.db.teso_previsiones[0];
+  ok(x.importe_confirmado && x.fecha_confirmada && x.fecha === '2026-02-02' && x.importe === 121, `previsión ${ancho}: confirmar guarda la fecha nueva y no toca el importe`);
+  await page.click('.contab .aviso-error button:has-text("Es esta factura")'); await page.waitForTimeout(300);
+  ok(sim.db.teso_previsiones[0].factura_emitida_id === 'fac-1', `previsión ${ancho}: se enlaza a su factura`);
   await ctx.close();
 }
 
