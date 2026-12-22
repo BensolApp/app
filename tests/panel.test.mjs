@@ -91,7 +91,7 @@ const PANTALLAS = [
   ['obra-presupuesto', `#/obra/${O}/presupuesto`, ['Partida de prueba 2', 'AD/PC sin aprobación escrita 700,00 €']],
   ['proyectos', '#/facturacion/proyectos/pro-1', ['A pagar', 'Previsto, cuando se cobre la factura', 'En espera de confirmar', 'Pagado', 'Cliente inventado', 'Reparto por colaborador y factura']],
   ['emitidas', '#/facturacion/emitidas/fac-1', ['X-001', 'Proyecto de ejemplo']],
-  ['prevision', '#/tesoreria/prevision', ['Saldo documentado', 'Pendiente de justificante', 'Con lo pendiente', 'Compra de prueba', 'Falta el tique', 'Por cobrar sin fecha', 'Se compensa, no es dinero', 'Ya está facturada', 'Estimado · falta la fecha', 'Con estimados', 'Firme', 'Añadir saldo', 'Tercero de prueba', 'sin fecha']],
+  ['prevision', '#/tesoreria/prevision', ['Saldo documentado', 'Pendiente de justificante', 'Con lo pendiente', 'Compra de prueba', 'Falta el tique', 'Por cobrar sin fecha', 'Se compensa, no es dinero', 'Ya está facturada', 'Estimado · falta la fecha', 'Con estimados', 'cuenta todos los pagos, también los estimados', 'Añadir saldo', 'Tercero de prueba', 'sin fecha']],
 ];
 for (const ancho of [1440, 390]) {
   for (const [nombre, hash, pide] of PANTALLAS) {
