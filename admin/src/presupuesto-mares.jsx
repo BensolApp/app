@@ -3,13 +3,14 @@
 // presupuesto_parametros (por marca: interruptor «precios provisionales», SS, IVA, mínimo, K pem/coste, validez).
 // La fórmula es la del motor (mares-app/herramientas/motor_fachada.py) y la de presupuesto_fachada_totales (SQL):
 // pu = redondeo(precio × coef) a 2 decimales (4 si < 1 €), importe = redondeo(medición × pu), SS sobre la suma,
-// mínimo de obra si lo hay, IVA sobre la base. Las partidas sin precio salen «A valorar» y no suman.
+// IVA sobre la base (el mínimo de obra es solo un aviso interno: minimo-obra.js). Las partidas sin precio salen «A valorar» y no suman.
 // El PDF (jsPDF del panel) usa los totales que devuelve presupuesto_fachada_emitir (la base manda). Con precios
 // provisionales lleva la banda en cada página; el definitivo lo bloquea la base si quedan provisionales o sin precio.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { supabase, leer, marcaActiva, puede } from './datos.js';
 import { eur, fecha, num } from './util.js';
 import { Dato, Esqueleto, Estado } from './comun.jsx';
+import { minimoNoAlcanzado } from './minimo-obra.js';
 
 const msg = (e) => (e && e.message) || String(e);
 // jsPDF del propio panel (/vendor), como el registro de EPI de Personal.
@@ -40,11 +41,9 @@ export function calcular(lineas, par, ivaPct) {
   const suma = r2(capitulos.reduce((s, c) => s + c.importe, 0));
   const ssPct = Number((par && par.ss_pct) || 0);
   const ss = r2(suma * ssPct / 100);
-  let base = r2(suma + ss), ajuste = 0;
-  const minimo = par && par.minimo_obra != null ? Number(par.minimo_obra) : null;
-  if (minimo != null && lineas.length && base < minimo) { ajuste = r2(minimo - base); base = minimo; }
+  const base = r2(suma + ss);
   const iva = r2(base * Number(ivaPct || 0) / 100);
-  return { capitulos, suma, ss_pct: ssPct, ss, minimo_obra: minimo, ajuste_minimo: ajuste, base, iva_pct: Number(ivaPct || 0), iva, total: r2(base + iva),
+  return { capitulos, suma, ss_pct: ssPct, ss, base, iva_pct: Number(ivaPct || 0), iva, total: r2(base + iva),
     lineas: lineas.length, sin_precio: lineas.filter(sinPrecio).length, precios_provisionales: !par || par.precios_provisionales !== false };
 }
 // Precio de venta desde el catálogo (MOTOR.md §1): pem × K pem, coste × K coste; el resto tal cual. Sin redondear: el
@@ -70,6 +69,7 @@ export function EditorPresupuesto({ id }) {
   const [borradas, setBorradas] = useState([]);
   const [sucias, setSucias] = useState(new Set());
   const [iva, setIva] = useState(null);
+  const [urgencia, setUrgencia] = useState(false);
   const [buscar, setBuscar] = useState('');
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
@@ -87,7 +87,7 @@ export function EditorPresupuesto({ id }) {
       const ls = await leer(supabase.from('presupuesto_lineas_fachada').select('id,capitulo,codigo,descripcion,unidad,medicion,precio,coef,tipo_precio,precio_catalogo,notas,orden')
         .eq('presupuesto_id', id).order('orden'));
       setD({ pre, op: op || null, par: par || null, cat });
-      setLineas(ls.map((l) => ({ ...l, precio: l.precio == null ? null : Number(Number(l.precio).toFixed(6)), medicion: Number(l.medicion), coef: Number(l.coef) }))); setBorradas([]); setSucias(new Set()); setIva(Number(pre.iva_pct));
+      setLineas(ls.map((l) => ({ ...l, precio: l.precio == null ? null : Number(Number(l.precio).toFixed(6)), medicion: Number(l.medicion), coef: Number(l.coef) }))); setBorradas([]); setSucias(new Set()); setIva(Number(pre.iva_pct)); setUrgencia(!!(pre.ajustes && pre.ajustes.urgencia));
     } catch (e) { setError(msg(e)); setD((x) => x || false); }
   };
   useEffect(() => { cargar(); }, [id]);
@@ -103,7 +103,8 @@ export function EditorPresupuesto({ id }) {
   if (!d.par) return <div class="aviso aviso-error" role="alert">Faltan los parámetros de presupuesto de esta marca (Comercial › Precios y ajustes).</div>;
   const { pre, op, par } = d;
   const provisional = par.precios_provisionales !== false;
-  const cambios = sucias.size + borradas.length + (iva !== Number(pre.iva_pct) ? 1 : 0);
+  const cambios = sucias.size + borradas.length + (iva !== Number(pre.iva_pct) ? 1 : 0) + (urgencia !== !!(pre.ajustes && pre.ajustes.urgencia) ? 1 : 0);
+  const minimo = minimoNoAlcanzado(t.base, t.lineas, par, urgencia);
   const marcar = (lid) => setSucias((s) => new Set(s).add(lid));
   const poner = (lid, k) => (e) => { const v = e.target.value; setLineas((ls) => ls.map((l) => (l.id === lid ? { ...l, [k]: v } : l))); marcar(lid); };
   const sig = () => (lineas.reduce((m, l) => Math.max(m, Number(l.orden) || 0), 0) + 10);
@@ -120,7 +121,7 @@ export function EditorPresupuesto({ id }) {
       if (mala) throw new Error(`Revisa la partida ${mala.codigo || mala.descripcion || 'libre'}: ${fallaLinea(mala)}.`);
       // Todo en una transacción (etapa218): si falla algo no se borra nada; si otra persona guardó antes, se avisa.
       await leer(supabase.rpc('presupuesto_fachada_guardar', { p_presupuesto: id, p_lineas: lineas.filter((l) => sucias.has(l.id)).map(limpia),
-        p_borrar: borradas, p_iva: iva, p_version: pre.updated_at }));
+        p_borrar: borradas, p_iva: iva, p_version: pre.updated_at, p_urgencia: urgencia }));
       await cargar(); setAviso('Presupuesto guardado.');
     } catch (e) { setError(msg(e)); }
     setBusy(false);
@@ -137,10 +138,11 @@ export function EditorPresupuesto({ id }) {
           <button class="btn btn-pri" disabled={busy || !lineas.length || cambios > 0} title={cambios ? 'Guarda antes los cambios' : !lineas.length ? 'Añade al menos una partida' : ''} onClick={() => setDialogo(true)}>Generar PDF</button>
         </div>
       </header>
-      {provisional && <div class="banda-provisional" role="note">PRECIOS PROVISIONALES · pendientes de aprobación de precios, coeficientes, IVA y mínimo de obra</div>}
+      {provisional && <div class="banda-provisional" role="note">PRECIOS PROVISIONALES · pendientes de aprobación de precios, coeficientes e IVA</div>}
       {error && <div class="aviso aviso-error" role="alert">{error}</div>}
       {aviso && <div class="aviso aviso-ok" role="status">{aviso}</div>}
       {t.sin_precio > 0 && <div class="aviso" role="note">{t.sin_precio} partida{t.sin_precio === 1 ? '' : 's'} sin precio: sale{t.sin_precio === 1 ? '' : 'n'} «A valorar» y no suma{t.sin_precio === 1 ? '' : 'n'}. Bloquea{t.sin_precio === 1 ? '' : 'n'} el PDF definitivo, no el provisional.</div>}
+      {minimo != null && <div class="aviso" role="note">Por debajo del mínimo {urgencia ? 'de urgencia o pequeña reparación' : 'de obra'}: {eur(t.base)} sin IVA, mínimo {eur(minimo)}{t.sin_precio ? ' (faltan partidas por valorar)' : ''}. Aviso interno: no bloquea ni sale en el PDF.</div>}
       <div class="presu-editor">
         <section class="presu-lineas">
           {edita && <div class="presu-buscar buscar-emp">
@@ -182,14 +184,14 @@ export function EditorPresupuesto({ id }) {
             {t.capitulos.map((c) => <tr><td>{c.capitulo}</td><td class="num">{eur(c.importe)}</td></tr>)}
             <tr class="total"><td>Suma de capítulos</td><td class="num">{eur(t.suma)}</td></tr>
             <tr><td>Seguridad y salud ({num(t.ss_pct)} %)</td><td class="num">{eur(t.ss)}</td></tr>
-            {t.ajuste_minimo > 0 && <tr><td>Ajuste a mínimo de obra ({eur(t.minimo_obra)})</td><td class="num">{eur(t.ajuste_minimo)}</td></tr>}
             <tr class="total"><td>Total sin IVA</td><td class="num"><b>{eur(t.base)}</b></td></tr>
             <tr><td><label class="presu-iva">IVA <select disabled={!edita || busy} value={String(iva)} onChange={(e) => setIva(Number(e.target.value))}>
               {[10, 21].map((v) => <option value={v}>{v} %</option>)}</select></label></td><td class="num">{eur(t.iva)}</td></tr>
             <tr class="total"><td><b>TOTAL</b></td><td class="num"><b>{eur(t.total)}</b></td></tr>
           </tbody></table>
           <div class="datos">
-            <Dato k="Mínimo de obra">{t.minimo_obra == null ? 'sin fijar' : eur(t.minimo_obra)}</Dato>
+            <label class="check"><input type="checkbox" checked={urgencia} disabled={!edita || busy} onChange={(e) => setUrgencia(e.target.checked)} /> Urgencia o pequeña reparación</label>
+            <Dato k="Mínimo (interno)">{(() => { const v = urgencia ? par.minimo_urgencia : par.minimo_obra; return v == null ? 'sin fijar' : eur(v); })()}</Dato>
             <Dato k="Validez">{pre.validez_dias} días</Dato>
             <Dato k="Precios">{provisional ? 'provisionales' : 'aprobados'}</Dato>
             {op && <Dato k="Oportunidad">{op.codigo} · {op.etapa.replace(/_/g, ' ')}</Dato>}
@@ -281,7 +283,7 @@ export async function pdfPresupuesto({ pre, op, t, lineas, provisional }) {
       doc.text('PRECIOS PROVISIONALES', X0 + (X1 - X0) / 2, y + 5.4, { align: 'center', charSpace: 0.6 });
       y += 11;
       color(C.mares); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5);
-      doc.text('Importes orientativos pendientes de aprobación de precios, coeficientes, IVA y mínimo de obra. No es una oferta vinculante.', X0, y);
+      doc.text('Importes orientativos pendientes de aprobación de precios, coeficientes e IVA. No es una oferta vinculante.', X0, y);
       y += 4;
     }
     return y + 2;
@@ -352,7 +354,6 @@ export async function pdfPresupuesto({ pre, op, t, lineas, provisional }) {
   enTabla = false;
   const filas = [...(t.capitulos || []).map((c) => [c.capitulo, eu(c.importe)]), ['Suma de capítulos', eu(t.suma)],
     [`Seguridad y salud (${e2(t.ss_pct).replace(',00', '')} %)`, eu(t.ss)],
-    ...(Number(t.ajuste_minimo) > 0 ? [[`Ajuste a mínimo de obra (${eu(t.minimo_obra)})`, eu(t.ajuste_minimo)]] : []),
     ['Total sin IVA', eu(t.base)], [`IVA ${e2(t.iva_pct).replace(',00', '')} %`, eu(t.iva)]];
   salto(filas.length * 5.2 + 22);
   y += 2;
@@ -392,14 +393,14 @@ export function PreciosAjustes() {
   const cargar = async () => {
     try {
       const [p] = await leer(supabase.from('presupuesto_parametros').select('*').eq('marca', marcaActiva()));
-      setPar(p || false); setF(p ? { ...p, minimo_obra: p.minimo_obra ?? '' } : null);
+      setPar(p || false); setF(p ? { ...p, minimo_obra: p.minimo_obra ?? '', minimo_urgencia: p.minimo_urgencia ?? '' } : null);
       setCat(await leer(supabase.from('presupuesto_catalogo').select('id,codigo,capitulo,descripcion,unidad,precio,tipo_precio,fuente,activo,orden').eq('marca', marcaActiva()).order('orden')));
     } catch (e) { setError(msg(e)); }
   };
   useEffect(() => { cargar(); }, []);
   if (par === null || cat === null) return error ? <div class="aviso aviso-error" role="alert">{error}</div> : <Esqueleto n={10} />;
   const p = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
-  const CAMPOS_PAR = ['precios_provisionales', 'ss_pct', 'iva_pct', 'minimo_obra', 'k_pem', 'k_coste', 'validez_dias'];
+  const CAMPOS_PAR = ['precios_provisionales', 'ss_pct', 'iva_pct', 'minimo_obra', 'minimo_urgencia', 'k_pem', 'k_coste', 'validez_dias'];
   const cambios = par ? Object.fromEntries(CAMPOS_PAR.filter((k) => String(f[k] ?? '') !== String(par[k] ?? ''))
     .map((k) => [k, k === 'precios_provisionales' ? f[k] : f[k] === '' ? null : Number(f[k])])) : {};
   const guardar = async () => {
@@ -421,11 +422,12 @@ export function PreciosAjustes() {
       {!par ? <div class="aviso aviso-error">Esta marca no tiene parámetros de presupuesto.</div> : <section class="detalle presu-ajustes">
         {f.precios_provisionales && <div class="banda-provisional" role="note">PRECIOS PROVISIONALES</div>}
         <label class="check interruptor"><input type="checkbox" checked={!!f.precios_provisionales} onChange={p('precios_provisionales')} />
-          <span><b>Precios provisionales</b> · banda en pantalla y en el PDF; el PDF definitivo queda bloqueado. Apagar solo cuando estén fijados precios, coeficientes, IVA y mínimo de obra.</span></label>
+          <span><b>Precios provisionales</b> · banda en pantalla y en el PDF; el PDF definitivo queda bloqueado. Apagar solo cuando estén fijados precios, coeficientes e IVA.</span></label>
         <div class="presu-par">
           <label class="campo"><span class="etq">Seguridad y salud (%)</span><input type="number" step="0.01" min="0" value={f.ss_pct} onInput={p('ss_pct')} /></label>
           <label class="campo"><span class="etq">IVA por defecto</span><select value={String(Number(f.iva_pct))} onChange={p('iva_pct')}><option value="10">10 %</option><option value="21">21 %</option></select></label>
-          <label class="campo"><span class="etq">Mínimo de obra (€, vacío = sin mínimo)</span><input type="number" step="0.01" min="0" value={f.minimo_obra} onInput={p('minimo_obra')} /></label>
+          <label class="campo"><span class="etq">Aviso de mínimo de obra (€ sin IVA, vacío = sin aviso)</span><input type="number" step="0.01" min="0" value={f.minimo_obra} onInput={p('minimo_obra')} /></label>
+          <label class="campo"><span class="etq">Aviso de mínimo en urgencias (€ sin IVA)</span><input type="number" step="0.01" min="0" value={f.minimo_urgencia} onInput={p('minimo_urgencia')} /></label>
           <label class="campo"><span class="etq">K precio PEM → venta</span><input type="number" step="0.0001" min="0.01" value={f.k_pem} onInput={p('k_pem')} /></label>
           <label class="campo"><span class="etq">K precio coste → venta</span><input type="number" step="0.0001" min="0.01" value={f.k_coste} onInput={p('k_coste')} /></label>
           <label class="campo"><span class="etq">Validez (días)</span><input type="number" step="1" min="1" value={f.validez_dias} onInput={p('validez_dias')} /></label>
