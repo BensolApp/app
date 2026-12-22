@@ -52,13 +52,13 @@ await prueba('Antes de las 18:30 no avisa', { ahora: M('18:20'), fichajes: [abie
   ok(await page.locator('#sin-salida').count() === 0, 'a las 18:20 no hay aviso');
 });
 await prueba('Pasadas las 18:30 avisa al encargado y ficha a todos a la hora que diga',
-  { ahora: M('19:00'), fichajes: [abierto(DOS, M('08:00')), abierto(TRES, M('08:30')), abierto(CUATRO, M('18:40'))] }, async (page, sim) => {
+  { ahora: M('21:00'), fichajes: [abierto(DOS, M('08:00')), abierto(TRES, M('08:30')), abierto(CUATRO, M('18:40'))] }, async (page, sim) => {
     const t = await page.locator('#sin-salida').innerText();
     ok(/2 personas/i.test(t) && t.includes(DOS.nombre) && t.includes(TRES.nombre) && !t.includes(CUATRO.nombre), 'avisa de los 2 que siguen dentro (no de quien entró a las 18:40)');
     await page.click('#sin-salida button');
     ok(await page.locator('#cuadrilla-lista input:checked').count() === 2, 'abre la lista con los 2 marcados');
     await page.click('[data-a="cuadrillaFichar"]');
-    ok(/¿A qué hora salisteis\?/i.test(await page.locator('.sheet').innerText()), 'más de 10 h: pregunta la hora');
+    ok(/¿A qué hora salisteis\?/i.test(await page.locator('.sheet').innerText()), 'más de 12 h: pregunta la hora');
     await page.fill('[data-f="salidaHora"]', '08:15');
     await page.click('[data-a="salidaConHora"]');
     ok(/no valen para/.test(await page.locator('.sheet [role="alert"]').innerText()) && !(await cola(page)).length, 'una hora que no cuadra con todos se rechaza y no se ficha nada');
@@ -77,21 +77,21 @@ await prueba('Olvidado del día anterior', { ahora: M('09:00', 22), fichajes: [a
   await esperar(() => fila(sim, DOS).salida, 15000);
   ok(fila(sim, DOS).salida === M('17:30').toISOString(), 'la salida queda en el día de la entrada (' + fila(sim, DOS).salida + ')');
 });
-await prueba('Más de 3 días: la hora la pone Administración', { ahora: M('19:00', 21), fichajes: [abierto(DOS, M('08:00', 17))] }, async (page) => {
+await prueba('Más de 3 días: la hora la pone Administración', { ahora: M('21:00', 21), fichajes: [abierto(DOS, M('08:00', 17))] }, async (page) => {
   await page.click(boton(DOS));
   await page.fill('[data-f="salidaHora"]', '17:30');
   await page.click('[data-a="salidaConHora"]');
   ok(/Administración/.test(await page.locator('.sheet [role="alert"]').innerText()) && !(await cola(page)).length, 'lo dice y no manda una hora que el servidor cambiaría');
 });
-await prueba('Más de 10 h con «Ahora» (la propia)', { ahora: M('19:00'), fichajes: [abierto(JEFE, M('08:00'))] }, async (page, sim) => {
+await prueba('Más de 12 h con «Ahora» (la propia)', { ahora: M('21:00'), fichajes: [abierto(JEFE, M('08:00'))] }, async (page, sim) => {
   await page.click('.semaforo ' + boton(JEFE));
   ok(!(await cola(page)).length, 'pregunta antes de fichar');
   await page.click('[data-a="salidaAhora"]');
   await page.click('[data-a="gf_geoAhoraNo"]');   // comunicación de geolocalización, sin firmar en la simulación
   await esperar(() => fila(sim, JEFE).salida, 20000);
-  ok(Math.abs(Date.parse(fila(sim, JEFE).salida) - M('19:00')) < 60000 && !fila(sim, JEFE).salida_diferida, 'salida a la hora de ahora (' + fila(sim, JEFE).salida + (fila(sim, JEFE).salida_diferida ? ', diferida' : '') + ')');
+  ok(Math.abs(Date.parse(fila(sim, JEFE).salida) - M('21:00')) < 60000 && !fila(sim, JEFE).salida_diferida, 'salida a la hora de ahora (' + fila(sim, JEFE).salida + (fila(sim, JEFE).salida_diferida ? ', diferida' : '') + ')');
 });
-await prueba('Más de 10 h con hora (la propia, pasando por el aviso de geolocalización)', { ahora: M('19:00'), fichajes: [abierto(JEFE, M('08:00'))] }, async (page, sim) => {
+await prueba('Más de 12 h con hora (la propia, pasando por el aviso de geolocalización)', { ahora: M('21:00'), fichajes: [abierto(JEFE, M('08:00'))] }, async (page, sim) => {
   await page.click('.semaforo ' + boton(JEFE));
   await page.fill('[data-f="salidaHora"]', '18:00');
   await page.click('[data-a="salidaConHora"]');
@@ -99,9 +99,9 @@ await prueba('Más de 10 h con hora (la propia, pasando por el aviso de geolocal
   await esperar(() => fila(sim, JEFE).salida, 20000);
   ok(fila(sim, JEFE).salida === M('18:00').toISOString(), 'la hora indicada no se pierde por el camino (' + fila(sim, JEFE).salida + ')');
 });
-await prueba('Jornada normal: sin preguntas', { ahora: M('17:00'), fichajes: [abierto(DOS, M('08:00'))] }, async (page) => {
+await prueba('Jornada normal: sin preguntas', { ahora: M('18:00'), fichajes: [abierto(DOS, M('06:55'))] }, async (page) => {
   await page.click(boton(DOS));
-  ok((await cola(page)).length === 1 && await page.locator('[data-a="salidaAhora"]').count() === 0, 'a las 9 h se ficha en un toque, como siempre');
+  ok((await cola(page)).length === 1 && await page.locator('[data-a="salidaAhora"]').count() === 0, 'a las 11 h (jornada larga de obra) se ficha en un toque, como siempre');
 });
 await prueba('Salida a menos de 2 minutos: propia, por otro y cuadrilla',
   { ahora: M('08:01'), fichajes: [abierto(JEFE, M('08:00')), abierto(DOS, M('08:00')), abierto(TRES, M('07:50')), abierto(CUATRO, M('07:50'))] }, async (page, sim) => {
@@ -125,7 +125,7 @@ await prueba('Salida a menos de 2 minutos: propia, por otro y cuadrilla',
     ok(await esperar(() => fila(sim, DOS).salida && fila(sim, TRES).salida, 15000) && !fila(sim, CUATRO).salida, 'al confirmar se fichan los 2 marcados');
   });
 const ADMIN = { ...EMP, rol: 'admin' };
-await prueba('Administración: hora exacta y confirmación', { ahora: M('19:00'), emp: ADMIN, fichajes: [abierto(DOS, M('08:00')), abierto(TRES, M('18:59'))] }, async (page, sim) => {
+await prueba('Administración: hora exacta y confirmación', { ahora: M('21:00'), emp: ADMIN, fichajes: [abierto(DOS, M('08:00')), abierto(TRES, M('20:59'))] }, async (page, sim) => {
   await page.click(boton(TRES, 'adminFichar'));
   ok(/hace menos de 2 minutos/.test(await page.locator('.sheet').innerText()), 'menos de 2 minutos: pide confirmar');
   await page.click('[data-a="salidaNo"]');
@@ -133,9 +133,9 @@ await prueba('Administración: hora exacta y confirmación', { ahora: M('19:00')
   await page.fill('[data-f="salidaHora"]', '18:00');
   await page.click('[data-a="salidaConHora"]');
   await esperar(() => fila(sim, DOS).salida, 15000);
-  ok(fila(sim, DOS).salida === M('18:00').toISOString(), 'más de 10 h: guarda la hora indicada (' + fila(sim, DOS).salida + ')');
+  ok(fila(sim, DOS).salida === M('18:00').toISOString(), 'más de 12 h: guarda la hora indicada (' + fila(sim, DOS).salida + ')');
 });
-await prueba('Operario: sin aviso del equipo', { ahora: M('19:00'), emp: DOS, fichajes: [abierto(DOS, M('08:30')), abierto(TRES, M('08:30'))] }, async (page) => {
+await prueba('Operario: sin aviso del equipo', { ahora: M('21:00'), emp: DOS, fichajes: [abierto(DOS, M('08:30')), abierto(TRES, M('08:30'))] }, async (page) => {
   ok(await page.locator('#sin-salida').count() === 0, 'el aviso es solo del encargado');
 });
 

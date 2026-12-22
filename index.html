@@ -3547,12 +3547,12 @@ A.pedirFichaje = (userId) => {
 
 /* --- Salidas dudosas (dic-2026) ---
    Antes de fichar una salida: si la entrada es de hace menos de 2 minutos se
-   pide confirmar (toque sin querer); si hace más de 10 h, se pregunta a qué hora
+   pide confirmar (toque sin querer); si hace más de 12 h, se pregunta a qué hora
    fue (salida olvidada). `seguir(horas)` recibe { userId: ISO } con la hora
    indicada, o {} si es «Ahora». Esa hora viaja como un fichaje diferido: el
    servidor la respeta si es posterior a la entrada y de las últimas 72 h. --- */
 const HORA_SALIDA = '18:30';   // hora habitual de salida (Europe/Madrid)
-const SALIDA_CORTA_MS = 2 * 60000, SALIDA_LARGA_MS = 10 * 3600000, SALIDA_TOPE_MS = 72 * 3600000;
+const SALIDA_CORTA_MS = 2 * 60000, SALIDA_LARGA_MS = 12 * 3600000, SALIDA_TOPE_MS = 72 * 3600000;
 function revisarSalida(ids, seguir, volver) {
   const abiertos = ids.map((id) => ({ id, entrada: (fichajeAbierto(id) || {}).entrada })).filter((x) => x.entrada);
   const hace = (x) => Date.now() - Date.parse(x.entrada);
@@ -3595,7 +3595,7 @@ function salidaDudaHTML(s) {
   </div></div>`;
   return `<div class="sheet"><div>
     <div style="font:600 25px/1.15 var(--cond)">¿A qué hora salisteis?</div>
-    <div class="sub" style="margin-top:8px">Han pasado más de 10 horas desde la entrada.</div>${filas}
+    <div class="sub" style="margin-top:8px">Han pasado más de 12 horas desde la entrada.</div>${filas}
     ${s.abiertos.length > s.filas.length ? `<div class="sub" style="margin-top:6px">La hora se pone a las ${s.abiertos.length} personas marcadas.</div>` : ''}
     <input class="inp" type="time" data-f="salidaHora" value="${esc(s.hora)}" aria-label="Hora de salida" style="margin-top:14px;font-size:22px">
     ${s.err ? `<div class="sub" role="alert" style="margin-top:8px;color:var(--rojo)">${esc(s.err)}</div>` : ''}
