@@ -20,10 +20,19 @@
 // sql/etapa2_seguridad.sql (mismo criterio en los dos sitios).
 
 import { supabase } from './supabase-client.js';
+import { leerTodo } from './paginar.js';
 
 function unwrap({ data, error }) {
   if (error) throw new Error(error.message);
   return data;
+}
+// Lista completa por páginas (el servidor corta en 1.000 filas sin avisar), con el error como en unwrap.
+const leer = (q) => leerTodo(q).catch((e) => { throw new Error(e.message); });
+// Líneas sin orden propio (nacen juntas y no hay columna que lo guarde): si caben en una
+// página, tal como las da el servidor, igual que siempre; si no, por páginas con orden estable.
+async function leerLineas(q, creado) {
+  const filas = unwrap(await q()) || [];
+  return filas.length < 1000 ? filas : leer(() => q().order(creado).order('id'));
 }
 
 /* ---------------- empleados ---------------- */
@@ -237,7 +246,7 @@ export async function presupuestoObra(obraId) {
 }
 /** El reparto de los partes de una obra (con fecha y estado del parte). */
 export async function repartoObra(obraId) {
-  return unwrap(await supabase.from('parte_reparto').select('*, parte:partes!inner(obra_id, fecha, estado, zona_ejecucion)').eq('parte.obra_id', obraId)) || [];
+  return leerLineas(() => supabase.from('parte_reparto').select('*, parte:partes!inner(obra_id, fecha, estado, zona_ejecucion)').eq('parte.obra_id', obraId), 'created_at');
 }
 export async function guardarRepartoParte(parteId, filas) {
   const rows = filas.map((f) => ({ ...f, parte_id: parteId }));
@@ -504,9 +513,10 @@ export async function fichajesDelDia(dia) {
 // Todos los fichajes visibles para el usuario (RLS los acota). `desde` opcional
 // (ISO) para limitar el rango.
 export async function listarFichajes(desde) {
-  let q = supabase.from('fichajes').select('*').order('entrada', { ascending: true });
-  if (desde) q = q.gte('entrada', desde);
-  return unwrap(await q);
+  return leer(() => {
+    const q = supabase.from('fichajes').select('*').order('entrada', { ascending: true }).order('id');
+    return desde ? q.gte('entrada', desde) : q;
+  });
 }
 
 // Realtime: escucha altas/cambios en fichajes. cb(payload).
@@ -522,12 +532,14 @@ export function escucharFichajes(cb) {
 /* ---------------- partes ---------------- */
 
 export async function listarPartes(obraId, desde) {
-  let q = supabase.from('partes').select('*').order('creado_en', { ascending: false });
-  if (obraId) q = q.eq('obra_id', obraId);
-  // `desde` acota a los últimos meses: la app no necesita el historial entero
-  // para pintar la pantalla de partes, y bajarlo cada vez no escala.
-  if (desde) q = q.gte('fecha', desde);
-  return unwrap(await q);
+  return leer(() => {
+    let q = supabase.from('partes').select('*').order('creado_en', { ascending: false }).order('id');
+    if (obraId) q = q.eq('obra_id', obraId);
+    // `desde` acota a los últimos meses: la app no necesita el historial entero
+    // para pintar la pantalla de partes, y bajarlo cada vez no escala.
+    if (desde) q = q.gte('fecha', desde);
+    return q;
+  });
 }
 
 // Las tablas que cuelgan del parte aceptan un id o una lista: así se piden solo
@@ -594,11 +606,11 @@ export async function guardarMaterialesParte(parteId, filas) {
 
 // Lectura de líneas de horas/materiales. Sin parteId, todas las visibles (RLS).
 export async function listarHorasPartes(parteId) {
-  return unwrap(await acotarPorParte(supabase.from('parte_horas').select('*'), parteId));
+  return leerLineas(() => acotarPorParte(supabase.from('parte_horas').select('*'), parteId), 'creado_en');
 }
 
 export async function listarMaterialesPartes(parteId) {
-  return unwrap(await acotarPorParte(supabase.from('parte_materiales').select(COLS_PARTE_MATERIALES), parteId));
+  return leerLineas(() => acotarPorParte(supabase.from('parte_materiales').select(COLS_PARTE_MATERIALES), parteId), 'creado_en');
 }
 
 /* ---------------- adjuntos de partes (fotos) ---------------- */
@@ -669,8 +681,8 @@ export async function subirAdjunto(parteId, adj) {
 
 // Filas de adjuntos visibles (RLS las acota). Sin parteId, todas.
 export async function listarAdjuntosPartes(parteId) {
-  return unwrap(await acotarPorParte(
-    supabase.from('parte_adjuntos').select('*').order('creado_en', { ascending: true }), parteId));
+  return leer(() => acotarPorParte(
+    supabase.from('parte_adjuntos').select('*').order('creado_en', { ascending: true }).order('id'), parteId));
 }
 
 // Enlaces temporales para mirar las fotos. Una hora por defecto: suficiente
@@ -1025,13 +1037,15 @@ export async function presenciaDiaria(fecha) {
 
 // Líneas de imputación. RLS acota: jefe/admin ven todas; el empleado, las suyas.
 export async function listarImputaciones({ fecha, desde, empleadoId } = {}) {
-  let q = supabase.from('imputaciones').select('*')
-    .order('empleado_id', { ascending: true })
-    .order('categoria', { ascending: true });
-  if (fecha) q = q.eq('fecha', fecha);
-  else if (desde) q = q.gte('fecha', desde);
-  if (empleadoId) q = q.eq('empleado_id', empleadoId);
-  return unwrap(await q);
+  return leer(() => {
+    let q = supabase.from('imputaciones').select('*')
+      .order('empleado_id', { ascending: true })
+      .order('categoria', { ascending: true }).order('id');
+    if (fecha) q = q.eq('fecha', fecha);
+    else if (desde) q = q.gte('fecha', desde);
+    if (empleadoId) q = q.eq('empleado_id', empleadoId);
+    return q;
+  });
 }
 
 // Propuesta automática desde los fichajes (solo jefe/admin; valida en el servidor).
