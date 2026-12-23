@@ -3857,8 +3857,9 @@ async function encolarFotosParte(parteId, d, fotos, enviar) {
 // de subir la primera y cada una sale cuando el servidor la confirma: si se cierra la
 // app a medias, la cola sigue con las que falten al volver a abrir.
 // Devuelve las pendientes (se reintentan solas) y las que el servidor no aceptó.
+// trasEncolar: lo que hay que hacer con las fotos ya a salvo y antes de subirlas.
 let subiendoFotosDe = null;   // la cola no toca este parte mientras tanto
-async function subirFotosParte(parteId, d, enviar) {
+async function subirFotosParte(parteId, d, enviar, trasEncolar) {
   const pendientes = [], rechazadas = [];
   let motivo = '', enCola = false;
   if ((d.adjuntos || []).length) {
@@ -3867,6 +3868,7 @@ async function subirFotosParte(parteId, d, enviar) {
     try {
       enCola = await encolarFotosParte(parteId, d, d.adjuntos, enviar);
       if (enCola) { d.enCola = true; if (!d.editar) limpiarBorradorParte(); }
+      if (trasEncolar) await trasEncolar();
       for (const adj of d.adjuntos) {
         // Foto que se estaba preparando al pulsar Guardar: también a la cola antes de subir.
         if (!adj.uid) { ponerUidFotos([adj]); if (enCola) await encolarFotosParte(parteId, d, [adj], enviar); }
@@ -3882,7 +3884,7 @@ async function subirFotosParte(parteId, d, enviar) {
     } catch (e) { registrarError('subirFotosParte', e); } finally { subiendoFotosDe = null; }
     await refrescarColaPartes();
     if (V.colaPartes.some((x) => x.id === parteId)) programarPartes(intentosPartes = 1);
-  }
+  } else if (trasEncolar) await trasEncolar();
   return { pendientes, rechazadas, motivo, enCola };
 }
 let reintentoPartes = null, intentosPartes = 0;
@@ -6617,12 +6619,15 @@ A.guardarEdicionParte = async () => {
     return;
   }
   // Las fotos, como al crear: si alguna falla, la corrección queda guardada igual.
-  // Primero las nuevas: así quedan en la cola del móvil antes que nada.
-  const { pendientes: fallidas, rechazadas, motivo: motivoFotos, enCola } = await subirFotosParte(ed.id, d, false);
+  // Las nuevas, a la cola del móvil; después se borran las quitadas y al final se sube.
+  const sinBorrar = []; let motivoBorrar = '';
+  const { pendientes: fallidas, rechazadas, motivo: motivoFotos, enCola } = await subirFotosParte(ed.id, d, false, async () => {
+    for (const a of quitadas) { try { await Bensol.db.borrarAdjunto(a.id, a.ruta); } catch (err) { sinBorrar.push(a.nombre); motivoBorrar = motivoBorrar || msgError(err); } }
+  });
   const fotosEnCola = enCola && fallidas.length > 0;
   const fallos = (fotosEnCola ? rechazadas : rechazadas.concat(fallidas)).map((a) => a.nombre);
-  let motivo = motivoFotos || (fallos.length ? 'sin conexión' : '');
-  for (const a of quitadas) { try { await Bensol.db.borrarAdjunto(a.id, a.ruta); } catch (err) { fallos.push(a.nombre); motivo = motivo || msgError(err); } }
+  const motivo = motivoFotos || (fallos.length ? 'sin conexión' : motivoBorrar);
+  fallos.push(...sinBorrar);
   V.parteBusy = false; V.draft = null;
   try { await sincronizarPartes(); } catch (_) {}
   V.view = ed.volver || 'partes'; render();

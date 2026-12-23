@@ -277,8 +277,7 @@ for (const cerrar of [false, true]) {
   ok(nuevas().map((a) => a.nombre).sort().join() === esperados(5, 'png') && sim.db.storage.length === 5, caso + ': llegan las 5 nuevas, ninguna repetida (' + nuevas().length + ' filas, ' + sim.db.storage.length + ' archivos)');
   ok(parte.descripcion === 'Texto corregido', caso + ': la corrección del texto está guardada');
   const viejas = sim.db.parte_adjuntos.filter((a) => a.nombre.startsWith('vieja')).map((a) => a.nombre).join();
-  if (cerrar) console.log('  [dato] fotos antiguas en el servidor tras el cierre: ' + viejas + ' (se quitó vieja1)');
-  else ok(viejas === 'vieja2.png', caso + ': la foto quitada se borra y la otra sigue (' + viejas + ')');
+  ok(viejas === 'vieja2.png', caso + ': la foto quitada se borra y la otra sigue (' + viejas + ')');
   ok(!(await fin.locator('#cartel-cola').count()), caso + ': cola vacía');
   await ctx.close();
 }
