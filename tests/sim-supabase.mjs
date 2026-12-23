@@ -53,6 +53,7 @@ export function crearSim() {
           if (x.esperar) await new Promise((ok) => setTimeout(ok, x.esperar));
           if (x.abortar) return route.abort('failed').catch(() => {});
           if (x.procesar) atender(sim, r);   // el servidor lo hace, pero la respuesta se pierde
+          if (x.colgar) return;   // la respuesta no llega nunca (la app se cierra antes)
           return route.fulfill({ status: x.status, headers: { ...cors(), 'content-type': x.tipo || 'application/json' }, body: x.body ?? JSON.stringify({ message: 'error ' + x.status, code: String(x.status) }) }).catch(() => {});
         }
       }

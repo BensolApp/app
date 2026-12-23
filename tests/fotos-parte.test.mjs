@@ -1,5 +1,6 @@
 // Prueba de navegador: fotos de un parte hecho CON red que no suben (S8 · MEM-021).
 // La foto que falla queda en la cola del móvil y se reintenta sola, sin duplicar.
+// También: cerrar la app a mitad de la subida, y el borrador con 15 fotos o más.
 // Uso: node tests/fotos-parte.test.mjs [raíz de la app]   (Supabase simulado: no toca el servidor real)
 import { chromium } from 'playwright';
 import path from 'node:path';
@@ -17,16 +18,25 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const OBRA = { id: '00000000-0000-4000-9000-000000000001', nombre: 'Obra de prueba', cliente: 'Cliente', direccion: 'Calle 1', marca: 'BENSOL', estado: 'activa', creado_en: new Date().toISOString() };
 const esSubida = (r) => r.metodo === 'POST' && r.ruta.startsWith('/storage/v1/object/');
 
-async function abrir(sim) {
+async function abrir(sim, cuota) {
   const ctx = await nav.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 900 } });
   await sim.instalar(ctx);
   await ctx.addInitScript((s) => { if (!localStorage.getItem('bensol_auth')) localStorage.setItem('bensol_auth', JSON.stringify(s)); }, sesionFalsa());
+  return { ctx, page: await abrirPagina(ctx, cuota) };
+}
+async function abrirPagina(ctx, cuota) {
   const page = await ctx.newPage();
+  // Antes de cargar la app: el navegador recuerda la cuota desde el primer uso.
+  if (cuota) await (await ctx.newCDPSession(page)).send('Storage.overrideQuotaForOrigin', { origin: new URL(app.url).origin, quotaSize: cuota });
+  await page.addInitScript(() => {   // guarda todos los avisos que salen, aunque duren poco
+    window.__avisos = [];
+    new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { const t = n.textContent || ''; if (t && t.length < 400) window.__avisos.push(t); }))).observe(document, { childList: true, subtree: true });
+  });
   page.on('pageerror', (e) => console.log('  [error de página]', e.message));
   await page.goto(app.url);
-  await page.waitForSelector('[data-a="pedirFichaje"]', { timeout: 15000 });
+  await page.waitForSelector('[data-a="pedirFichaje"], .adj.row', { timeout: 15000 });   // inicio, o el parte a medias recuperado
   await page.waitForTimeout(1000);
-  return { ctx, page };
+  return page;
 }
 // Lanza una acción de la app como si se tocara un botón con data-a.
 const accion = (page, a, datos = {}) => page.evaluate(([a, datos]) => {
@@ -72,6 +82,162 @@ async function hacerParteConFotos(page, n) {
   const subio = await esperar(() => sim.db.parte_adjuntos.length >= 1, 60000);
   await page.waitForTimeout(3000);
   ok(subio && sim.db.parte_adjuntos.length === 1 && sim.db.storage.length === 1, 'respuesta perdida: 1 archivo y 1 fila (' + sim.db.storage.length + ' / ' + sim.db.parte_adjuntos.length + ')');
+  await ctx.close();
+}
+
+// Fotos con ruido, del tamaño de una foto real ya comprimida: 15 no caben en localStorage.
+async function fotosGrandes(n) {
+  const p = await nav.newPage();
+  const urls = await p.evaluate((n) => Array.from({ length: n }, () => {
+    const c = document.createElement('canvas'); c.width = 1100; c.height = 825;
+    const x = c.getContext('2d'), im = x.createImageData(1100, 825);
+    for (let i = 0; i < im.data.length; i += 4) { const v = 90 + Math.random() * 90; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; }
+    x.putImageData(im, 0, 0); return c.toDataURL('image/jpeg', 0.8);
+  }), n);
+  await p.close();
+  return urls.map((u, i) => ({ name: 'foto' + (i + 1) + '.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(u.split(',')[1], 'base64') }));
+}
+const pequenas = (n) => Array.from({ length: n }, (_, i) => ({ name: 'foto' + (i + 1) + '.png', mimeType: 'image/png', buffer: PNG }));
+async function parteConFotos(page, fotos) {
+  await accion(page, 'nuevoParte', { id: OBRA.id });
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), accion(page, 'pedirArchivo', { galeria: '1' })]);
+  await fc.setFiles(fotos);
+  return esperar(async () => await page.locator('.adj.row').count() === fotos.length, 30000);
+}
+// Mata el proceso de la página, como hace el móvil: sin pagehide ni nada que se ejecute al salir.
+async function matar(page) {
+  const caida = page.waitForEvent('crash', { timeout: 10000 }).catch(() => console.log('  [no se pudo matar: se cierra sin más]'));
+  page.context().newCDPSession(page).then((c) => c.send('Page.crash')).catch(() => {});
+  await caida; await page.close().catch(() => {});
+}
+const nombres = (sim) => sim.db.parte_adjuntos.map((a) => a.nombre).sort().join();
+const esperados = (n, ext) => Array.from({ length: n }, (_, i) => 'foto' + (i + 1) + '.' + ext).sort().join();
+const esFila = (r) => r.metodo === 'POST' && r.ruta === '/rest/v1/parte_adjuntos';
+
+// 3) La app se cierra a mitad de la subida de 15 fotos: al abrirla suben las que faltan.
+//    El corte cae: antes de subir la 13.ª; con la 8.ª subida pero sin su fila; con la fila puesta y sin respuesta.
+for (const [caso, en, regla] of [
+  ['cerrar con 12 de 15 subidas', 13, (r) => esSubida(r) && { colgar: true }],
+  ['corte entre el archivo y su fila', 8, (r) => esFila(r) && { colgar: true }],
+  ['corte entre la fila y la confirmación', 8, (r) => esFila(r) && { procesar: true, colgar: true }],
+]) {
+  const sim = crearSim(); sim.db.obras.push({ ...OBRA });
+  const { ctx, page } = await abrir(sim);
+  let n = 0, cortado = false, activa = true;
+  sim.fallos.push((r) => { const x = activa && regla(r); if (!x) return null; if (++n !== en) return null; cortado = true; return x; });
+  ok(await parteConFotos(page, pequenas(15)), caso + ': 15 fotos puestas en el parte');
+  await accion(page, 'guardarEnviar', { enviar: '' });
+  await esperar(() => cortado, 30000);
+  await page.waitForTimeout(300);
+  const antes = sim.db.parte_adjuntos.length;
+  await matar(page); activa = false;
+  const p2 = await abrirPagina(ctx);
+  await esperar(() => sim.db.parte_adjuntos.length >= 15, 20000);
+  await p2.waitForTimeout(4000);
+  ok(cortado && nombres(sim) === esperados(15, 'png'), caso + ': llegan las 15, ninguna repetida (' + antes + ' al cerrar, ' + sim.db.parte_adjuntos.length + ' al final)');
+  ok(sim.db.storage.length === 15 && sim.db.partes.length === 1, caso + ': 15 archivos y 1 parte (' + sim.db.storage.length + ' / ' + sim.db.partes.length + ')');
+  ok(!(await p2.locator('#cartel-cola').count()) && !(await p2.locator('.adj.row').count()), caso + ': cola vacía y sin borrador que reenviar');
+  await ctx.close();
+}
+
+// 4) El borrador del parte guarda 15 y 20 fotos y las recupera al volver a abrir.
+for (const num of [15, 20]) {
+  const sim = crearSim(); sim.db.obras.push({ ...OBRA });
+  const { ctx, page } = await abrir(sim);
+  const fotos = await fotosGrandes(num);
+  ok(await parteConFotos(page, fotos), 'borrador: ' + num + ' fotos puestas (' + Math.round(fotos[0].buffer.length / 1024) + ' KB cada una)');
+  await page.waitForTimeout(3000);
+  ok(!(await page.evaluate(() => window.__avisos.some((t) => /No queda espacio/.test(t)))), 'borrador: ' + num + ' fotos sin aviso de espacio');
+  await matar(page);
+  const p2 = await abrirPagina(ctx);
+  await esperar(async () => await p2.locator('.adj.row').count() === num, 10000);
+  const hay = await p2.locator('.adj.row').count();
+  ok(hay === num, 'borrador: se recuperan ' + hay + ' de ' + num);
+  await accion(p2, 'guardarEnviar', { enviar: '' });
+  await esperar(() => sim.db.parte_adjuntos.length >= num, 30000);
+  ok(nombres(sim) === esperados(num, 'jpg') && sim.db.parte_adjuntos.every((a) => a.bytes > 100000), 'borrador recuperado: se envía con sus ' + num + ' fotos enteras (' + sim.db.parte_adjuntos.length + ')');
+  await esperar(async () => !(await p2.locator('.adj.row').count()), 10000);
+  const restos = await p2.evaluate(() => new Promise((res) => { const r = indexedDB.open('bensol-sin-red'); r.onsuccess = () => { const g = r.result.transaction('copia').objectStore('copia').getAllKeys(); g.onsuccess = () => res(g.result.filter((k) => String(k).startsWith('foto:')).length + (localStorage.getItem('bensol.parte.borrador') ? 1 : 0)); }; }));
+  ok(restos === 0, 'borrador enviado: no queda nada en el móvil (' + restos + ')');
+  await ctx.close();
+}
+
+// 5) Móvil sin espacio (cuota real del navegador): se dice cuántas no se guardan y las demás se conservan.
+{
+  const sim = crearSim(); sim.db.obras.push({ ...OBRA });
+  const { ctx, page } = await abrir(sim, 3e6);
+  await parteConFotos(page, await fotosGrandes(20));
+  await page.waitForTimeout(6000);
+  const avisos = await page.evaluate(() => window.__avisos.filter((t) => /No queda espacio/.test(t)));
+  const n = Number((/: (\d+) de las 20 fotos/.exec(avisos.at(-1) || '') || [])[1] || 0);
+  ok(n > 0 && n < 20, 'sin espacio: aviso «' + (avisos.at(-1) || 'ninguno') + '»');
+  ok(await page.evaluate(() => { try { localStorage.setItem('prueba', 'x'.repeat(150000)); localStorage.removeItem('prueba'); return true; } catch (e) { return false; } }), 'sin espacio: queda sitio para la cola de fichajes');
+  await matar(page);
+  const p2 = await abrirPagina(ctx);
+  await esperar(async () => await p2.locator('.adj.row').count() > 0, 10000);
+  const hay = await p2.locator('.adj.row').count();
+  ok(n > 0 && hay === 20 - n, 'sin espacio: se conservan las demás (' + hay + ' de 20, ' + n + ' avisadas)');
+  ok(await p2.evaluate((n) => window.__avisos.some((t) => t.includes(n + (n === 1 ? ' foto no se pudo guardar' : ' fotos no se pudieron guardar'))), n), 'sin espacio: al abrir se dice cuántas faltan');
+  await ctx.close();
+}
+
+// 6) Formatos de la versión anterior: borrador con las fotos dentro y cola con fotos sin uid.
+{
+  const sim = crearSim(); sim.db.obras.push({ ...OBRA });
+  const { ctx, page } = await abrir(sim);
+  await parteConFotos(page, pequenas(1));
+  await page.waitForTimeout(1500);
+  await page.evaluate((png) => {
+    const foto = (i) => ({ id: 'a' + i, nombre: 'foto' + i + '.png', ext: 'PNG', peso: '1 KB', img: true, data: 'data:image/png;base64,' + png });
+    const V = JSON.parse(localStorage.getItem('bensol.parte.borrador'));
+    V.draft.desc = 'Borrador antiguo'; V.draft.adjuntos = [1, 2, 3].map(foto); delete V.draft.idCliente;
+    window.__viejo = JSON.stringify(V);
+  }, PNG.toString('base64'));
+  const viejo = await page.evaluate(() => window.__viejo);
+  await accion(page, 'parteCancelar'); await accion(page, 'parteCancelarSi');
+  await matar(page);
+  const pv = await ctx.newPage(); await pv.goto(app.url + 'manifest.webmanifest');
+  await pv.evaluate((v) => localStorage.setItem('bensol.parte.borrador', v), viejo); await pv.close();
+  const p2 = await abrirPagina(ctx);
+  await esperar(async () => await p2.locator('.adj.row').count() === 3, 10000);
+  await p2.waitForTimeout(1500);   // ya guardado con el formato nuevo
+  await matar(p2);
+  const p3 = await abrirPagina(ctx);
+  await esperar(async () => await p3.locator('.adj.row').count() === 3, 10000);
+  const hay = await p3.locator('.adj.row').count();
+  ok(hay === 3, 'borrador antiguo: se recupera con sus fotos, también tras pasar al formato nuevo (' + hay + ' de 3)');
+  await accion(p3, 'guardarEnviar', { enviar: '' });
+  await esperar(() => sim.db.parte_adjuntos.length >= 3, 15000);
+  ok(nombres(sim) === esperados(3, 'png'), 'borrador antiguo: se envía con las 3 fotos');
+  await esperar(async () => !(await p3.locator('.adj.row').count()), 10000);
+  sim.db.parte_adjuntos.length = 0;
+  await p3.evaluate(({ png, obra, user }) => new Promise((res) => {
+    const id = crypto.randomUUID(), adjuntos = [1, 2].map((i) => ({ id: 'q' + i, nombre: 'foto' + i + '.png', img: true, data: 'data:image/png;base64,' + png }));
+    const r = indexedDB.open('bensol-sin-red');
+    r.onsuccess = () => { const tx = r.result.transaction('partes', 'readwrite'); tx.objectStore('partes').put({ id, userId: user, t: Date.now(), draft: { id: 'x', idCliente: id, obraId: obra, fecha: '2026-12-01', desc: 'Cola antigua', horas: {}, incluidos: [], mats: [], nivel: 'Sin incidencias', adjuntos }, enviar: false, estado: 'pendiente', error: null }); tx.oncomplete = () => res(); };
+  }), { png: PNG.toString('base64'), obra: OBRA.id, user: await p3.evaluate(() => JSON.parse(sessionStorage.getItem('ch_user') || 'null')).then((u) => (u && u.id) || u) });
+  await p3.close();
+  const p4 = await abrirPagina(ctx);
+  await esperar(() => sim.db.parte_adjuntos.length >= 2, 15000);
+  await p4.waitForTimeout(2000);
+  ok(nombres(sim) === esperados(2, 'png') && sim.db.partes.length === 2, 'cola antigua (fotos sin uid): sube entera (' + sim.db.parte_adjuntos.length + ' de 2)');
+  await ctx.close();
+}
+
+// 7) Una foto que el servidor rechaza no se pierde ni frena a las demás.
+{
+  const sim = crearSim(); sim.db.obras.push({ ...OBRA });
+  const { ctx, page } = await abrir(sim);
+  let n = 0, rechazar = true;
+  sim.fallos.push((r) => { if (!rechazar || !esFila(r) || JSON.parse(r.cuerpo).nombre !== 'foto1.png') return null; n++; return { status: 400, body: JSON.stringify({ code: '23514', message: 'foto no admitida' }) }; });
+  await parteConFotos(page, pequenas(3));
+  await accion(page, 'guardarEnviar', { enviar: '' });
+  const rojo = await esperar(async () => /No se pudo enviar \(1\)/.test(await page.locator('#cartel-cola').innerText().catch(() => '')), 20000);
+  ok(rojo && sim.db.parte_adjuntos.length === 2, 'foto rechazada: suben las otras 2 y queda en rojo en el móvil (' + sim.db.parte_adjuntos.length + ')');
+  rechazar = false;
+  await accion(page, 'colaReintentar');
+  await esperar(() => sim.db.parte_adjuntos.length >= 3, 10000);
+  ok(nombres(sim) === esperados(3, 'png'), 'foto rechazada: con «Reintentar» sube');
   await ctx.close();
 }
 
