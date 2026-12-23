@@ -9,7 +9,7 @@ import { supabase, leer, leerTodo, marcaActiva, puede } from './datos.js';
 import { eur, fecha, hoyIso, num, pct } from './util.js';
 import { Dato, Dividido, Esqueleto, Estado, Kpi } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
-import { Bajas, Dialogo, actualizar, cargarExclusiones, deBaja, fechaHora, juegoBajas, msg, tel } from './comercial-comun.jsx';
+import { Bajas, Dialogo, OPOSICION, actualizar, cargarExclusiones, deBaja, fechaHora, juegoBajas, msg, tel } from './comercial-comun.jsx';
 import { EditorPresupuesto, PreciosAjustes } from './presupuesto-mares.jsx';
 
 export const ETAPAS = [['nuevo', 'Nuevo'], ['contactado', 'Contactado'], ['visita_agendada', 'Visita agendada'], ['visitado', 'Visitado'],
@@ -27,7 +27,7 @@ const H24 = 24 * 3600 * 1000;
 
 const SEL_OP = '*, empresa:crm_empresas(id,nombre), contacto:crm_contactos(id,nombre,telefono,email,baja_at)';
 const cargarOps = () => leerTodo(() => supabase.from('crm_oportunidades').select(SEL_OP).eq('marca', marcaActiva()).order('creado_en', { ascending: false }).order('id'));
-const cargarEmpresas = () => leerTodo(() => supabase.from('crm_empresas').select('id,nombre,segmento,telefono,email,telefono_norm,email_norm,web,municipio,n_comunidades,prioridad,estado,proximo_seguimiento,notas').eq('marca', marcaActiva()).order('nombre').order('id'));
+const cargarEmpresas = () => leerTodo(() => supabase.from('crm_empresas').select('id,nombre,segmento,telefono,email,telefono_norm,email_norm,web,municipio,n_comunidades,prioridad,estado,proximo_seguimiento,notas,oposicion').eq('marca', marcaActiva()).order('nombre').order('id'));
 
 const MOTIVOS_BAJA = { baja: 'Baja (no quiere comunicaciones)', queja: 'Queja', rebote: 'Rebote (correo no existe)' };
 
@@ -520,7 +520,7 @@ function Administradores({ foco }) {
   const [ops, setOps] = useState([]);
   const [sel, setSel] = useState(foco || null);
   const [fl, setFl] = useState({ segmento: '', estado: '', prioridad: '', q: '' });
-  const [ed, setEd] = useState({ estado: '', proximo_seguimiento: '' });
+  const [ed, setEd] = useState({ estado: '', proximo_seguimiento: '', oposicion: '' });
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
   const [busy, setBusy] = useState(false);
@@ -531,12 +531,14 @@ function Administradores({ foco }) {
   const filas = useMemo(() => emps && emps.filter((e) => (!fl.segmento || e.segmento === fl.segmento) && (!fl.estado || e.estado === fl.estado)
     && (!fl.prioridad || e.prioridad === fl.prioridad) && (!fl.q || norm(`${e.nombre} ${e.municipio || ''} ${e.email || ''} ${e.telefono || ''}`).includes(norm(fl.q)))), [emps, fl]);
   const e = emps && emps.find((x) => x.id === sel);
-  useEffect(() => { if (e) setEd({ estado: e.estado || 'sin_contactar', proximo_seguimiento: e.proximo_seguimiento || '' }); }, [sel, emps]);
+  useEffect(() => { if (e) setEd({ estado: e.estado || 'sin_contactar', proximo_seguimiento: e.proximo_seguimiento || '', oposicion: e.oposicion || '' }); }, [sel, emps]);
+  const esBaja = (x) => deBaja(bajas, x) || x.oposicion === 'opuesto';
+  const bloqueado = (x) => esBaja(x) || x.oposicion === 'sin_verificar';
   const suyas = e ? ops.filter((o) => o.empresa_id === e.id) : [];
   const nOps = useMemo(() => ops.reduce((m, o) => (o.empresa_id ? m.set(o.empresa_id, (m.get(o.empresa_id) || 0) + 1) : m), new Map()), [ops]);
   const poner = (k, v) => setFl({ ...fl, [k]: v });
   const edita = puede('comercial', 'editar');
-  const cambios = e ? Object.fromEntries([['estado', ed.estado], ['proximo_seguimiento', ed.proximo_seguimiento || null]].filter(([k, v]) => (v || null) !== (e[k] || null))) : {};
+  const cambios = e ? Object.fromEntries([['estado', ed.estado], ['proximo_seguimiento', ed.proximo_seguimiento || null], ['oposicion', ed.oposicion || null]].filter(([k, v]) => (v || null) !== (e[k] || null))) : {};
   const guardar = async () => {
     setBusy(true); setError(''); setAviso('');
     try { await actualizar('crm_empresas', e.id, cambios); setAviso(`${e.nombre}: guardado.`); await cargar(); } catch (x) { setError(msg(x)); }
@@ -561,8 +563,8 @@ function Administradores({ foco }) {
             fl.prioridad && { t: `Prioridad: ${PRIORIDADES[fl.prioridad]}`, quitar: () => poner('prioridad', '') }].filter(Boolean)}
           pie={filas && `${filas.length} de ${emps.length}`}
           cols={[
-            { id: 'nombre', t: 'Nombre', f: (x) => <div class="trunc" title={x.nombre}>{deBaja(bajas, x) && <span class="chip chip-ko">Baja</span>} {x.nombre}</div>, v: (x) => x.nombre },
-            { id: 'baja', t: 'Baja RGPD', f: (x) => (deBaja(bajas, x) ? 'Sí' : ''), v: (x) => (deBaja(bajas, x) ? 'Sí' : 'No'), cls: 'c-corta', agrupar: true },
+            { id: 'nombre', t: 'Nombre', f: (x) => <div class="trunc" title={x.nombre}>{esBaja(x) ? <span class="chip chip-ko">Baja</span> : bloqueado(x) && <span class="chip">Sin comprobar</span>} {x.nombre}</div>, v: (x) => x.nombre },
+            { id: 'baja', t: 'Baja RGPD', f: (x) => (esBaja(x) ? 'Sí' : bloqueado(x) ? 'Sin comprobar' : ''), v: (x) => (esBaja(x) ? 'Sí' : bloqueado(x) ? 'Sin comprobar' : 'No'), cls: 'c-corta', agrupar: true },
             { id: 'segmento', t: 'Segmento', f: (x) => SEGMENTOS[x.segmento], v: (x) => SEGMENTOS[x.segmento], cls: 'c-numero', agrupar: true, oculta: true },
             { id: 'municipio', t: 'Municipio', f: (x) => x.municipio, v: (x) => x.municipio, cls: 'c-numero', agrupar: true },
             { id: 'prioridad', t: 'Prior.', f: (x) => PRIORIDADES[x.prioridad] || '—', v: (x) => ({ alta: 1, media: 2, baja: 3 }[x.prioridad] || 9), cls: 'c-corta', agrupar: true },
@@ -577,10 +579,11 @@ function Administradores({ foco }) {
           {!e ? <p class="sub">Elige un administrador de la lista (↑ ↓).</p> : <>
             <span class="etq">{SEGMENTOS[e.segmento]}{e.municipio ? ' · ' + e.municipio : ''}</span>
             <div class="concepto">{e.nombre}</div>
-            {deBaja(bajas, e) && <div class="aviso aviso-error">Baja RGPD: no llamar ni escribir (ver <a href="#/comercial/bajas">Bajas RGPD</a>).</div>}
+            {esBaja(e) ? <div class="aviso aviso-error">Baja: no llamar, escribir ni mandar cartas (ver <a href="#/comercial/bajas">Bajas RGPD</a>).</div>
+              : bloqueado(e) && <div class="aviso aviso-error">Bloqueado: falta comprobar en el directorio de su colegio si admite publicidad. Hasta entonces, ni llamadas, ni correos, ni cartas.</div>}
             <div class="datos">
-              <Dato k="Teléfono">{deBaja(bajas, e) ? e.telefono : tel(e.telefono)}</Dato>
-              <Dato k="Correo">{e.email && (deBaja(bajas, e) ? e.email : <a href={`mailto:${e.email}`}>{e.email}</a>)}</Dato>
+              <Dato k="Teléfono">{bloqueado(e) ? e.telefono : tel(e.telefono)}</Dato>
+              <Dato k="Correo">{e.email && (bloqueado(e) ? e.email : <a href={`mailto:${e.email}`}>{e.email}</a>)}</Dato>
               <Dato k="Web">{e.web && /^https?:\/\//.test(e.web) ? <a href={e.web} target="_blank" rel="noopener">{e.web.replace(/^https?:\/\//, '')}</a> : e.web}</Dato>
               <Dato k="Comunidades">{e.n_comunidades}</Dato>
               <Dato k="Prioridad">{PRIORIDADES[e.prioridad]}</Dato>
@@ -590,6 +593,7 @@ function Administradores({ foco }) {
               <label class="campo"><span class="etq">Estado</span><select disabled={!edita || busy} value={ed.estado} onChange={(ev) => setEd({ ...ed, estado: ev.target.value })}>{Object.entries(ESTADOS_EMP).map(([k, t]) => <option value={k}>{t}</option>)}</select></label>
               <label class="campo"><span class="etq">Próximo seguimiento</span><input type="date" disabled={!edita || busy} value={ed.proximo_seguimiento} onInput={(ev) => setEd({ ...ed, proximo_seguimiento: ev.target.value })} /></label>
             </div>
+            {e.oposicion && <label class="campo"><span class="etq">Publicidad</span><select disabled={!edita || busy} value={ed.oposicion} onChange={(ev) => setEd({ ...ed, oposicion: ev.target.value })}>{Object.entries(OPOSICION).map(([k, t]) => <option value={k}>{t}</option>)}</select></label>}
             {edita && <div class="acciones"><button class="btn btn-pri" disabled={busy || !Object.keys(cambios).length} onClick={guardar}>Guardar</button></div>}
             <h2>Oportunidades ({suyas.length})</h2>
             {suyas.length ? <table class="mini"><tbody>{suyas.map((o) => <tr><td><a href={`#/comercial/oportunidad/${o.id}`}>{o.codigo} · {nombreOp(o)}</a></td><td class="num"><Estado tono={TONO[o.etapa]}>{ETAPA[o.etapa]}</Estado></td></tr>)}</tbody></table>

@@ -330,6 +330,26 @@ for (const ancho of [1440, 390]) {
       await x.ctx.close();
     }
     ok(!s.log.some((l) => l.includes('crm_listas')), `comercial de la otra empresa ${ancho}: no pide las tablas nuevas`); }
+
+  // Técnico sin comprobar: bloqueado hasta marcarlo. Opuesto: baja. Baja solo con el nombre
+  { const s = simComercial(), base = s.db.crm_empresas.find((e) => e.marca === 'MARES');
+    Object.assign(base, { segmento: 'tecnico', oposicion: 'sin_verificar', telefono: '600000005', email: 'cinco@ejemplo.test' });
+    s.db.crm_empresas.push({ ...base, id: base.id.slice(0, -1) + 'e', nombre: 'Estudio opuesto', oposicion: 'opuesto', estado: 'descartado' });
+    const x = await abrir(s, ancho, '#/comercial/administradores', 'MARES'), D = '[aria-label="Administrador seleccionado"]';
+    const elige = async (n) => { await x.page.getByText(n, { exact: false }).first().click(); await x.page.waitForFunction(([d, m]) => (document.querySelector(d + ' .concepto') || {}).textContent === m, [D, n]); };
+    await elige('Estudio opuesto');
+    ok((await texto(x.page, D)).includes('Baja: no llamar') && await x.page.locator(D + ' a[href^="tel:"],' + D + ' a[href^="mailto:"]').count() === 0, `bajas ${ancho}: opuesto, sin enlaces de llamar ni escribir`);
+    await elige('Despacho de la otra empresa');
+    ok((await texto(x.page, D)).includes('Bloqueado: falta comprobar') && await x.page.locator(D + ' a[href^="tel:"],' + D + ' a[href^="mailto:"]').count() === 0, `bajas ${ancho}: sin comprobar, bloqueado`);
+    await x.page.selectOption(D + ' select:has(option[value="verificada"])', 'verificada'); await x.page.click(D + ' .btn-pri');
+    await x.page.waitForSelector(D + ' a[href^="tel:"]');
+    ok(base.oposicion === 'verificada', `bajas ${ancho}: al marcarlo comprobado se puede llamar`);
+    await x.ctx.close();
+    const y = await abrir(s, ancho, '#/comercial/bajas', 'MARES'), b = y.page.locator('form[aria-label="Nueva baja"] button');
+    ok(await b.isDisabled(), `bajas ${ancho}: vacía no se puede guardar`);
+    await y.page.locator('form[aria-label="Nueva baja"] input').nth(2).fill('Solo Nombre'); await b.click(); await y.page.waitForSelector('.aviso-ok');
+    ok(s.db.crm_exclusiones.some((e) => e.empresa === 'Solo Nombre' && !e.email_norm && !e.telefono_norm), `bajas ${ancho}: se admite solo con el nombre`);
+    await y.ctx.close(); }
 }
 
 // Un 500 del servidor se ve en pantalla
