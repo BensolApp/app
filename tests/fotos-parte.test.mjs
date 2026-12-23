@@ -3,9 +3,12 @@
 // También: cerrar la app a mitad de la subida, y el borrador con 15 fotos o más.
 // Uso: node tests/fotos-parte.test.mjs [raíz de la app]   (Supabase simulado: no toca el servidor real)
 import { chromium } from 'playwright';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { servirApp, crearSim, sesionFalsa } from './sim-supabase.mjs';
+import { servirApp, crearSim, sesionFalsa, EMP } from './sim-supabase.mjs';
 
 const RAIZ = path.resolve(process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const app = await servirApp(RAIZ);
@@ -18,8 +21,9 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const OBRA = { id: '00000000-0000-4000-9000-000000000001', nombre: 'Obra de prueba', cliente: 'Cliente', direccion: 'Calle 1', marca: 'BENSOL', estado: 'activa', creado_en: new Date().toISOString() };
 const esSubida = (r) => r.metodo === 'POST' && r.ruta.startsWith('/storage/v1/object/');
 
-async function abrir(sim, cuota) {
-  const ctx = await nav.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 900 } });
+let INICIO = '[data-a="pedirFichaje"], .adj.row';
+async function abrir(sim, cuota, sw = 'block') {
+  const ctx = await nav.newContext({ serviceWorkers: sw, viewport: { width: 390, height: 900 } });
   await sim.instalar(ctx);
   await ctx.addInitScript((s) => { if (!localStorage.getItem('bensol_auth')) localStorage.setItem('bensol_auth', JSON.stringify(s)); }, sesionFalsa());
   return { ctx, page: await abrirPagina(ctx, cuota) };
@@ -34,7 +38,7 @@ async function abrirPagina(ctx, cuota) {
   });
   page.on('pageerror', (e) => console.log('  [error de página]', e.message));
   await page.goto(app.url);
-  await page.waitForSelector('[data-a="pedirFichaje"], .adj.row', { timeout: 15000 });   // inicio, o el parte a medias recuperado
+  await page.waitForSelector(INICIO, { timeout: 15000 });   // inicio, o el parte a medias recuperado
   await page.waitForTimeout(1000);
   return page;
 }
@@ -239,6 +243,111 @@ for (const num of [15, 20]) {
   await esperar(() => sim.db.parte_adjuntos.length >= 3, 10000);
   ok(nombres(sim) === esperados(3, 'png'), 'foto rechazada: con «Reintentar» sube');
   await ctx.close();
+}
+
+// 8) Corregir un parte ya enviado: 5 fotos nuevas y 1 antigua fuera. Entero, y cerrando la app con 2 de 5 subidas.
+for (const cerrar of [false, true]) {
+  const caso = cerrar ? 'corregir y cerrar con 2 de 5' : 'corregir';
+  const sim = crearSim(); sim.db.obras.push({ ...OBRA });
+  INICIO = '.nav';   // la portada de Administración no lleva botón de fichar
+  sim.db.empleados[0].rol = 'admin';   // un parte enviado solo lo corrige Administración
+  const parte = { id: '00000000-0000-4000-a000-000000000001', fecha: new Date().toISOString().slice(0, 10), creado_en: new Date().toISOString(), obra_id: OBRA.id, autor_id: EMP.id, descripcion: 'Texto antiguo', nivel_incidencia: 'Sin incidencias', estado: 'enviado' };
+  sim.db.partes.push(parte);
+  for (const i of [1, 2]) sim.db.parte_adjuntos.push({ id: 'vieja' + i, parte_id: parte.id, ruta: parte.id + '/vieja' + i + '.png', nombre: 'vieja' + i + '.png', tipo: 'image/png', bytes: 100, es_imagen: true, creado_en: new Date().toISOString() });
+  const { ctx, page } = await abrir(sim);
+  let n = 0, cortado = false;
+  sim.fallos.push((r) => (cerrar && !cortado && esSubida(r) && ++n === 3 ? (cortado = true, { colgar: true }) : null));
+  await accion(page, 'editarParte', { id: parte.id });
+  await page.waitForSelector('#parte-desc', { timeout: 10000 });
+  await page.fill('#parte-desc', 'Texto corregido');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), accion(page, 'pedirArchivo', { galeria: '1' })]);
+  await fc.setFiles(pequenas(5));
+  await esperar(async () => await page.locator('[data-a="quitarAdj"]').count() === 5, 10000);
+  await accion(page, 'quitarAdjExist', { id: 'vieja1' });
+  await accion(page, 'guardarEdicionParte');
+  let fin = page;
+  if (cerrar) {
+    await esperar(() => cortado, 15000); await page.waitForTimeout(300);
+    ok(cortado && sim.db.parte_adjuntos.filter((a) => a.nombre.startsWith('foto')).length === 2, caso + ': al cerrar hay 2 de 5');
+    await matar(page); fin = await abrirPagina(ctx);
+  }
+  const nuevas = () => sim.db.parte_adjuntos.filter((a) => a.nombre.startsWith('foto'));
+  await esperar(() => nuevas().length >= 5, 20000);
+  await fin.waitForTimeout(4000);
+  ok(nuevas().map((a) => a.nombre).sort().join() === esperados(5, 'png') && sim.db.storage.length === 5, caso + ': llegan las 5 nuevas, ninguna repetida (' + nuevas().length + ' filas, ' + sim.db.storage.length + ' archivos)');
+  ok(parte.descripcion === 'Texto corregido', caso + ': la corrección del texto está guardada');
+  const viejas = sim.db.parte_adjuntos.filter((a) => a.nombre.startsWith('vieja')).map((a) => a.nombre).join();
+  if (cerrar) console.log('  [dato] fotos antiguas en el servidor tras el cierre: ' + viejas + ' (se quitó vieja1)');
+  else ok(viejas === 'vieja2.png', caso + ': la foto quitada se borra y la otra sigue (' + viejas + ')');
+  ok(!(await fin.locator('#cartel-cola').count()), caso + ': cola vacía');
+  await ctx.close();
+}
+
+INICIO = '[data-a="pedirFichaje"], .adj.row';
+
+// 9) Se va la red a mitad de 15 fotos con la app abierta y vuelve sin recargar.
+for (const [caso, ms] of [['corte de red largo', 6000], ['corte de red de un instante', 300]]) {
+  const sim = crearSim(); sim.db.obras.push({ ...OBRA });
+  const { ctx, page } = await abrir(sim);
+  let sinRed = false, n = 0;
+  sim.retardo['POST /storage/v1/object'] = 100;
+  // setOffline no corta lo que atiende el simulador: se corta aquí.
+  sim.fallos.push((r) => { if (esSubida(r) && ++n === 7) { sinRed = true; ctx.setOffline(true); } return sinRed ? { abortar: true } : null; });
+  await parteConFotos(page, pequenas(15));
+  await accion(page, 'guardarEnviar', { enviar: '' });
+  await esperar(() => sinRed, 20000);
+  await page.waitForTimeout(ms);
+  const antes = sim.db.parte_adjuntos.length;
+  const cartel = await page.locator('#cartel-cola').innerText().catch(() => '');
+  ok(/1 parte pendiente de enviar/.test(cartel) && antes < 15, caso + ': sin red, ' + antes + ' de 15 y aviso «' + cartel + '»');
+  sinRed = false; await ctx.setOffline(false);
+  await esperar(() => sim.db.parte_adjuntos.length >= 15, 30000);
+  const vacia = await esperar(async () => !(await page.locator('#cartel-cola').count()), 10000);
+  await page.waitForTimeout(3000);
+  ok(nombres(sim) === esperados(15, 'png') && sim.db.storage.length === 15 && sim.db.partes.length === 1, caso + ': vuelve la red y llegan las 15, ninguna repetida (' + sim.db.parte_adjuntos.length + ' filas, ' + sim.db.storage.length + ' archivos)');
+  ok(vacia, caso + ': el aviso «Pendiente de enviar» desaparece');
+  await ctx.close();
+}
+
+// 10) Actualización desde la v84 (service worker activo) con un parte de 3 fotos a medias.
+{
+  const vieja = fs.mkdtempSync(path.join(os.tmpdir(), 'app-v84-'));
+  let hay = true;
+  try { execSync('git archive 8adf2f4 | tar x -C "' + vieja + '"', { cwd: RAIZ, shell: '/bin/bash', stdio: 'ignore' }); hay = fs.existsSync(path.join(vieja, 'sw.js')); } catch (e) { hay = false; }
+  if (!hay) console.log('SALTADA actualización desde v84: el commit 8adf2f4 no está en esta copia del repo');
+  // Con el mensaje que manda el botón «Actualizar» y cerrando la app con la versión nueva en espera.
+  for (const modo of hay ? ['activar', 'cerrar'] : []) {
+    app.cambiarRaiz(vieja);
+    const sim = crearSim(); sim.db.obras.push({ ...OBRA });
+    const { ctx, page } = await abrir(sim, 0, 'allow');
+    const caches = (p) => p.evaluate(async () => (await window.caches.keys()).join());
+    await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 30000 });
+    ok(await caches(page) === 'bensol-v84', 'actualizar (' + modo + '): se parte de la v84 instalada');
+    await parteConFotos(page, pequenas(3));
+    await page.fill('#parte-desc', 'A medias en la v84');
+    await page.waitForTimeout(1500);
+    const antiguo = await page.evaluate(() => JSON.parse(localStorage.getItem('bensol.parte.borrador')).draft.adjuntos.every((a) => a.data && !a.uid));
+    app.cambiarRaiz(RAIZ);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));   // volver a la app: busca versión nueva
+    const espera = await esperar(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting), 30000);
+    ok(antiguo && espera && !(await page.locator('#actualizar').count()) && await page.locator('.adj.row').count() === 3, 'actualizar (' + modo + '): la nueva espera y el cartel no corta el parte');
+    let p2 = page;
+    if (modo === 'activar') {
+      await Promise.all([page.waitForEvent('load', { timeout: 20000 }), page.evaluate(async () => { (await navigator.serviceWorker.getRegistration()).waiting.postMessage({ tipo: 'activar' }); })]);
+    } else { await matar(page); p2 = await abrirPagina(ctx); }
+    await esperar(async () => await p2.locator('.adj.row').count() === 3, 15000);
+    await p2.waitForTimeout(3000);
+    const c = await caches(p2);
+    const estado = await p2.evaluate(() => { const b = JSON.parse(localStorage.getItem('bensol.parte.borrador') || '{}'); return { texto: (document.querySelector('#parte-desc') || {}).value, nuevo: ((b.draft || {}).adjuntos || []).filter((a) => a.uid && !a.data).length }; });
+    const num = await p2.locator('.adj.row').count();
+    ok(!/v84/.test(c) && /bensol-v/.test(c), 'actualizar (' + modo + '): queda la versión nueva (' + c + ')');
+    ok(num === 3 && estado.texto === 'A medias en la v84' && estado.nuevo === 3, 'actualizar (' + modo + '): siguen el texto y las 3 fotos, ya en el formato nuevo (' + num + ' / ' + estado.nuevo + ')');
+    await accion(p2, 'guardarEnviar', { enviar: '' });
+    await esperar(() => sim.db.parte_adjuntos.length >= 3, 15000);
+    ok(nombres(sim) === esperados(3, 'png'), 'actualizar (' + modo + '): el parte se envía con las 3 fotos');
+    await ctx.close();
+  }
+  app.cambiarRaiz(RAIZ); fs.rmSync(vieja, { recursive: true, force: true });
 }
 
 await nav.close(); app.cerrar();

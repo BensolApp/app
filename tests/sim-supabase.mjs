@@ -22,7 +22,7 @@ export function servirApp(raiz) {
     res.writeHead(200, { 'content-type': tipos[path.extname(f)] || 'application/octet-stream' });
     fs.createReadStream(f).pipe(res);
   });
-  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ url: 'http://127.0.0.1:' + srv.address().port + '/', cerrar: () => srv.close() })));
+  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ url: 'http://127.0.0.1:' + srv.address().port + '/', cerrar: () => srv.close(), cambiarRaiz: (r) => { raiz = r; } })));
 }
 
 export function sesionFalsa(emp = EMP) {
@@ -114,6 +114,12 @@ function atender(sim, r) {
       const p = JSON.parse(r.cuerpo || '{}').p || {};
       if (!db.partes.some((x) => x.id === p.id)) db.partes.push({ id: p.id, fecha: p.fecha, empleado_id: EMP.id, obra_id: p.obra_id || null });
       return { body: { parte: db.partes.find((x) => x.id === p.id) } };
+    }
+    if (fn === 'actualizar_parte') {
+      const c = JSON.parse(r.cuerpo || '{}').p || {}, p = db.partes.find((x) => x.id === c.id);
+      if (!p) return { status: 400, body: { code: 'P0001', message: 'parte no encontrado' } };
+      Object.assign(p, { descripcion: c.descripcion, nivel_incidencia: c.nivel_incidencia, actualizado_en: new Date().toISOString() });
+      return { body: { parte: p } };
     }
     return { body: null };
   }
