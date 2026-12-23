@@ -9,6 +9,7 @@ import { supabase, leer, leerTodo, marcaActiva, puede } from './datos.js';
 import { eur, fecha, hoyIso, num, pct } from './util.js';
 import { Dato, Dividido, Esqueleto, Estado, Kpi } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
+import { Bajas, Dialogo, actualizar, cargarExclusiones, deBaja, fechaHora, juegoBajas, msg, tel } from './comercial-comun.jsx';
 import { EditorPresupuesto, PreciosAjustes } from './presupuesto-mares.jsx';
 
 export const ETAPAS = [['nuevo', 'Nuevo'], ['contactado', 'Contactado'], ['visita_agendada', 'Visita agendada'], ['visitado', 'Visitado'],
@@ -22,19 +23,12 @@ const TONO_EMP = { sin_contactar: 'gr', contactado: 'av', interesado: 'in', cola
 const PRIORIDADES = { alta: 'Alta', media: 'Media', baja: 'Baja' };
 const ACTIVIDADES = { nota: 'Nota', llamada: 'Llamada', email: 'Correo', whatsapp: 'WhatsApp', visita: 'Visita', cambio_etapa: 'Cambio de etapa', sistema: 'Sistema' };
 const MOTIVOS = ['Precio', 'No le interesa', 'Ya tiene empresa', 'No contesta', 'Fuera de zona', 'Duplicada', 'Otro'];
-const msg = (e) => (e && e.message) || String(e);
 const H24 = 24 * 3600 * 1000;
 
 const SEL_OP = '*, empresa:crm_empresas(id,nombre), contacto:crm_contactos(id,nombre,telefono,email,baja_at)';
 const cargarOps = () => leerTodo(() => supabase.from('crm_oportunidades').select(SEL_OP).eq('marca', marcaActiva()).order('creado_en', { ascending: false }).order('id'));
 const cargarEmpresas = () => leerTodo(() => supabase.from('crm_empresas').select('id,nombre,segmento,telefono,email,telefono_norm,email_norm,web,municipio,n_comunidades,prioridad,estado,proximo_seguimiento,notas').eq('marca', marcaActiva()).order('nombre').order('id'));
 
-// Bajas RGPD (A7): teléfonos y correos excluidos (crm_exclusiones, normalizados por la base). Quien está aquí no recibe
-// comunicaciones comerciales: se marca «Baja» y se quitan los enlaces de llamar y escribir, salvo en una oportunidad
-// abierta que pidió la propia persona (Ficha, «pidio»).
-const cargarExclusiones = () => leerTodo(() => supabase.from('crm_exclusiones').select('id,email_norm,telefono_norm,empresa,motivo,canal,at').eq('marca', marcaActiva()).order('at', { ascending: false }).order('id'));
-const juegoBajas = (exc) => new Set((exc || []).flatMap((x) => [x.email_norm && 'e:' + x.email_norm, x.telefono_norm && 't:' + x.telefono_norm]).filter(Boolean));
-const deBaja = (bajas, x) => !!x && ((!!x.email_norm && bajas.has('e:' + x.email_norm)) || (!!x.telefono_norm && bajas.has('t:' + x.telefono_norm)));
 const MOTIVOS_BAJA = { baja: 'Baja (no quiere comunicaciones)', queja: 'Queja', rebote: 'Rebote (correo no existe)' };
 
 // Vencida: «nuevo» sin contactar más de 24 h, o presupuesto fuera de plazo tras agendar o hacer la visita.
@@ -55,12 +49,10 @@ export const avisoOp = (o) => (vencida(o) ? 'vencida' : abierta(o) && o.novedad_
   : abierta(o) && sinRespuesta(o) ? 'sin_respuesta' : o.etapa === 'nuevo' ? 'nueva' : '');
 const AVISOS = { vencida: ['ko', 'Vencida'], novedad: ['in', 'Respuesta nueva'], seguimiento: ['av', 'Seguimiento'], sin_respuesta: ['av', `Sin respuesta +${DIAS_SIN_RESPUESTA} días`], nueva: ['in', 'Nueva'] };
 const ORDEN_AVISO = Object.keys(AVISOS);
-const fechaHora = (t) => (t ? new Date(t).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
 const aLocal = (t) => { if (!t) return ''; const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const deLocal = (v) => (v ? new Date(v).toISOString() : null);
 const hace = (t) => { const h = Math.floor((Date.now() - new Date(t).getTime()) / 3600000); return h < 1 ? 'hace menos de 1 h' : h < 48 ? `hace ${h} h` : `hace ${Math.floor(h / 24)} días`; };
 const nombreOp = (o) => o.titulo || o.direccion || 'Sin título';
-const tel = (t) => (t ? <a href={`tel:${t.replace(/\s/g, '')}`}>{t}</a> : '—');
 
 // Enlace prellenado de Google Calendar (I2; la API llega en I3). Visita de 60 min.
 export const urlCalendar = (o) => {
@@ -72,11 +64,6 @@ export const urlCalendar = (o) => {
   return `https://calendar.google.com/calendar/render?${p}`;
 };
 
-// Escritura con comprobación: si RLS no deja, no vuelve ninguna fila y es un error, no un «hecho».
-async function actualizar(tabla, id, cambios) {
-  const r = await leer(supabase.from(tabla).update(cambios).eq('id', id).eq('marca', marcaActiva()).select('id'));
-  if (!r.length) throw new Error('No se guardó: sin permiso o el registro ya no existe.');
-}
 // Contacto recién creado que no se pudo enlazar: se borra (sin contactos sueltos). Devuelve un aviso si no se pudo.
 async function deshacerContacto(id) {
   const r = await supabase.from('crm_contactos').delete().eq('id', id).eq('marca', marcaActiva()).select('id');
@@ -90,24 +77,10 @@ export function Comercial({ vista, foco }) {
     : vista === 'administradores' ? <Administradores foco={foco} />
     : vista === 'agenda' ? <Agenda />
     : vista === 'indicadores' ? <Indicadores />
-    : vista === 'bajas' ? <Bajas />
+    : vista === 'bajas' ? <Bajas motivos={MOTIVOS_BAJA} quien="Administrador / nombre" texto="Teléfonos y correos a los que no se envían comunicaciones comerciales. Si la propia persona vuelve a pedir presupuesto (web, llamada IA o correo), se crea la oportunidad con el aviso «ha vuelto a pedir» y se atiende solo esa solicitud." />
     : vista === 'presupuesto' ? <EditorPresupuesto key={foco} id={foco} />
     : vista === 'precios' ? <PreciosAjustes />
     : <Bandeja />;
-}
-
-// ---------- Diálogo (motivo de pérdida, fecha de visita, nueva oportunidad, confirmaciones) ----------
-function Dialogo({ titulo, cerrar, children }) {
-  const ref = useRef();
-  useEffect(() => { const c = ref.current && ref.current.querySelector('input,select,textarea,button'); if (c) c.focus(); }, []);
-  return (
-    <div class="paleta-fondo" onClick={cerrar}>
-      <div ref={ref} class="paleta dialogo" role="dialog" aria-modal="true" aria-label={titulo} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && cerrar()}>
-        <div class="visor-cab"><h2>{titulo}</h2></div>
-        <div class="dialogo-cuerpo">{children}</div>
-      </div>
-    </div>
-  );
 }
 
 // Cambio de etapa: «perdido» pide motivo (obligatorio) y «visita agendada», fecha y hora. El resto, directo.
@@ -871,61 +844,5 @@ function Gastos({ gastos, recargar }) {
           {edita && <td class="num"><button class="btn btn-ter btn-peq" onClick={() => { setAviso(''); setF({ id: g.id, fecha: g.fecha, canal: g.canal || '', campana: g.campana || '', importe: String(g.importe), notas: g.notas || '' }); }}>Editar</button></td>}</tr>)}</tbody>
       </table></div> : <p class="sub">Sin gastos registrados.</p>}
     </section>
-  );
-}
-
-// ---------- 7. Bajas RGPD (crm_exclusiones, A7) ----------
-// Lista de teléfonos y correos excluidos de toda comunicación comercial de Marès y alta manual. La base normaliza el
-// dato (mismo criterio que los contactos) y marca la baja en los contactos con ese teléfono o correo (también en los
-// que se creen después). Regla única (S10, etapa215): si la propia persona vuelve a pedir (web, llamada IA o correo) se
-// crea o actualiza la oportunidad con el aviso «ha vuelto a pedir»; el contacto sigue de baja para campañas.
-function Bajas() {
-  const vacio = { email: '', telefono: '', empresa: '', motivo: 'baja', canal: 'manual' };
-  const [exc, setExc] = useState(null);
-  const [f, setF] = useState(vacio);
-  const [q, setQ] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [aviso, setAviso] = useState('');
-  const crea = puede('comercial', 'crear');
-  const cargar = () => cargarExclusiones().then(setExc).catch((e) => setError(msg(e)));
-  useEffect(() => { cargar(); }, []);
-  const p = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const listo = !!(f.email.trim() || f.telefono.trim()) && (!f.email.trim() || /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(f.email.trim()))
-    && (!f.telefono.trim() || f.telefono.replace(/\D/g, '').length >= 6);
-  const guardar = async (e) => {
-    e.preventDefault();
-    if (!listo || !crea) return;
-    setBusy(true); setError(''); setAviso('');
-    try {
-      await leer(supabase.from('crm_exclusiones').insert({ marca: marcaActiva(), email_norm: f.email.trim() || null, telefono_norm: f.telefono.trim() || null,
-        empresa: f.empresa.trim() || null, motivo: f.motivo, canal: f.canal.trim() || 'manual' }).select('id'));
-      setAviso('Baja registrada: queda excluido de llamadas y correos comerciales.'); setF(vacio); await cargar();
-    } catch (x) { setError(msg(x)); }
-    setBusy(false);
-  };
-  const t = q.trim().toLowerCase();
-  const filas = (exc || []).filter((x) => !t || `${x.email_norm || ''} ${x.telefono_norm || ''} ${x.empresa || ''}`.toLowerCase().includes(t));
-  return (
-    <>
-      <header class="cab"><div><h1>Bajas RGPD</h1><span class="sub">Teléfonos y correos a los que no se envían comunicaciones comerciales. Si la propia persona vuelve a pedir presupuesto (web, llamada IA o correo), se crea la oportunidad con el aviso «ha vuelto a pedir» y se atiende solo esa solicitud.</span></div></header>
-      {crea && <form class="form-gasto" onSubmit={guardar} aria-label="Nueva baja">
-        <label class="campo"><span class="etq">Correo</span><input type="email" value={f.email} onInput={p('email')} /></label>
-        <label class="campo"><span class="etq">Teléfono</span><input type="tel" value={f.telefono} onInput={p('telefono')} /></label>
-        <label class="campo"><span class="etq">Administrador / nombre</span><input value={f.empresa} maxLength={200} onInput={p('empresa')} /></label>
-        <label class="campo"><span class="etq">Motivo</span><select value={f.motivo} onChange={p('motivo')}>{Object.entries(MOTIVOS_BAJA).map(([k, x]) => <option value={k}>{x}</option>)}</select></label>
-        <label class="campo"><span class="etq">Canal</span><input value={f.canal} maxLength={40} onInput={p('canal')} placeholder="teléfono, correo, carta…" /></label>
-        <div class="acciones"><button class="btn btn-pri" disabled={busy || !listo}>{busy ? 'Guardando…' : 'Dar de baja'}</button></div>
-      </form>}
-      {error && <div class="aviso aviso-error" role="alert">{error}</div>}
-      {aviso && <div class="aviso aviso-ok" role="status">{aviso}</div>}
-      <div class="filtros"><input class="buscar" type="search" placeholder="Buscar correo, teléfono o nombre" aria-label="Buscar" value={q} onInput={(e) => setQ(e.target.value)} /></div>
-      {exc === null ? <Esqueleto n={6} /> : filas.length ? <div class="tabla-scroll"><table class="mini tabla-gastos">
-        <thead><tr><th>Fecha</th><th>Correo</th><th>Teléfono</th><th>Administrador / nombre</th><th>Motivo</th><th>Canal</th></tr></thead>
-        <tbody>{filas.map((x) => <tr><td>{fecha(x.at)}</td><td>{x.email_norm || '—'}</td><td>{x.telefono_norm || '—'}</td><td>{x.empresa || '—'}</td>
-          <td><span class="chip chip-ko">{(MOTIVOS_BAJA[x.motivo] || x.motivo).split(' (')[0]}</span></td><td>{x.canal || '—'}</td></tr>)}</tbody>
-      </table></div> : <p class="sub">{exc.length ? 'Ninguna baja con esa búsqueda.' : 'Sin bajas registradas.'}</p>}
-      <p class="sub">{exc ? `${filas.length} de ${exc.length}` : ''}</p>
-    </>
   );
 }

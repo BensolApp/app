@@ -125,7 +125,7 @@ export function Seguridad() {
 
 // ---------- Usuarios y permisos ----------
 export const ROLES = { admin: 'Administración', jefe: 'Encargado de obra', presupuestos: 'Presupuestos', colaborador: 'Colaborador', operario: 'Operario' };
-const MODULOS = { obras: 'Obras', presupuestos: 'Presupuestos', certificaciones: 'Certificaciones', facturas: 'Facturas', tesoreria: 'Tesorería', contabilidad: 'Contabilidad', personal: 'Personal', planificacion: 'Planificación', informes: 'Informes', ajustes: 'Ajustes' };
+const MODULOS = { obras: 'Obras', presupuestos: 'Presupuestos', certificaciones: 'Certificaciones', facturas: 'Facturas', tesoreria: 'Tesorería', contabilidad: 'Contabilidad', personal: 'Personal', planificacion: 'Planificación', informes: 'Informes', comercial: 'Comercial', ajustes: 'Ajustes' };
 const ACCIONES = { ver: 'Ver', crear: 'Crear', editar: 'Editar', borrar: 'Borrar', exportar: 'Exportar', ver_costes: 'Ver costes' };
 const clave = (m, a) => `${m}|${a}`;
 const txtPermiso = (k) => { const [m, a] = k.split('|'); return `${MODULOS[m]} · ${ACCIONES[a].toLowerCase()}`; };
