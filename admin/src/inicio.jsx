@@ -11,13 +11,16 @@ import { EstadoObra, leerDescartadas, conDescartadas } from './obra.jsx';
 import { cargarCobros, resumenCobros } from './facturacion.jsx';
 
 // Las rutas de v_inicio_bandeja, llevadas a las pantallas del panel
-const RUTAS = { '#/': '#/inicio', '#/tesoreria': '#/tesoreria/movimientos', '#/tesoreria/conciliar': '#/tesoreria/conciliacion', '#/tesoreria/bancos': '#/tesoreria/movimientos', '#/facturas': '#/compras/facturas', '#/control': '#/personal/fichajes', '#/personal': '#/personal/documentos/pendientes', '#/personal/epi': '#/personal/epis', '#/contabilidad': '#/facturacion/impuestos' };
+const RUTAS = { '#/': '#/inicio', '#/tesoreria': '#/tesoreria/movimientos', '#/tesoreria/conciliar': '#/tesoreria/conciliacion', '#/tesoreria/bancos': '#/tesoreria/movimientos', '#/facturas': '#/compras/facturas', '#/control': '#/personal/fichajes', '#/personal': '#/personal/documentos/pendientes', '#/personal/contrafirma': '#/personal', '#/personal/epi': '#/personal/epis', '#/contabilidad': '#/facturacion/impuestos' };
 export const rutaBandeja = (r) => RUTAS[r] || r || '#/inicio';
 
-export const cargarBandeja = () => leer(supabase.from('v_inicio_bandeja').select('tipo,titulo,n,desde,ruta'));
+export const cargarBandeja = () => leer(supabase.from('v_inicio_bandeja').select('*'));
+// Lo que espera a otra persona se enseña aparte y no cuenta como pendiente de la empresa
+export const espera = (b) => b.de_quien === 'otros';
+const sumar = (l) => l.filter((b) => !espera(b)).reduce((a, b) => a + n(b.n), 0);
 
 // Tipos de v_inicio_bandeja, en palabras (chips de la bandeja)
-export const TIPOS = { fichajes: 'Fichajes', movimientos: 'Banco', facturas: 'Facturas', conciliacion: 'Conciliar', acuses: 'Documentos', caducidades: 'EPIs', banco: 'Consentimiento del banco', certificaciones: 'Certificaciones', marca: 'Control de marca' };
+export const TIPOS = { fichajes: 'Fichajes', movimientos: 'Banco', facturas: 'Facturas', conciliacion: 'Conciliar', acuses: 'Esperando firma', contrafirma: 'Tu firma', caducidades: 'EPIs', banco: 'Consentimiento del banco', certificaciones: 'Certificaciones', marca: 'Control de marca' };
 export const tipoTxt = (t) => TIPOS[t] || 'Otros';
 // Urgencia por antigüedad: más de 30 días, rojo; más de 7 o con fecha que vence, ámbar; el resto, informativo.
 export const urgencia = (desde) => {
@@ -66,7 +69,7 @@ export function Inicio({ nombre }) {
   const margen = ingreso ? enCurso.reduce((a, o) => a + n(o.margen_devengado), 0) / ingreso * 100 : null;
   const perdidas = enCurso.filter((o) => n(o.margen_devengado) < 0).length;
   const bandeja = t ? t.bandeja.filter((b) => n(b.n) > 0) : [];
-  const pend = bandeja.reduce((a, b) => a + n(b.n), 0);
+  const pend = sumar(bandeja);
   const borradores = n((bandeja.find((b) => b.tipo === 'certificaciones') || {}).n);
 
   return (
@@ -116,7 +119,7 @@ export function Inicio({ nombre }) {
           <h2>Bandeja <a class="mas" href="#/bandeja">Abrir ›</a></h2>
           {!t ? <Esqueleto n={4} /> : !bandeja.length ? <div class="vacio">Nada pendiente.</div> : (
             <ul>{bandeja.map((b) => { const [tono, txt] = urgencia(b.desde); return (
-              <li><a href={rutaBandeja(b.ruta)}><span>{b.titulo}</span><b class="contador">{b.n}</b></a><Estado tono={tono}>{txt}</Estado></li>
+              <li><a href={rutaBandeja(b.ruta)}><span>{b.titulo}{espera(b) && <span class="sub"> · espera a otros</span>}</span><b class={espera(b) ? 'sub' : 'contador'}>{b.n}</b></a><Estado tono={tono}>{txt}</Estado></li>
             ); })}</ul>
           )}
         </aside>
@@ -125,17 +128,19 @@ export function Inicio({ nombre }) {
   );
 }
 
-// Campana de la barra superior: Σ bandeja (fichajes incluidos) y enlace a la bandeja completa (R2).
+// Campana de la barra superior: lo que le toca a la empresa (fichajes incluidos) y enlace a la bandeja completa (R2).
+// Se actualiza al cambiar de pantalla, al volver a la app y tras decidir algo ('bandeja-cambia').
 export function Campana({ ruta }) {
   const [b, setB] = useState(null);
   useEffect(() => {
     let vivo = true;
     const mirar = () => cargarBandeja().then((x) => vivo && setB(x)).catch(() => {});
     mirar();
-    const id = setInterval(mirar, 120000);
-    return () => { vivo = false; clearInterval(id); };
-  }, [ruta.mod]);
-  const total = (b || []).reduce((a, i) => a + n(i.n), 0);
+    const id = setInterval(mirar, 120000), alVolver = () => document.visibilityState === 'visible' && mirar();
+    addEventListener('bandeja-cambia', mirar); document.addEventListener('visibilitychange', alVolver);
+    return () => { vivo = false; clearInterval(id); removeEventListener('bandeja-cambia', mirar); document.removeEventListener('visibilitychange', alVolver); };
+  }, [ruta.mod, ruta.vista]);
+  const total = sumar(b || []);
   return (
     <a class="ico-btn campana" href="#/bandeja" aria-current={ruta.mod === 'bandeja' ? 'page' : undefined} aria-label={`Bandeja: ${total} pendientes`} title="Bandeja: todo lo pendiente (también los fichajes fuera de sitio)">
       <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5-6.71V3a2 2 0 1 0-4 0v1.29A7 7 0 0 0 5 11v5l-2 2v1h18v-1Z" /></svg>

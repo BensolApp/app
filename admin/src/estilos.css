@@ -454,13 +454,37 @@ h2 .mas:hover { color: var(--tinta); text-decoration: underline; }
 .tabla-bandeja .c-cuantos { width: 76px; }
 .tabla-bandeja .c-urg { width: 156px; }
 .tabla-bandeja .c-accion { width: 96px; }
-.tabla-bandeja .c-accion a { font-weight: 600; text-decoration: none; }
-.tabla-bandeja .c-accion a:hover { text-decoration: underline; }
 .tabla-bandeja .c-accion .btn { height: 24px; }
 @media (max-width: 900px) {
   .cab-acc { margin-left: 0; width: 100%; }
-  .tabla-bandeja { min-width: 920px; }
+  /* Cada pendiente, una tarjeta: qué es, obra y desde cuándo, con su botón a la vista */
+  .tabla-bandeja, .tabla-bandeja tbody, .tabla-bandeja thead { display: block; min-width: 0; }
+  .tabla-bandeja tr { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 2px var(--e-2); align-items: center; height: auto; padding: var(--e-2) var(--e-3) var(--e-2) 0; border-bottom: 1px solid var(--l1); }
+  .tabla-bandeja th, .tabla-bandeja td { display: block; width: auto; height: auto; padding: 0; border: 0; background: none; box-shadow: none; }
+  .tabla-bandeja thead tr { display: block; padding: 0; }
+  .tabla-bandeja th:not(.c-marca) { display: none; }
+  .tabla-bandeja .c-marca { grid-area: 1 / 1 / 5 / 2; width: auto; }
+  .tabla-bandeja .c-marca:empty { display: none; }
+  .tabla-bandeja th.c-marca label { display: flex; align-items: center; min-height: 44px; }
+  .tabla-bandeja .c-marca input { width: 20px; height: 20px; margin: 12px; }
+  .tabla-bandeja .c-tipo { grid-area: 1 / 2; width: auto; }
+  .tabla-bandeja .c-cuantos { grid-area: 1 / 3; width: auto; font-weight: 700; }
+  .tabla-bandeja .c-cuantos.uno { display: none; }
+  .tabla-bandeja .c-que { grid-area: 2 / 2 / 3 / 4; white-space: normal; max-width: none; }
+  .tabla-bandeja .c-ancha { grid-area: 3 / 2 / 4 / 4; width: auto; max-width: none; }
+  .tabla-bandeja tr:not(:has(.uno)) .c-ancha { display: none; }
+  .tabla-bandeja .c-urg { grid-area: 4 / 2; width: auto; }
+  .tabla-bandeja .c-accion { grid-area: 4 / 3; width: auto; }
+  .tabla-bandeja .c-accion .btn { height: 44px; min-width: 88px; justify-content: center; }
+  .tabla-bandeja .c-tipo .chip { margin-left: 0; }
+  .tabla-bandeja tr.sel:not(.marcada), .tabla-bandeja tr.sel:not(.marcada) td { background: none; box-shadow: none; }
+  .tabla-caja:has(> .tabla-bandeja) { max-height: none; overflow: visible; }
+  .tabla-caja:has(> .tabla-bandeja) .pie { position: static; }
+  .bandeja li a { min-height: 44px; }
+  .solo-ancho { display: none; }
 }
+@media (min-width: 901px) { .solo-movil { display: none; } }
+.tabla-bandeja tr.otros td { color: var(--t2); }
 /* R3 · Obras (MEM-015): cabecera de ficha con cifras, contadores, avance, alertas */
 .ficha-cab .cab-obra { align-items: center; }
 .cifras { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; margin: 0 0 var(--e-3); border: 1px solid var(--l1); border-radius: var(--r-0); }

@@ -332,6 +332,27 @@ for (const ancho of [1440, 390]) {
     ok(!s.log.some((l) => l.includes('crm_listas')), `comercial de la otra empresa ${ancho}: no pide las tablas nuevas`); }
 }
 
+// Bandeja: botones a la vista en el móvil, contador al día y lo que espera a otros, aparte
+for (const ancho of [1440, 390]) {
+  const s = simPanel(), F = (k) => ({ id: 'f' + k, nombre: 'Trabajador de prueba ' + k, entrada: '2026-01-0' + k + 'T06:00:00Z', salida: '2026-01-0' + k + 'T14:00:00Z', estado: 'pendiente_validar', obra: 'Obra de prueba', geo_motivo: 'por_otro', ...M });
+  s.db.v_fichajes_revision = [F(1), F(2), F(3)];
+  const b = (tipo, n, de_quien) => ({ tipo, titulo: 'Aviso ' + tipo, n, desde: '2026-01-10', ruta: '#/facturas', de_quien });
+  s.db.v_inicio_bandeja = [b('fichajes', 3, 'tu'), b('acuses', 6, 'otros'), b('contrafirma', 1, 'tu'), { ...b('facturas', 2), de_quien: undefined }];
+  s.rpc.validar_fichaje = [];
+  const x = await abrir(s, ancho, '#/bandeja'), camp = () => x.page.locator('.campana').getAttribute('aria-label'), arriba = x.page.locator('.cab-acc .btn-pri');
+  ok(await camp() === 'Bandeja: 6 pendientes' && (await texto(x.page)).includes('Te tocan 6.'), `bandeja ${ancho}: la campana cuenta lo propio (${await camp()})`);
+  ok((await x.page.locator('.tabla-bandeja tbody tr').last().innerText()).includes('Aviso acuses'), `bandeja ${ancho}: lo que espera a otros, al final`);
+  const cajas = await x.page.evaluate(() => [...document.querySelectorAll('.tabla-bandeja .c-accion .btn')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.height]; }));
+  ok(cajas.length === 6 && cajas.every(([l, d, h]) => l >= 0 && d <= ancho && (ancho > 900 || h >= 44)), `bandeja ${ancho}: todos los botones a la vista${ancho > 900 ? '' : ' y de 44 px'}`);
+  ok(await arriba.isDisabled() === (ancho < 900), `bandeja ${ancho}: el botón de arriba ${ancho < 900 ? 'espera a que se marque algo' : 'acepta la fila elegida'}`);
+  s.db.v_inicio_bandeja[0].n = 2;
+  await x.page.locator('.tabla-bandeja .c-accion button').first().click();
+  await x.page.waitForFunction(() => document.querySelector('.campana').getAttribute('aria-label') === 'Bandeja: 5 pendientes', null, { timeout: 5000 }).catch(() => {});
+  ok(await camp() === 'Bandeja: 5 pendientes', `bandeja ${ancho}: el contador baja al aceptar (${await camp()})`);
+  const r = await revisar(x.page); ok(r.sale <= 0 && !r.mal.length && !x.errores.length, `bandeja ${ancho}: sin desborde, contraste ni errores ${r.mal.join(' | ')}${x.errores.join(' | ')}`);
+  await x.ctx.close();
+}
+
 // Un 500 del servidor se ve en pantalla
 for (const [tabla, hash, dice] of [
   ['v_inicio_caja', '#/inicio', 'No se pudo cargar el panel'], ['v_inicio_bandeja', '#/bandeja', 'No se pudo leer'],
