@@ -1615,6 +1615,11 @@ function resumenAdmin() {
   if (!V.user || !esAdmin() || r.cargando || Date.now() - r.en < 60000) return r;
   r.cargando = true;
   const manana = siguienteLaborable(hoyISO());
+  // Aparte: es más lenta y no debe frenar lo demás. Mismo número que la campana del panel (sin lo que espera a otros).
+  supabase.from('v_inicio_bandeja').select('*').then(({ data, error }) => {
+    r.bandeja = error ? null : data.filter((b) => b.de_quien !== 'otros').reduce((a, b) => a + Number(b.n || 0), 0);
+    if (V.view === 'hoy') render();
+  }, () => { r.bandeja = null; });
   Promise.all([
     supabase.from('v_fichajes_revision').select('id,entrada,geo_motivo,salida_geo_motivo').eq('estado', 'pendiente_validar').order('entrada').limit(500),
     supabase.from('planificacion').select('id', { count: 'exact', head: true }).eq('fecha', manana),
@@ -1628,6 +1633,13 @@ function resumenAdmin() {
     r.en = Date.now();
   }).catch(() => { r.en = Date.now(); }).finally(() => { r.cargando = false; if (V.view === 'hoy') render(); });
   return r;
+}
+function bandejaTarjetaHTML() {
+  const n = resumenAdmin().bandeja;
+  if (!n) return '';
+  return `<a class="card row" id="hoy-bandeja" href="/admin/#/bandeja" style="margin-bottom:12px;min-height:44px;color:inherit;text-decoration:none">
+    <div class="grow"><div style="font:600 15px var(--sans)">${n} ${n === 1 ? 'pendiente' : 'pendientes'}</div><div class="tiny" style="margin-top:3px">Fichajes, facturas, banco y firmas · abre la Bandeja</div></div>
+    <div style="font:400 18px var(--sans);color:var(--t3)">›</div></a>`;
 }
 const colaFichajesN = () => (V.resAdmin && V.resAdmin.cola ? V.resAdmin.cola.n : 0);
 function alertaFichajesHTML() {
@@ -7827,6 +7839,7 @@ function vHoyAdmin(u) {
   </div>
   <div class="hoja"><div class="hoja-contenido">
     ${alertaFichajesHTML()}
+    ${bandejaTarjetaHTML()}
     ${semanaTarjetaHTML()}
     ${controlHorarioTarjetaHTML()}
     ${facturaBotonHTML()}
