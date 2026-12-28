@@ -17,6 +17,9 @@
 .chip.alerta{background:var(--rojo);color:#fff;border-color:var(--rojo)}
 .chip.ok{background:var(--verde);color:#fff;border-color:var(--verde)}
 .inp{width:100%;background:#fff;border:1px solid var(--l2);border-radius:var(--r-0);padding:14px}
+/* iPhone: el campo de fecha tiene un ancho mínimo propio y se salía por la derecha */
+.inp[type="date"]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;min-height:44px}
+.inp[type="date"]::-webkit-date-and-time-value{text-align:left}
 .badge{font:600 11px/1 var(--sans);padding:6px 8px;border-radius:var(--r-0);flex:none}
 .badge::first-letter{text-transform:uppercase}
 .chip{display:inline-flex;align-items:center;min-height:44px}

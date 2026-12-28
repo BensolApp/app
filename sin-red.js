@@ -60,6 +60,31 @@ export async function marcarParte(id, cambios) {
     tx.onerror = () => rej(tx.error);
   });
 }
+// Foto confirmada por el servidor: fuera de la cola. Con la última, fuera el parte.
+// En una sola transacción: no pisa las que se hayan añadido mientras subía.
+export async function quitarFotoParte(id, uid) {
+  const db = await abrir();
+  return new Promise((res, rej) => {
+    const tx = db.transaction('partes', 'readwrite');
+    const s = tx.objectStore('partes');
+    const g = s.get(id);
+    g.onsuccess = () => {
+      const it = g.result; if (!it) return;
+      it.draft.adjuntos = (it.draft.adjuntos || []).filter((a) => a.uid !== uid);
+      if (it.draft.adjuntos.length) s.put(it); else s.delete(id);
+    };
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+    tx.onabort = () => rej(tx.error || new Error('IndexedDB abortado'));
+  });
+}
+
+// ---- fotos del parte a medias ----
+// Una clave por foto en el almacén `copia`: no hace falta subir la versión de la base.
+export const guardarFotoBorrador = (a) => op('copia', 'readwrite', (s) => s.put(a.data, 'foto:' + a.uid));
+export const leerFotoBorrador = (uid) => op('copia', 'readonly', (s) => s.get('foto:' + uid));
+export const quitarFotoBorrador = (uid) => op('copia', 'readwrite', (s) => s.delete('foto:' + uid));
+export const borrarFotosBorrador = () => op('copia', 'readwrite', (s) => s.delete(IDBKeyRange.bound('foto:', 'foto:\uffff')));
 
 // ---- copia de datos para abrir sin red ----
 export async function guardarCopia(userId, datos) {

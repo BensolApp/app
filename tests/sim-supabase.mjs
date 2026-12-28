@@ -22,7 +22,7 @@ export function servirApp(raiz) {
     res.writeHead(200, { 'content-type': tipos[path.extname(f)] || 'application/octet-stream' });
     fs.createReadStream(f).pipe(res);
   });
-  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ url: 'http://127.0.0.1:' + srv.address().port + '/', cerrar: () => srv.close() })));
+  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ url: 'http://127.0.0.1:' + srv.address().port + '/', cerrar: () => srv.close(), cambiarRaiz: (r) => { raiz = r; } })));
 }
 
 export function sesionFalsa(emp = EMP) {
@@ -53,6 +53,7 @@ export function crearSim() {
           if (x.esperar) await new Promise((ok) => setTimeout(ok, x.esperar));
           if (x.abortar) return route.abort('failed').catch(() => {});
           if (x.procesar) atender(sim, r);   // el servidor lo hace, pero la respuesta se pierde
+          if (x.colgar) return;   // la respuesta no llega nunca (la app se cierra antes)
           return route.fulfill({ status: x.status, headers: { ...cors(), 'content-type': x.tipo || 'application/json' }, body: x.body ?? JSON.stringify({ message: 'error ' + x.status, code: String(x.status) }) }).catch(() => {});
         }
       }
@@ -113,6 +114,12 @@ function atender(sim, r) {
       const p = JSON.parse(r.cuerpo || '{}').p || {};
       if (!db.partes.some((x) => x.id === p.id)) db.partes.push({ id: p.id, fecha: p.fecha, empleado_id: EMP.id, obra_id: p.obra_id || null });
       return { body: { parte: db.partes.find((x) => x.id === p.id) } };
+    }
+    if (fn === 'actualizar_parte') {
+      const c = JSON.parse(r.cuerpo || '{}').p || {}, p = db.partes.find((x) => x.id === c.id);
+      if (!p) return { status: 400, body: { code: 'P0001', message: 'parte no encontrado' } };
+      Object.assign(p, { descripcion: c.descripcion, nivel_incidencia: c.nivel_incidencia, actualizado_en: new Date().toISOString() });
+      return { body: { parte: p } };
     }
     return { body: null };
   }
