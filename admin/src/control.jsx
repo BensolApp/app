@@ -35,6 +35,7 @@ export async function validarFichajes(ids, validar, comentario) {
     const r = await supabase.rpc('validar_fichaje', { p_id: id, p_validar: validar, p_comentario: comentario || null });
     if (r.error) fallos.push(r.error.message); else ok++;
   }
+  if (ok) dispatchEvent(new Event('bandeja-cambia'));
   return `${ok} ${validar ? 'aceptado' : 'rechazado'}${ok === 1 ? '' : 's'}.` + (fallos.length ? ` ${fallos.length} con error: ${fallos[0]}` : '');
 }
 
