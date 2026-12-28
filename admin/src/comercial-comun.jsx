@@ -20,6 +20,8 @@ export async function actualizar(tabla, id, cambios) {
 export const cargarExclusiones = () => leerTodo(() => supabase.from('crm_exclusiones').select('id,email_norm,telefono_norm,empresa,motivo,canal,at').eq('marca', marcaActiva()).order('at', { ascending: false }).order('id'));
 export const juegoBajas = (exc) => new Set((exc || []).flatMap((x) => [x.email_norm && 'e:' + x.email_norm, x.telefono_norm && 't:' + x.telefono_norm]).filter(Boolean));
 export const deBaja = (bajas, x) => !!x && ((!!x.email_norm && bajas.has('e:' + x.email_norm)) || (!!x.telefono_norm && bajas.has('t:' + x.telefono_norm)));
+// Las bajas solo con nombre las pasa la base a la ficha de la empresa (oposicion = 'opuesto')
+export const OPOSICION = { sin_verificar: 'Publicidad: sin comprobar', verificada: 'Comprobado: admite publicidad', opuesto: 'Se opone a la publicidad' };
 
 
 // ---------- Diálogo (motivo de pérdida, fecha de visita, nueva oportunidad, confirmaciones) ----------
@@ -54,7 +56,7 @@ export function Bajas({ motivos, elegibles = motivos, texto, quien }) {
   const cargar = () => cargarExclusiones().then(setExc).catch((e) => setError(msg(e)));
   useEffect(() => { cargar(); }, []);
   const p = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const listo = !!(f.email.trim() || f.telefono.trim()) && (!f.email.trim() || /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(f.email.trim()))
+  const listo = !!(f.email.trim() || f.telefono.trim() || f.empresa.trim().length >= 4) && (!f.email.trim() || /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(f.email.trim()))
     && (!f.telefono.trim() || f.telefono.replace(/\D/g, '').length >= 6);
   const guardar = async (e) => {
     e.preventDefault();
@@ -80,6 +82,7 @@ export function Bajas({ motivos, elegibles = motivos, texto, quien }) {
         <label class="campo"><span class="etq">Canal</span><input value={f.canal} maxLength={40} onInput={p('canal')} placeholder="teléfono, correo, carta…" /></label>
         <div class="acciones"><button class="btn btn-pri" disabled={busy || !listo}>{busy ? 'Guardando…' : 'Dar de baja'}</button></div>
       </form>}
+      {crea && <p class="sub">Basta con un dato. Si solo pones el nombre, tiene que ser el mismo que en la ficha.</p>}
       {error && <div class="aviso aviso-error" role="alert">{error}</div>}
       {aviso && <div class="aviso aviso-ok" role="status">{aviso}</div>}
       <div class="filtros"><input class="buscar" type="search" placeholder="Buscar correo, teléfono o nombre" aria-label="Buscar" value={q} onInput={(e) => setQ(e.target.value)} /></div>

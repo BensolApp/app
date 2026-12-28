@@ -3,8 +3,11 @@
 // (la misma RPC validar_fichaje que Control horario); el resto enlaza a su pantalla.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { Esqueleto, useTeclas, Kbd, Estado } from './comun.jsx';
-import { cargarBandeja, rutaBandeja, tipoTxt, urgencia } from './inicio.jsx';
+import { cargarBandeja, espera, rutaBandeja, tipoTxt, urgencia } from './inicio.jsx';
 import { cargarCola, validarFichajes, motivosDe, MOTIVOS, dia, hora } from './control.jsx';
+
+// En el móvil no hay fila elegida a la vista: el botón de arriba solo acepta lo marcado con la casilla
+const movil = () => matchMedia('(max-width: 900px)').matches;
 
 export function Bandeja({ base }) {
   const [b, setB] = useState(null);
@@ -32,13 +35,15 @@ export function Bandeja({ base }) {
   // Una fila por aviso; los fichajes, uno a uno (si la cola no se pudo leer, una fila que enlaza a Fichajes por revisar)
   const filas = useMemo(() => (b || []).flatMap((i) => (i.tipo === 'fichajes' && fich.length
     ? fich.map((f) => ({ id: f.id, tipo: 'fichajes', fichaje: true, titulo: `${f.nombre || 'Sin nombre'} · ${dia(f.entrada)} ${hora(f.entrada)}–${hora(f.salida)}`, detalle: motivosDe(f).map((m) => MOTIVOS[m] || 'Por revisar').join(' · '), obra: f.obra, desde: f.entrada, ruta: '#/personal/fichajes' }))
-    : [{ id: 'b-' + i.tipo, tipo: i.tipo, titulo: i.titulo, n: Number(i.n), desde: i.desde, ruta: rutaBandeja(i.ruta) }])), [b, fich]);
+    : [{ id: 'b-' + i.tipo, tipo: i.tipo, titulo: i.titulo, n: Number(i.n), otros: espera(i), desde: i.desde, ruta: rutaBandeja(i.ruta) }])), [b, fich]);
   const cuenta = useMemo(() => { const c = {}; filas.forEach((f) => { c[f.tipo] = (c[f.tipo] || 0) + (f.fichaje ? 1 : f.n); }); return c; }, [filas]);
-  const total = Object.values(cuenta).reduce((a, x) => a + x, 0);
-  const lista = filas.filter((f) => !tipo || f.tipo === tipo);
+  const total = filas.reduce((a, f) => a + (f.otros ? 0 : f.fichaje ? 1 : f.n), 0);
+  const esperan = filas.reduce((a, f) => a + (f.otros ? f.n : 0), 0);
+  // Lo que espera a otros, al final
+  const lista = filas.filter((f) => !tipo || f.tipo === tipo).sort((x, y) => !!x.otros - !!y.otros);
   const fichVisibles = lista.filter((f) => f.fichaje);
   const actual = lista.find((f) => f.id === sel);
-  const objetivo = marcados.size ? [...marcados].filter((id) => fichVisibles.some((f) => f.id === id)) : actual && actual.fichaje ? [actual.id] : [];
+  const objetivo = marcados.size ? [...marcados].filter((id) => fichVisibles.some((f) => f.id === id)) : !movil() && actual && actual.fichaje ? [actual.id] : [];
 
   useEffect(() => { setConfirmar(false); }, [marcados, sel]);
   useEffect(() => { if (!lista.some((f) => f.id === sel)) setSel((lista[0] || {}).id || null); }, [lista.length, tipo]);
@@ -66,7 +71,7 @@ export function Bandeja({ base }) {
         <div><h1>Bandeja</h1><span class="sub">Todo lo pendiente en un sitio. Los fichajes se aceptan en bloque aquí.</span></div>
         <div class="cab-acc">
           <button class="btn btn-pri btn-peq" disabled={busy || !objetivo.length} onClick={() => aceptar()}>
-            {confirmar ? `Confirmar: aceptar ${objetivo.length}` : `Aceptar fichajes${objetivo.length > 1 ? ' · ' + objetivo.length : ''}`} <Kbd>A</Kbd></button>
+            {confirmar ? `Confirmar: aceptar ${objetivo.length}` : `Aceptar fichajes${objetivo.length > 1 ? ' · ' + objetivo.length : ''}`} <span class="solo-ancho"><Kbd>A</Kbd></span></button>
         </div>
       </header>
       <div class="filtros">
@@ -82,30 +87,31 @@ export function Bandeja({ base }) {
           <button class="btn btn-sec btn-peq" onClick={reintentar}>Reintentar</button>
         </div>
       )}
+      {b && esperan > 0 && !tipo && <p class="sub"><b>Te tocan {total}.</b> Otros {esperan} esperan a otra persona y no cuentan en la campana.</p>}
       {!b ? <Esqueleto /> : !lista.length ? fallos.length ? null : <div class="vacio">Nada pendiente{tipo ? ' de este tipo' : ''}.</div> : (
         <div class="tabla-caja">
           <table class="tabla tabla-bandeja">
             <thead><tr>
-              <th class="c-marca">{fichVisibles.length > 0 && <input type="checkbox" aria-label="Marcar todos los fichajes" title="Marcar todos los fichajes" checked={marcados.size > 0 && marcados.size === fichVisibles.length} onChange={todos} />}</th>
+              <th class="c-marca">{fichVisibles.length > 0 && <label><input type="checkbox" aria-label="Marcar todos los fichajes" title="Marcar todos los fichajes" checked={marcados.size > 0 && marcados.size === fichVisibles.length} onChange={todos} /> <span class="solo-movil">Marcar todos los fichajes</span></label>}</th>
               <th class="c-tipo">Tipo</th><th>Qué</th><th class="c-ancha">Obra</th><th class="c-cuantos num">Cuántos</th><th class="c-urg">Desde</th><th class="c-accion">Acción</th>
             </tr></thead>
             <tbody>
               {lista.map((f) => { const [tono, txt] = urgencia(f.desde); return (
-                <tr key={f.id} class={(f.id === sel ? 'sel' : '') + (marcados.has(f.id) ? ' marcada' : '')} onClick={() => setSel(f.id)}>
+                <tr key={f.id} class={(f.id === sel ? 'sel' : '') + (f.otros ? ' otros' : '') + (marcados.has(f.id) ? ' marcada' : '')} onClick={() => setSel(f.id)}>
                   <td class="c-marca" onClick={(e) => e.stopPropagation()}>{f.fichaje && <input type="checkbox" aria-label={'Marcar ' + f.titulo} checked={marcados.has(f.id)} onChange={() => marcar(f.id)} />}</td>
                   <td class="c-tipo"><span class="chip">{tipoTxt(f.tipo)}</span></td>
-                  <td class="trunc" title={f.detalle ? `${f.titulo} · ${f.detalle}` : f.titulo}>{f.titulo}{f.detalle && <span class="sub"> · {f.detalle}</span>}</td>
+                  <td class="trunc c-que" title={f.detalle ? `${f.titulo} · ${f.detalle}` : f.titulo}>{f.titulo}{f.detalle && <span class="sub"> · {f.detalle}</span>}</td>
                   <td class="trunc c-ancha">{f.fichaje ? (f.obra || <span class="falta">Sin obra</span>) : <span class="sub">—</span>}</td>
-                  <td class="c-cuantos num">{f.fichaje ? 1 : f.n}</td>
+                  <td class={'c-cuantos num' + (f.fichaje ? ' uno' : '')}>{f.fichaje ? 1 : f.n}</td>
                   <td class="c-urg"><Estado tono={tono}>{txt}</Estado></td>
                   <td class="c-accion" onClick={(e) => e.stopPropagation()}>{f.fichaje
                     ? <button class="btn btn-sec btn-peq" disabled={busy} onClick={() => aceptar([f.id])}>Aceptar</button>
-                    : <a href={f.ruta}>Abrir ›</a>}</td>
+                    : <a class="btn btn-sec btn-peq" href={f.ruta}>{f.otros ? 'Ver' : 'Abrir'} ›</a>}</td>
                 </tr>
               ); })}
             </tbody>
           </table>
-          <div class="pie">{marcados.size ? `${marcados.size} fichajes marcados: «Aceptar» se aplica a todos` : <>Marca fichajes con la casilla o <Kbd>Espacio</Kbd> y acepta con <Kbd>A</Kbd>. Para rechazar uno, ábrelo en <a href="#/personal/fichajes">Personal y RRHH › Fichajes por revisar</a>.</>}</div>
+          <div class="pie">{marcados.size ? `${marcados.size} fichajes marcados: «Aceptar» se aplica a todos` : <>Marca fichajes con la casilla<span class="solo-ancho"> o <Kbd>Espacio</Kbd> y acepta con <Kbd>A</Kbd></span>. Para rechazar uno, ábrelo en <a href="#/personal/fichajes">Personal y RRHH › Fichajes por revisar</a>.</>}</div>
         </div>
       )}
     </>
