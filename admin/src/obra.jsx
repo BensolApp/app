@@ -122,7 +122,7 @@ async function cargarPresupuesto(obra) {
   };
 }
 
-// #/obra sin id: lista de obras con su economía (R3: KPIs de cartera, jefe de obra, avance y avisos)
+// #/obra sin id: lista de obras con su economía (R3: KPIs de cartera, encargado, avance y avisos)
 const EN_MARCHA = ['planificada', 'en_curso'];
 export function Obras({ base }) {
   const [filas, setFilas] = useState(null);
@@ -177,7 +177,7 @@ export function Obras({ base }) {
           { id: 'obra', t: 'Obra', f: (o) => <a class="trunc enlace-obra" href={`#/obra/${o.obra_id}`} title={`${o.codigo} · ${o.nombre}`}>{o.codigo} · {o.nombre}</a>, v: (o) => o.codigo },
           { id: 'cliente', t: 'Cliente', f: (o) => <div class="trunc">{o.cliente}</div>, v: (o) => o.cliente, oculta: true, cls: 'c-ancha' },
           { id: 'poblacion', t: 'Población', f: (o) => <div class="trunc">{o.poblacion}</div>, v: (o) => o.poblacion, agrupar: true, oculta: true },
-          { id: 'jefe', t: 'Jefe de obra', f: (o) => <div class="trunc">{o.jefe || <span class="sub">—</span>}</div>, v: (o) => o.jefe, agrupar: true, cls: 'c-media' },
+          { id: 'jefe', t: 'Encargado', f: (o) => <div class="trunc">{o.jefe || <span class="sub">—</span>}</div>, v: (o) => o.jefe, agrupar: true, cls: 'c-media' },
           { id: 'estado', t: 'Estado', f: (o) => <EstadoObra e={o.estado} />, v: (o) => estadoObra(o.estado)[0], cls: 'c-estado', agrupar: true },
           ...(admin ? [] : [{ id: 'direccion', t: 'Dirección', f: (o) => <div class="trunc">{(porId(base.obras, o.obra_id) || {}).direccion}</div>, v: (o) => (porId(base.obras, o.obra_id) || {}).direccion, cls: 'c-ancha' }]),
         ].concat(!admin ? [] : [
@@ -192,7 +192,7 @@ export function Obras({ base }) {
   );
 }
 
-// Jefe de obra: el principal asignado; si no hay, los encargados asignados a la obra.
+// Encargado: el principal asignado; si no hay, los encargados asignados a la obra.
 const jefeDeObra = (asig, empleados) => {
   const nom = (x) => { const e = porId(empleados, x.empleado_id); return e ? e.nombre_completo || e.nombre : null; };
   const pri = asig.filter((x) => x.principal).map(nom).filter(Boolean);
@@ -284,7 +284,7 @@ export function Obra({ base, id, pestana }) {
         <div class="meta">
           {obra.cliente && <span>Cliente <b>{obra.cliente}</b></span>}
           {obra.poblacion && <span>Población <b>{obra.poblacion}</b></span>}
-          {cab && cab.jefe && <span>Jefe de obra <b>{cab.jefe}</b></span>}
+          {cab && cab.jefe && <span>Encargado <b>{cab.jefe}</b></span>}
           {(ini || fin) && <span>Plazo <b>{fecha(ini) || '…'} → {fecha(fin) || '…'}</b></span>}
           {fisico != null && <span>Avance físico <b>{pct(Math.round(fisico))}</b></span>}
         </div>

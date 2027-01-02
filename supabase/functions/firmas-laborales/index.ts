@@ -266,6 +266,7 @@ Deno.serve(async (req) => {
   }
   const { data: yo } = await db.from('empleados').select('id, rol, activo, nombre, nombre_completo').eq('user_id', user.id).maybeSingle();
   if (!yo || yo.activo === false) return json({ error: 'No se encuentra tu ficha de empleado.' }, 403);
+  if (yo.rol === 'jefe_obra') return json({ error: 'Sin acceso.' }, 403);   // etapa237: espacio aislado, sin documentos de BENSOL
   // Admin = rol admin + admin de la marca (usuario_marcas). Se comprueba siempre contra la marca del empleado.
   let misMarcas: string[] = [];
   if (yo.rol === 'admin') {

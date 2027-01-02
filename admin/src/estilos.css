@@ -862,3 +862,22 @@ button.ag-hueco:hover { border-color: var(--tinta); }
   .com-etiqueta { flex-wrap: wrap; padding: var(--e-1) 0; }
   .com-etiqueta > input { flex: 1 1 100%; }
 }
+
+/* Obra por medición (etapa237) */
+.pagina-med > * { flex: none; }
+.pagina-med .ficha { background: var(--papel); border: 1px solid var(--l2); border-radius: var(--r-1); padding: var(--e-4); margin: 0 0 var(--e-3); }
+.pagina-med .ficha h2 { margin: 0 0 var(--e-1); font-size: var(--f-l); border-bottom: 0; }
+.pagina-med .pestanas { margin-bottom: var(--e-3); }
+.med-form { max-width: 720px; }
+.med-dia, .med-parte-cab, .med-linea { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.med-dia { padding: var(--e-1) 0; }
+.med-parte-cab > :first-child, .med-linea > span { flex: 1; min-width: 200px; }
+.med-parte-cab > input, .med-linea > input { width: 130px; }
+.med-linea { padding: var(--e-1) 0; border-top: 1px solid var(--l1); }
+.med-fotos { display: flex; flex-wrap: wrap; gap: var(--e-2); margin-top: var(--e-2); }
+.med-fotos img { width: 140px; height: 140px; object-fit: cover; display: block; }
+.med-tabla { min-width: 860px; }
+.med-tabla th:first-child { width: 90px; }
+.med-tabla th.num { width: 130px; }
+.med-tabla th:nth-child(5) { width: 90px; }
+.med-tabla tr { cursor: default; }

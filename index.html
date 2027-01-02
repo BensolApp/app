@@ -657,6 +657,8 @@ async function restaurarSesion() {
     if (authUser) {
       const correo = String(authUser.email || '').toLowerCase();
       let local = localPorNombre(nombreDeEmail(correo)) || localPorEmail(correo);
+      // Jefe de obra de un espacio aislado: su página es otra (etapa237).
+      if (!local && navigator.onLine && ((await sysAuth.empleadoActual()) || {}).rol === 'jefe_obra') { location.replace('medicion.html'); return; }
       // Primera vez en este móvil: su ficha aún no está en la lista local.
       if (!local) { try { mapaEmpPromesa = null; await cargarMapaEmpleados(); save(); } catch (e) {} local = localPorEmail(correo); }
       const factor = local && local.rol === 'admin' && navigator.onLine ? await sysAuth.mfaPendiente().catch(() => null) : null;
@@ -849,7 +851,7 @@ async function cargarMapaEmpleados() {
   if (mapaEmpPromesa) return mapaEmpPromesa;
   mapaEmpPromesa = (async () => {
     const filas = await Bensol.db.listarEmpleados();
-    empRows = filas || [];
+    empRows = (filas || []).filter((e) => e.rol !== 'jefe_obra');   // tienen su propia página (medicion.html)
     empIdPorNombre = {}; nombrePorEmpId = {};
     empRows.forEach((e) => {
       empIdPorNombre[e.nombre] = e.id; nombrePorEmpId[e.id] = e.nombre;
@@ -1326,7 +1328,7 @@ const puedeParteDe = (obraId) => puedeCrear() || planificadoHoyEn(obraId);
 const verAgenda = () => ['presupuestos', 'colaborador', 'admin'].includes(rol());
 // El motor de presupuestos es de presupuestos y Administración (sql/etapa40).
 const verMotor = () => ['presupuestos', 'colaborador', 'admin'].includes(rol());
-function rolNombre(r) { return r === 'admin' ? 'Administración' : r === 'jefe' ? 'Jefe de obra' : r === 'presupuestos' ? 'Presupuestos' : r === 'colaborador' ? 'Colaborador' : 'Operario'; }
+function rolNombre(r) { return r === 'admin' ? 'Administración' : r === 'jefe' ? 'Encargado' : r === 'jefe_obra' ? 'Jefe de obra' : r === 'presupuestos' ? 'Presupuestos' : r === 'colaborador' ? 'Colaborador' : 'Operario'; }
 // equipo() = empleados ACTIVOS no admin (para operaciones nuevas: fichaje, imputación, partes).
 const equipo = () => S.users.filter((u) => !['admin', 'presupuestos', 'colaborador'].includes(u.rol) && u.activo !== false);
 // equipoTodos() = incluye inactivos (para la sección Empleados / histórico).
@@ -5189,7 +5191,7 @@ function vPlanificacion() {
     ${!gente.length ? '<div class="card"><div class="sub">No hay operarios ni jefes activos.</div></div>' : `<div class="pl-wrap"><div class="pl-grid" style="--n:${dias.length}">
       <div></div>
       ${dias.map((d) => `<div class="pl-h ${d === p.dia ? 'sel' : ''} ${d === hoy ? 'hoy' : ''}" data-a="tabDia" data-dia="${d}">${esc(diaSemana(d))}<b>${+d.slice(8)}</b></div>`).join('')}
-      ${gente.map((r) => `<div class="pl-nom">${esc(String(r.nombre || '').split(' ')[0])}<small>${r.rol === 'jefe' ? 'jefe' : ''}</small></div>
+      ${gente.map((r) => `<div class="pl-nom">${esc(String(r.nombre || '').split(' ')[0])}<small>${r.rol === 'jefe' ? 'encargado' : ''}</small></div>
         ${dias.map((d) => { const mias = planFilasDe(r.id, d); return `<div class="pl-cel ${mias.length ? '' : 'libre'} ${d === p.dia ? 'sel' : ''}" data-a="planCelda" data-id="${r.id}" data-dia="${d}">${mias.length ? mias.map(planChipHTML).join('') + '<span class="pl-mas" style="font-size:14px;margin:2px auto 0;color:var(--t3)" title="Otra obra ese día">+ otra</span>' : '<span class="pl-mas">+</span>'}</div>`; }).join('')}`).join('')}
     </div></div>
     <div class="tiny" style="margin-top:10px">${p.cargando ? 'Cargando…' : 'Verde: obra en curso. Ámbar: obra aún planificada (no empezada). Cada persona ve en «Hoy» lo suyo de hoy y, a partir de las 14:00, lo de mañana; a esa hora le llega también por correo.'}</div>`}
@@ -5260,7 +5262,7 @@ function sinPlanHoyHTML() {
   if ((V.planMio || []).some((f) => f.fecha === hoy)) return '';
   return `<div class="vacio sep-hoy">
     <b>Sin obra asignada hoy</b>
-    Nadie te ha planificado para hoy. Habla con tu jefe de obra o con presupuestos. Si estás en una obra, haz el parte igualmente.
+    Nadie te ha planificado para hoy. Habla con tu encargado o con presupuestos. Si estás en una obra, haz el parte igualmente.
     ${S.obras.length ? '<button class="btn" data-a="nuevoParteElegir">Hacer el parte de hoy</button>' : ''}
   </div>`;
 }
@@ -7821,7 +7823,7 @@ function vHoy() {
         <div class="tiny" style="margin-top:4px">${fx ? 'Entrada ' + hhmm(fx.entrada) + ' · ' + durMin(minEntre(fx.entrada, new Date().toISOString())) : (minutosDia(x.id, hoyISO()) ? 'Hoy ' + durMin(minutosDia(x.id, hoyISO())) + ' · fuera' : 'Sin fichar')}</div></div>
         <button class="pill ${fx ? '' : 'pill-verde'}" data-a="pedirFichaje" data-id="${x.id}">${ficharPend && ficharPend.userId === x.id ? 'Deshacer' : fx ? 'Salida' : 'Entrada'}</button>
       </div>`; }).join('')}</div>`
-    : ((V.planMio || []).some((f) => f.fecha === hoyISO()) ? '' : `<div style="margin-top:16px;padding:15px;border-radius:var(--r-0);border:1px dashed var(--l2);font:400 13px/1.5 var(--sans);color:var(--t2)">Los partes de trabajo los crea el jefe de obra, o tú mismo el día que estés planificado en una obra. Lo que siempre toca es fichar bien tus horas.</div>`)}
+    : ((V.planMio || []).some((f) => f.fecha === hoyISO()) ? '' : `<div style="margin-top:16px;padding:15px;border-radius:var(--r-0);border:1px dashed var(--l2);font:400 13px/1.5 var(--sans);color:var(--t2)">Los partes de trabajo los crea el encargado, o tú mismo el día que estés planificado en una obra. Lo que siempre toca es fichar bien tus horas.</div>`)}
   </div></div>`;
 }
 
@@ -9059,7 +9061,7 @@ function vImputarEmpleado() {
 }
 
 /* --- ADMINISTRACIÓN · Empleados --- */
-const ROLES = [['operario', 'Operario'], ['jefe', 'Jefe'], ['presupuestos', 'Presupuestos'], ['colaborador', 'Colaborador'], ['admin', 'Administración']];
+const ROLES = [['operario', 'Operario'], ['jefe', 'Encargado'], ['presupuestos', 'Presupuestos'], ['colaborador', 'Colaborador'], ['admin', 'Administración']];
 const rolLabel = (r) => (ROLES.find((x) => x[0] === r) || [r, r])[1];
 
 function vEmpleados() {

@@ -69,6 +69,7 @@ export function parseBC3(arrayBuffer) {
   const conc = new Map();   // codigo -> {codigo, unidad, resumen, precio, tipoBC3}
   const hijosDe = new Map(); // padre -> [{hijo, factor, rendimiento}]
   const desc = new Map();   // codigo -> texto largo
+  const medida = new Map(); // capítulo\\partida -> medición total (registro ~M)
   for (const [t, c] of R) {
     if (t === 'C') {
       const codigo = limpiar(c[0]);
@@ -85,6 +86,10 @@ export function parseBC3(arrayBuffer) {
         lista.push({ hijo, factor: f === '' ? 1 : num(f), rendimiento: r === '' ? 1 : num(r) });
       }
       hijosDe.set(padre, lista);
+    } else if (t === 'M') {
+      // Medición de una partida en su capítulo: PADRE\\HIJO | posición | total
+      const [padre, hijo] = limpiar(c[0]).split('\\').map(limpiar);
+      if (hijo && limpiar(c[2]) !== '') medida.set(padre + '\\' + hijo, num(c[2]));
     } else if (t === 'T') {
       const codigo = limpiar(c[0]);
       if (codigo) desc.set(codigo, limpiar(c[1]));
@@ -139,6 +144,14 @@ export function parseBC3(arrayBuffer) {
     });
   }
 
+  // Mediciones de un presupuesto: partida dentro de su capítulo (~M manda; si no hay, el rendimiento de ~D).
+  const mediciones = [];
+  for (const cap of capitulos) for (const h of hijosDe.get(cap.codigo) || []) {
+    if (esCap(h.hijo) || !conc.has(h.hijo)) continue;
+    const m = medida.get(cap.codigo + '\\' + h.hijo);
+    mediciones.push({ capitulo_codigo: cap.codigo, codigo: h.hijo, medicion: m == null ? h.factor * h.rendimiento : m });
+  }
+
   // Descompuestos: solo de conceptos que no son capítulos. Se descartan los que apuntan a un código inexistente.
   const descompuestos = [];
   let huerfanos = 0;
@@ -158,7 +171,7 @@ export function parseBC3(arrayBuffer) {
     conceptos: conceptos.length, partidas: conceptos.filter((x) => x.tipo === 'partida').length,
     simples: conceptos.filter((x) => x.tipo !== 'partida').length, descompuestos: descompuestos.length,
   };
-  return { info, capitulos, conceptos, descompuestos };
+  return { info, capitulos, conceptos, descompuestos, mediciones };
 }
 
 // Fusiona un archivo de otro idioma (mismos códigos) en la base principal: solo resumen y descripción.
