@@ -99,16 +99,26 @@ const desborde = (page) => page.evaluate(() => document.documentElement.scrollWi
   ok(!malos.length, 'Sin errores de consola' + (malos.length ? ': ' + malos.join(' | ') : ''));
   await ctx.close();
 }
-// 2 · Entrada y redirecciones
+// 2 · Entrada de siempre (nombre y PIN) y redirecciones
 {
   const s = sim(JEFE), { ctx, page } = await abrir(s, 'medicion.html', 390);
-  await page.waitForSelector('[name=pin]');
-  let cuerpo = null;
-  s.fallos.unshift((r) => (r.ruta.endsWith('/entrar') && r.metodo === 'POST' ? (cuerpo = JSON.parse(r.cuerpo), { status: 401, body: '{"error":"PIN incorrecto."}' }) : null));
-  await page.fill('[name=correo]', 'JEFE-obra@ejemplo.test'); await page.fill('[name=pin]', '0000'); await page.click('.btn');
-  await page.waitForSelector('text=PIN incorrecto');
-  ok(cuerpo.marca === 'TUCUMAN' && cuerpo.email === 'jefe-obra@ejemplo.test', 'Entra por su espacio, con correo y PIN');
-  ok(!s.log.some((l) => l.includes('lista_login')), 'No enseña nombres de BENSOL al entrar');
+  await page.waitForSelector('text=No salgo en la lista', { timeout: 15000 });
+  ok(!new URL(page.url()).pathname.includes('medicion'), 'Sin sesión, va a la entrada de siempre');
+  const cuerpos = [];
+  s.rpc.lista_login = [{ id: EMP.id, nombre: 'Encargado Uno', rol: 'jefe' }];
+  s.rpc.entrada_por_nombre = [{ id: JEFE.id, nombre: JEFE.nombre, marca: 'TUCUMAN' }];
+  s.fallos.unshift((r) => { if (!r.ruta.endsWith('/entrar') || r.metodo !== 'POST') return null; cuerpos.push(JSON.parse(r.cuerpo)); return cuerpos.length === 1 ? { status: 401, body: '{"error":"PIN incorrecto."}' } : { status: 200, body: JSON.stringify({ ...sesionFalsa(JEFE), access_token: sesionFalsa(JEFE).access_token.replace(/firma$/, 'ZmlybWE') }) }; });
+  const pin = async () => { for (const k of '1234') await page.click(`[data-k="${k}"]`); };
+  await page.click('text=No salgo en la lista'); await page.fill('#login-nombre', 'jefe de prueba'); await page.click('[data-a=otroUsuarioSeguir]');
+  await page.waitForSelector('.pin-pad'); await pin();
+  await page.waitForFunction(() => !document.querySelector('.pin-dots i.on'), null, { timeout: 5000 }); await page.waitForTimeout(600);
+  ok(!page.url().includes('medicion'), 'Con el PIN mal no entra');
+  await pin(); await page.waitForURL('**/medicion.html', { timeout: 15000 }); await page.waitForSelector('[data-l="par-1"]');
+  ok(cuerpos[1].marca === 'TUCUMAN' && cuerpos[1].empleado_id === JEFE.id, 'Entra con nombre y PIN y cae en su pantalla');
+  await page.click('[data-a=salir]'); await page.waitForSelector('[data-a=elegirJefe]', { timeout: 15000 });
+  await foto(page, 'entrada');
+  await page.click('[data-a=elegirJefe]'); await page.waitForSelector('.pin-pad');
+  ok(true, 'La segunda vez su nombre ya sale en ese móvil');
   await ctx.close();
   const b = await abrir(sim(JEFE), 'index.html', 390, JEFE);
   await b.page.waitForURL('**/medicion.html', { timeout: 15000 }).then(() => ok(true, 'Si abre la app de BENSOL, va a su página'), () => ok(false, 'Si abre la app de BENSOL, va a su página'));
@@ -125,6 +135,7 @@ for (const ancho of [1440, 390]) {
   ok(/22\.?\s?700,00 USD|22\.700,00 USD/.test(t) && /10\.880,00 USD/.test(t), `${ancho}: presupuesto y ejecutado valorados en su moneda`);
   ok(/102,9 %/.test(t) && /06\/03\/2026/.test(t), `${ancho}: partida pasada y día sin parte`);
   ok(!(await desborde(page)), `${ancho}: sin desborde`);
+  ok(/Obra de prueba/.test(await page.evaluate(() => document.querySelector('.lateral').textContent)), `${ancho}: sale en el menú con su nombre`);
   await foto(page, `administracion-avance-${ancho}`);
   await page.goto(app.url + 'admin/#/medicion/partes'); await page.waitForSelector('.med-parte');
   await foto(page, `administracion-partes-${ancho}`);
@@ -140,9 +151,18 @@ for (const ancho of [1440, 390]) {
     await page.click('text=Guardar presupuesto'); await page.waitForSelector('text=Presupuesto cargado');
     ok(s.importes[1].p_aplicar === true, 'Y se guarda al confirmar');
     await page.goto(app.url + 'admin/#/medicion/jefes'); await page.waitForSelector('text=Nuevo jefe de obra');
-    ok(/medicion\.html/.test(await page.innerText('.principal')) && await page.getAttribute('.med-form input[inputmode=numeric]', 'type') === 'password', 'Alta de jefe de obra, con el PIN oculto');
+    ok(/No salgo en la lista/.test(await page.innerText('.principal')) && await page.getAttribute('.med-form input[inputmode=numeric]', 'type') === 'password', 'Alta de jefe de obra, con el PIN oculto');
   }
   ok(!errores.length, `${ancho}: sin errores de consola` + (errores.length ? ': ' + errores.join(' | ') : ''));
+  await ctx.close();
+}
+// Obras de la app, con sesión de Administración
+{
+  const s = sim(ADMIN), { ctx, page } = await abrir(s, 'index.html', 390, ADMIN);
+  await page.waitForSelector('[data-a=ir][data-v=obras]', { timeout: 15000 }); await page.click('[data-a=ir][data-v=obras]');
+  const a = await page.waitForSelector('a[href="admin/#/medicion/avance"]', { timeout: 10000 }).catch(() => null);
+  ok(a && /Obra de prueba/.test(await a.innerText()) && /Obras aparte de BENSOL/.test(await page.innerText('#app')), 'En Obras de la app sale aparte de las de BENSOL');
+  await foto(page, 'administracion-obras-app');
   await ctx.close();
 }
 // 4 · Sin el espacio, no existe el módulo
@@ -150,7 +170,7 @@ for (const ancho of [1440, 390]) {
   const s = sim(ADMIN); s.db.usuario_marcas = s.db.usuario_marcas.slice(0, 1); s.db.empleados = [ADMIN];
   const { ctx, page } = await abrir(s, 'admin/#/medicion/avance', 1440, ADMIN);
   await page.waitForSelector('.sin-acceso, .med-tabla', { timeout: 15000 });
-  ok(!(await page.$('.med-tabla')) && !/Obra por medición/.test(await page.innerText('.lateral')), 'Sin acceso al espacio no sale en el menú ni se abre');
+  ok(!(await page.$('.med-tabla')) && !/Obra de prueba|Obra por medición/.test(await page.innerText('.lateral')), 'Sin acceso al espacio no sale en el menú ni se abre');
   await ctx.close();
 }
 await nav.close(); app.cerrar();

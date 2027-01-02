@@ -230,7 +230,7 @@ function Jefes({ d, recargar, fallo }) {
       const emp = await leer(supabase.from('empleados').insert({ nombre: f.nombre.trim(), nombre_completo: f.nombre.trim(), email, rol: 'jefe_obra', marca: ESPACIO }).select('id').single());
       try { await acceso(emp.id, email, f.pin); } catch (x) { await recargar(); throw new Error(`Perfil creado, pero sin acceso: ${x.message} Ponle el PIN en la lista.`); }
       setF({ nombre: '', email: '', pin: '' });
-      await recargar(['ok', 'Ya puede entrar con su correo y su PIN.']);
+      await recargar(['ok', 'Ya puede entrar en la app con su nombre y su PIN.']);
     } catch (x) { fallo(x); }
     setBusy(false);
   };
@@ -246,14 +246,14 @@ function Jefes({ d, recargar, fallo }) {
   const campoPin = { type: 'password', inputMode: 'numeric', pattern: '\\d{4}', maxLength: 4, autoComplete: 'new-password', placeholder: '4 números' };
   return (
     <>
-      <p>Solo ven esta obra, sin precios. Entran en <b>{location.origin}/medicion.html</b> con su correo y su PIN.</p>
+      <p>Solo ven esta obra, sin precios. Entran en <b>{location.origin}</b> › «No salgo en la lista», con este mismo nombre y su PIN. Después ese móvil ya los recuerda.</p>
       {d.gente.map((g) => <section class="ficha med-parte"><div class="med-parte-cab"><div><h2>{g.nombre}</h2><div class="sub">{g.email} · <Estado tono={g.activo === false ? 'gr' : g.user_id ? 'ok' : 'av'}>{g.activo === false ? 'Sin acceso' : g.user_id ? 'Con acceso' : 'Falta el PIN'}</Estado></div></div>
         <input {...campoPin} aria-label={`PIN nuevo de ${g.nombre}`} value={pin[g.id] || ''} onInput={(e) => setPin({ [g.id]: e.target.value })} /><button class="btn btn-sec btn-peq" disabled={busy || !/^\d{4}$/.test(pin[g.id] || '')} onClick={() => ponerPin(g)}>Guardar PIN</button>
         <button class="btn btn-ter btn-peq" onClick={() => activar(g)}>{g.activo === false ? 'Dar acceso' : 'Quitar acceso'}</button></div></section>)}
       <form class="ficha med-form" onSubmit={crear}>
         <h2>Nuevo jefe de obra</h2>
-        <Campo k="Nombre y apellidos"><input required value={f.nombre} onInput={(e) => setF({ ...f, nombre: e.target.value })} /></Campo>
-        <Campo k="Correo (con él entra)"><input required type="email" value={f.email} onInput={(e) => setF({ ...f, email: e.target.value })} /></Campo>
+        <Campo k="Nombre y apellidos (con él entra)"><input required value={f.nombre} onInput={(e) => setF({ ...f, nombre: e.target.value })} /></Campo>
+        <Campo k="Correo (identifica la cuenta; no se le envía nada)"><input required type="email" value={f.email} onInput={(e) => setF({ ...f, email: e.target.value })} /></Campo>
         <Campo k="PIN"><input required {...campoPin} value={f.pin} onInput={(e) => setF({ ...f, pin: e.target.value })} /></Campo>
         <div class="acciones"><button class="btn btn-pri" disabled={busy}>{busy ? 'Creando…' : 'Crear acceso'}</button></div>
       </form>

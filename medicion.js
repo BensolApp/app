@@ -29,10 +29,10 @@ const parteHoy = () => E.partes.find((p) => p.fecha === E.hoy && p.autor_id === 
 async function arrancar() {
   const { data } = await supabase.auth.getSession();
   const u = data && data.session && data.session.user;
-  if (!u) { E.vista = 'entrar'; return pintar(); }
+  if (!u) { location.replace('./'); return; }   // la entrada es la de siempre (nombre y PIN)
   try {
     const yo = ok(await supabase.from('empleados').select('id,nombre,rol,user_id').eq('user_id', u.id).maybeSingle());
-    if (!yo) { await supabase.auth.signOut({ scope: 'local' }); E.vista = 'entrar'; return pintar(); }
+    if (!yo) { await supabase.auth.signOut({ scope: 'local' }); location.replace('./'); return; }
     if (yo.rol !== 'jefe_obra') { location.replace('./'); return; }
     E.yo = yo;
     await cargar();
@@ -88,14 +88,9 @@ function cuentas(p) {
 // ---------- pantallas ----------
 const avisoHtml = () => (E.aviso ? `<div class="m-aviso ${E.aviso[0]}" role="${E.aviso[0] === 'ko' ? 'alert' : 'status'}">${esc(E.aviso[1])}</div>` : '');
 function pintar() {
-  raiz.innerHTML = E.vista === 'entrar' ? vEntrar() : E.vista === 'obra' ? vObra()
+  raiz.innerHTML = E.vista === 'obra' ? vObra()
     : `<div class="m-entrar"><h1 class="h1">Parte de obra</h1>${avisoHtml() || '<p>Cargando…</p>'}${E.vista === 'error' ? '<button class="btn" data-a="reintentar">Reintentar</button><button class="m-enlace" data-a="salir">Cerrar sesión</button>' : ''}</div>`;
 }
-const vEntrar = () => `<form class="m-entrar" data-f="entrar"><h1 class="h1">Parte de obra</h1><p class="sub">Entra con el correo y el PIN que te ha dado Administración.</p>${avisoHtml()}
-  <label class="m-campo"><span>Correo</span><input class="inp" name="correo" type="email" autocomplete="username" required value="${esc(leerLocal('med_correo') || '')}"></label>
-  <label class="m-campo"><span>PIN</span><input class="inp m-pin" name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password" required></label>
-  <p><button class="btn" ${E.ocupado ? 'disabled' : ''}>${E.ocupado ? 'Comprobando…' : 'Entrar'}</button></p></form>`;
-
 function vObra() {
   return `<header class="m-cab"><div><div class="m-crece"><b>${esc(E.obra.nombre)}</b><span class="sub">${esc(E.yo.nombre)} · jefe de obra</span></div><button class="m-enlace" data-a="salir">Salir</button></div></header>
   <main class="m-pag"><nav class="m-tabs" aria-label="Pantallas"><button data-a="tab" data-t="hoy" aria-pressed="${E.pestana === 'hoy'}">Parte de hoy</button><button data-a="tab" data-t="antes" aria-pressed="${E.pestana === 'antes'}">Partes enviados</button></nav>
@@ -193,7 +188,7 @@ const A = {
   salir: async () => {
     if (E.b && E.b.sucio && E.salir !== true) { E.salir = true; E.aviso = ['', 'Hay cambios sin enviar en este móvil. Pulsa «Salir» otra vez para salir igualmente.']; pintar(); scrollTo(0, 0); return; }
     if (E.yo) guardarLocal(claveD(), null);
-    await supabase.auth.signOut({ scope: 'local' }); location.reload();
+    await supabase.auth.signOut({ scope: 'local' }); location.replace('./');
   },
   tab: (d) => { E.pestana = d.t; pintar(); },
   guardar,
@@ -221,18 +216,6 @@ document.addEventListener('input', (e) => {
   else if (d.c) { E.b[d.c] = e.target.value; apuntar(); }
 });
 document.getElementById('m-foto').addEventListener('change', (e) => { const l = [...e.target.files]; e.target.value = ''; subirFotos(l); });
-document.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const correo = e.target.correo.value.trim().toLowerCase(), pin = e.target.pin.value.trim();
-  if (!/^\d{4}$/.test(pin)) { E.aviso = ['ko', 'El PIN son 4 números.']; return pintar(); }
-  guardarLocal('med_correo', correo); E.ocupado = true; E.aviso = null; pintar();
-  try {
-    const { data, error } = await supabase.functions.invoke('entrar', { body: { email: correo, pin, marca: 'TUCUMAN' } });
-    if (error) { const c = await error.context?.json?.().catch(() => null); throw new Error((c && c.error) || 'No se pudo entrar. Revisa la conexión.'); }
-    ok(await supabase.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token }));
-    E.ocupado = false; E.vista = 'cargando'; pintar(); arrancar();
-  } catch (x) { E.ocupado = false; E.aviso = ['ko', x.message]; pintar(); }
-});
 addEventListener('online', () => { if (E.vista === 'obra' && E.b && E.b.pendiente && !E.ocupado) guardar(); });
 // Al volver a la pantalla otro día, se recarga: el día de la obra ha cambiado.
 document.addEventListener('visibilitychange', () => {

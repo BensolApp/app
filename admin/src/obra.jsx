@@ -3,7 +3,7 @@
 // Lo emitido no se edita nunca (regla 7): se regulariza en la certificación siguiente.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
-import { supabase, leer, leerTodo, MARCA, esAdmin, puede, veCostes } from './datos.js';
+import { supabase, leer, leerTodo, MARCA, esAdmin, puede, veCostes, espacioMedicion } from './datos.js';
 import { eur, fecha, pct, num, nombreObra, codigoObra, porId, hoyIso, mesTxt, trimestre } from './util.js';
 import { Dato, Campo, Esqueleto, Dividido, Visor, urlVisor, EnlaceDrive, useTeclas, Kpi, Estado, Vacio, TextoConEnlaces } from './comun.jsx';
 import { TablaPro } from './tablapro.jsx';
@@ -159,6 +159,7 @@ export function Obras({ base }) {
         </div>
       </header>
       {aviso && <div class="aviso aviso-error">{aviso}</div>}
+      {espacioMedicion.nombre && <p>Obra aparte, fuera de estos totales: <a href="#/medicion/avance"><b>{espacioMedicion.nombre}</b></a></p>}
       {!admin ? null : !filas ? <Esqueleto n={2} /> : (
         <div class="tarjetas">
           <Kpi e="Cartera viva" v={eur(s('venta_presupuestada'))} nota={`${viva.length} ${viva.length === 1 ? 'obra' : 'obras'} en marcha`} />

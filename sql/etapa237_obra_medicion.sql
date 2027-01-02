@@ -177,7 +177,18 @@ begin
   end loop;
 end $$;
 
--- La lista «¿Quién eres?» se pide sin sesión: el jefe de obra no sale en ninguna (entra con su correo y PIN).
+-- La pantalla de entrada se pide sin sesión. El jefe de obra no sale en la lista «¿Quién eres?» (la ven todos los de
+-- BENSOL): escribe su nombre una vez, entrada_por_nombre lo localiza si es exacto, y ese móvil ya lo recuerda.
+create function public.entrada_por_nombre(p_nombre text) returns table(id uuid, nombre text, marca text)
+ language sql stable security definer set search_path to ''
+as $$
+  select e.id, e.nombre, e.marca::text from public.empleados e
+   where e.rol = 'jefe_obra' and e.activo is not false and e.user_id is not null and length(btrim(p_nombre)) >= 5
+     and lower(btrim(p_nombre)) in (lower(btrim(e.nombre)), lower(btrim(e.nombre_completo)))
+   limit 1
+$$;
+revoke all on function public.entrada_por_nombre(text) from public;
+grant execute on function public.entrada_por_nombre(text) to anon, authenticated;
 create or replace function public.lista_login(p_marca text default 'BENSOL'::text)
  returns table(id uuid, nombre text, rol text, avatar_emoji text)
  language sql stable security definer set search_path to 'public'

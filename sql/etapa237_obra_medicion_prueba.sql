@@ -149,6 +149,46 @@ begin
   perform pg_temp.fin();
   insert into res (prueba, bien, detalle) values ('1 jefe de obra: funciones con datos de BENSOL', det = '', coalesce(nullif(det, ''), 'ninguna'));
 
+  -- Todas las funciones con permisos propios (security definer) llamadas a mano con datos reales de BENSOL
+  det := ''; tot := 0;
+  for r in select * from (
+      select 'margen_obra_partidas' nom, format('select count(*) from public.margen_obra_partidas(%L)', id) q from (select id from public.obras order by numero desc limit 6) o
+      union all select 'cuadrilla_hoy', format('select count(*) from public.cuadrilla_hoy(%L)', id) from (select id from public.obras order by numero desc limit 6) o
+      union all select 've_obra', format('select count(*) from public.ve_obra(%L) x where x', id) from public.obras o
+      union all select 'pertenece_a_obra', format('select count(*) from public.pertenece_a_obra(%L) x where x', id) from public.obras o
+      union all select 'coste_hora_de', format('select count(*) from public.coste_hora_de(%L, current_date) x where x is not null', id) from public.empleados where marca::text = 'BENSOL'
+      union all select 'obra_por_defecto', format('select count(*) from public.obra_por_defecto(%L, current_date) x where x is not null', id) from public.empleados where marca::text = 'BENSOL'
+      union all select 'proponer_imputaciones', format('select count(*) from public.proponer_imputaciones(%L, current_date) x where x is not null', id) from public.empleados where marca::text = 'BENSOL'
+      union all select 'coste_hora_externo', format('select count(*) from public.coste_hora_externo(%L, current_date) x where x is not null', c) from unnest(array['operario', 'jefe', 'oficial', 'peon', 'externo']) c
+      union all select 've_parte', format('select count(*) from public.ve_parte(%L) x where x', id) from (select id from public.partes limit 20) o
+      union all select 'parte_editable', format('select count(*) from public.parte_editable(%L) x where x', id) from (select id from public.partes limit 20) o
+      union all select 'parte_corregible', format('select count(*) from public.parte_corregible(%L) x where x', id) from (select id from public.partes limit 20) o
+      union all select 'cliente_asignado', format('select count(*) from public.cliente_asignado(%L) x where x', id) from (select id from public.clientes_cache limit 20) o
+      union all select 'generar_fases_obra', format('select 1 from public.generar_fases_obra(%L)', id) from (select id from public.obras limit 2) o
+      union all select 'fijar_precios_obra', format('select 1 from public.fijar_precios_obra(%L, ''{}'')', id) from (select id from public.obras limit 2) o
+      union all select 'obra_presupuesto_congelar', format('select 1 from public.obra_presupuesto_congelar(%L, ''x'')', id) from (select id from public.obras limit 2) o
+      union all select 'partida_coste_objetivo', format('select 1 from public.partida_coste_objetivo(%L, 1)', id) from (select id from public.obra_partidas limit 2) o
+      union all select 'partida_aprobar', format('select 1 from public.partida_aprobar(%L, ''x'')', id) from (select id from public.obra_partidas limit 2) o
+      union all select 'validar_fichaje', format('select 1 from public.validar_fichaje(%L, true, ''x'')', id) from (select id from public.fichajes limit 2) o
+      union all select 'anular_fichaje', format('select 1 from public.anular_fichaje(%L, ''xxxxx'')', id) from (select id from public.fichajes limit 2) o
+      union all select 'revisar_horas_fichaje', format('select 1 from public.revisar_horas_fichaje(%L, 60, ''xxxxx'')', id) from (select id from public.fichajes limit 2) o
+      union all select 'admin_cambiar_pin', format('select 1 from public.admin_cambiar_pin(%L, ''0000'')', id) from public.empleados where marca::text = 'BENSOL'
+      union all select 'aceptar_horas_encargado', format('select 1 from public.aceptar_horas_encargado(%L, current_date, 1, ''x'')', id) from public.empleados where marca::text = 'BENSOL'
+      union all select 'presupuesto_fachada_totales', format('select count(*) from public.presupuesto_fachada_totales(%L) x where (x ->> ''lineas'')::int > 0', id) from (select id from public.presupuestos limit 5) o
+      union all select 'presupuesto_fachada_emitir', format('select 1 from public.presupuesto_fachada_emitir(%L)', id) from (select id from public.presupuestos limit 5) o
+      union all select 'crm_crear_presupuesto', format('select 1 from public.crm_crear_presupuesto(%L)', id) from (select id from public.crm_oportunidades limit 5) o
+      union all select 'admin_exigir_mfa', 'select 1 from public.admin_exigir_mfa(true)') x loop
+    tot := tot + 1; n := 0;
+    begin perform pg_temp.soy(jo); execute r.q into n; exception when undefined_function or undefined_column or ambiguous_function then n := 99; when others then n := 0; end;
+    perform pg_temp.fin();
+    if coalesce(n, 0) > 0 and position(r.nom in det) = 0 then det := det || r.nom || '=' || n || ' '; end if;
+  end loop;
+  insert into res (prueba, bien, detalle) values ('1 jefe de obra: funciones llamadas a mano con datos reales', det = '' and tot > 60, tot || ' llamadas · ' || coalesce(nullif(det, ''), 'ninguna devuelve ni cambia nada'));
+  perform set_config('role', 'anon', true);
+  select count(*) into n from public.entrada_por_nombre(' jefe DE prueba '); select count(*) into tot from (select * from public.entrada_por_nombre('jefe') union all select * from public.entrada_por_nombre('%') union all select * from public.entrada_por_nombre((select 'Jefe de prueb'))) q;
+  perform pg_temp.fin();
+  insert into res (prueba, bien, detalle) values ('0 entrada por nombre: solo si es exacto', n = 1 and tot = 0, n || ' / ' || tot);
+
   -- 2) Presupuestos, encargados, operarios y sin sesión: nada del espacio
   for r in select e.rol, e.user_id from public.empleados e where e.user_id is not null and e.activo and e.marca = 'BENSOL' and e.rol <> 'admin' loop
     tot := 0;

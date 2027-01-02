@@ -22,6 +22,7 @@ begin
 end $$;
 drop function public.med_importar(uuid, jsonb, text, boolean);
 drop function public.med_guardar_parte(jsonb);
+drop function public.entrada_por_nombre(text);
 drop view public.v_med_hoy, public.v_med_dias_sin_parte, public.v_med_avance;
 drop table public.med_parte_ediciones, public.med_parte_fotos, public.med_parte_lineas, public.med_partes,
   public.med_partida_precios, public.med_partidas, public.med_obras;

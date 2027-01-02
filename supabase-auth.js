@@ -76,7 +76,8 @@ async function entrarServidor(cuerpo, pin, captchaToken) {
   if (r.error) throw new Error('No se pudo entrar: ' + r.error.message);
   return r.data;
 }
-export const loginPorId = (empleadoId, pin, captchaToken) => entrarServidor({ empleado_id: empleadoId }, pin, captchaToken);
+// marca: solo el jefe de obra (etapa237); los demás, BENSOL por defecto en el servidor.
+export const loginPorId = (empleadoId, pin, captchaToken, marca) => entrarServidor({ empleado_id: empleadoId, ...(marca ? { marca } : {}) }, pin, captchaToken);
 export const loginPorEmail = (email, pin, captchaToken) =>
   entrarServidor({ email: String(email || '').trim().toLowerCase() }, pin, captchaToken);
 
