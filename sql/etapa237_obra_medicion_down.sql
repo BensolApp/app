@@ -8,6 +8,7 @@ begin
   end if;
 end $$;
 drop policy med_jefe_obra_solo on storage.objects;
+drop policy med_jefe_obra_solo on public.empleados;
 drop policy medicion_ver on storage.objects;
 drop policy medicion_alta on storage.objects;
 drop policy medicion_baja on storage.objects;
@@ -24,13 +25,14 @@ drop function public.med_importar(uuid, jsonb, text, boolean);
 drop function public.med_guardar_parte(jsonb);
 drop function public.entrada_por_nombre(text);
 drop view public.v_med_hoy, public.v_med_dias_sin_parte, public.v_med_avance;
-drop table public.med_parte_ediciones, public.med_parte_fotos, public.med_parte_lineas, public.med_partes,
+drop table public.med_importaciones, public.med_obra_jefes, public.med_parte_ediciones, public.med_parte_fotos, public.med_parte_lineas, public.med_partes,
   public.med_partida_precios, public.med_partidas, public.med_obras;
 drop function private.med_foto_rastro();
 drop function private.med_parte_json(uuid);
 drop function private.med_foto_editable(text);
 drop function private.med_parte_editable(uuid);
-drop function private.med_ve();
+drop function private.med_companeros();
+drop function private.med_mis_obras();
 create or replace function public.lista_login(p_marca text default 'BENSOL'::text)
  returns table(id uuid, nombre text, rol text, avatar_emoji text)
  language sql stable security definer set search_path to 'public'

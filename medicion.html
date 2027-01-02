@@ -18,7 +18,7 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:var(--gris);color:var(--tinta);font:400 var(--f-m)/1.4 var(--sans);-webkit-text-size-adjust:100%}
-button,input,textarea{font:inherit;color:inherit}
+button,input,textarea,select{font:inherit;color:inherit}
 button{border:0}
 .m-pag{max-width:680px;margin:0 auto;padding:var(--e-4) var(--e-4) calc(110px + env(safe-area-inset-bottom))}
 .m-cab{background:var(--blanco);border-bottom:3px solid var(--acento);padding:calc(var(--e-3) + env(safe-area-inset-top)) var(--e-4) var(--e-3)}
@@ -29,6 +29,10 @@ button{border:0}
 .m-tabs{display:flex;gap:var(--e-2);margin-bottom:var(--e-4)}
 .m-tabs button{flex:1;min-height:var(--toque);background:var(--blanco);border:1px solid var(--l3);border-radius:var(--r-0);font-weight:600;cursor:pointer}
 .m-tabs [aria-pressed=true]{background:var(--tinta);color:#fff;border-color:var(--tinta)}
+.m-tabs button{padding:0 2px;font-size:var(--f-s)}
+.m-datos{display:grid;grid-template-columns:1fr 1fr;gap:var(--e-2);margin-bottom:var(--e-3)}
+.m-datos b{display:block;margin:var(--e-1) 0;font:700 var(--f-l)/1.2 var(--cond)}
+.m-fila{display:flex;justify-content:space-between;gap:var(--e-3)}
 .m-campo{display:block;margin-top:var(--e-4)}
 .m-campo span{display:block;margin-bottom:var(--e-1);font:600 var(--f-s)/1.3 var(--sans)}
 .inp{min-height:var(--toque);border-color:var(--l-campo)}
@@ -61,6 +65,7 @@ button{border:0}
 </head>
 <body>
 <div id="m"></div>
+<input type="file" id="m-archivo" accept=".xlsx,.bc3" hidden>
 <input type="file" id="m-foto" accept="image/*" multiple hidden>
 <script type="module" src="medicion.js"></script>
 </body>

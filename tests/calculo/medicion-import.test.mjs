@@ -1,7 +1,7 @@
 // Lectura del presupuesto de obra por medición (Excel y BC3). Datos inventados.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deExcel, deBC3, totalDe } from '../../admin/src/medicion-import.js';
+import { deExcel, deBC3, totalDe } from '../../medicion-import.js';
 import { parseBC3 } from '../../bc3-import.js';
 
 test('Excel: capítulos, números con coma y filas incompletas avisadas', () => {

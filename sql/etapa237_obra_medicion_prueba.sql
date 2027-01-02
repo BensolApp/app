@@ -18,7 +18,7 @@ create temp table res (n serial, prueba text, bien boolean, detalle text) on com
 do $$
 declare
   a uuid; jo uuid := gen_random_uuid(); je uuid; ob uuid; pa uuid := gen_random_uuid(); pb uuid := gen_random_uuid(); pc uuid := gen_random_uuid();
-  m1 uuid; m2 uuid; hoy date; r record; n bigint; j jsonb; v text; tot bigint; det text; t text; f text;
+  m1 uuid; m2 uuid; ob2 uuid; je2 uuid; jo2 uuid := gen_random_uuid(); k2 uuid := gen_random_uuid(); hoy date; r record; n bigint; j jsonb; v text; tot bigint; det text; t text; f text;
 begin
   select user_id into a from public.empleados where rol = 'admin' and marca = 'BENSOL' and activo limit 1;
   insert into auth.users (id, email, aud, role) values (jo, 'jefe-obra@ejemplo.test', 'authenticated', 'authenticated');
@@ -27,7 +27,16 @@ begin
   perform pg_temp.soy(a);
   insert into public.empleados (nombre, rol, marca, email) values ('Jefe de prueba', 'jefe_obra', 'TUCUMAN', 'jefe-obra@ejemplo.test') returning id into je;
   insert into public.med_obras (nombre, ubicacion, moneda, inicio) values ('Obra de prueba', 'Lugar', 'USD', (now() at time zone 'America/Argentina/Tucuman')::date - 10) returning id into ob;
+  insert into public.med_obra_jefes (obra_id, empleado_id) values (ob, je);
+  -- Otra obra del mismo espacio, con su presupuesto, su parte y otro jefe de obra sin asignar
+  insert into public.med_obras (nombre, moneda, inicio) values ('Otra obra', 'EUR', current_date - 5) returning id into ob2;
+  insert into public.empleados (nombre, rol, marca, email) values ('Jefe sin obra', 'jefe_obra', 'TUCUMAN', 'jefe-dos@ejemplo.test') returning id into je2;
+  perform public.med_importar(ob2, '[{"codigo":"9","resumen":"Secreta","unidad":"u","medicion":1,"precio":7777}]', 'EUR', true);
+  perform public.med_guardar_parte(jsonb_build_object('id', k2, 'obra_id', ob2, 'fecha', current_date - 2, 'personal', 1, 'incidencias', 'de la otra', 'motivo', 'x'));
   perform pg_temp.fin();
+  insert into storage.objects (bucket_id, name) values ('medicion', ob2 || '/' || k2 || '/f9.jpg');
+  insert into auth.users (id, email, aud, role) values (jo2, 'jefe-dos@ejemplo.test', 'authenticated', 'authenticated');
+  update public.empleados set user_id = jo2 where id = je2;
   update public.empleados set user_id = jo where id = je;
   select v_med_hoy.hoy into hoy from public.v_med_hoy where obra_id = ob;
   insert into res (prueba, bien, detalle) select '0 acceso creado solo en TUCUMAN', array_agg(marca::text || '/' || rol) = array['TUCUMAN/jefe_obra'], string_agg(marca::text || '/' || rol, ',') from public.usuario_marcas where user_id = jo;
@@ -70,7 +79,17 @@ begin
     ('4 Administración sin motivo', format('select public.med_guardar_parte(%L)', jsonb_build_object('id', pa, 'obra_id', ob, 'fecha', hoy, 'personal', 1, 'incidencias', 'x', 'version', v::jsonb ->> 'version')), a),
     ('4 escribir la tabla a mano', format('insert into public.med_partes (id, obra_id, fecha, autor_id, personal) values (%L, %L, %L, %L, 1)', pb, ob, hoy - 2, je), jo),
     ('4 cambiar líneas a mano', format('update public.med_parte_lineas set cantidad = 1 where parte_id = %L', pa), jo),
-    ('1 jefe de obra importa', format('select public.med_importar(%L, %L, ''USD'', true)', ob, j), jo),
+    ('1 importa el presupuesto de otra obra', format('select public.med_importar(%L, %L, ''USD'', true)', ob2, j), jo),
+    ('1 hace el parte de otra obra', format('select public.med_guardar_parte(%L)', jsonb_build_object('id', pb, 'obra_id', ob2, 'fecha', hoy, 'personal', 1, 'incidencias', 'x')), jo),
+    ('1 se asigna otra obra', format('insert into public.med_obra_jefes (obra_id, empleado_id) values (%L, %L)', ob2, je), jo),
+    ('1 asigna su obra a otro', format('insert into public.med_obra_jefes (obra_id, empleado_id) values (%L, %L)', ob, je2), jo),
+    ('1 da de alta a otro jefe de obra', 'insert into public.empleados (nombre, rol, marca) values (''x'', ''jefe_obra'', ''TUCUMAN'')', jo),
+    ('1 cambia un PIN', format('select public.admin_cambiar_pin(%L, ''0000'')', je2), jo),
+    ('1 cambia el calendario de la obra', format('with x as (update public.med_obras set dias_laborables = ''{}'' where id = %L returning 1) select 1 / count(*) from x', ob), jo),
+    ('1 cambia un precio a mano', format('update public.med_partida_precios set precio = 1 where partida_id = %L', m1), jo),
+    ('1 jefe sin obra importa', format('select public.med_importar(%L, %L, ''USD'', true)', ob, j), jo2),
+    ('1 jefe sin obra hace el parte', format('select public.med_guardar_parte(%L)', jsonb_build_object('id', pb, 'obra_id', ob, 'fecha', hoy, 'personal', 1, 'incidencias', 'x')), jo2),
+    ('1 encargado de BENSOL como jefe de obra', format('insert into public.med_obra_jefes (obra_id, empleado_id) values (%L, %L)', ob, (select id from public.empleados where rol = 'jefe' limit 1)), a),
     ('1 jefe de obra crea obra', 'insert into public.med_obras (nombre, inicio) values (''x'', current_date)', jo),
     ('1 jefe de obra se cambia el rol', format('with x as (update public.empleados set rol = ''admin'' where id = %L returning 1) select 1 / count(*) from x', je), jo),
     ('1 jefe de obra ficha', format('insert into public.fichajes (empleado_id, entrada) values (%L, now())', je), jo),
@@ -131,7 +150,7 @@ begin
     perform pg_temp.fin();
     if n > 0 then det := det || r.relname || '=' || n || ' '; end if;
   end loop;
-  insert into res (prueba, bien, detalle) values ('1 jefe de obra: solo lee lo suyo en las tablas y vistas', det = 'empleados=1 med_obras=1 med_parte_fotos=1 med_parte_lineas=1 med_partes=2 med_partidas=2 usuario_marcas=1 v_med_avance=2 v_med_dias_sin_parte=' || (select count(*) from public.v_med_dias_sin_parte where obra_id = ob) || ' v_med_hoy=1 ', det);
+  insert into res (prueba, bien, detalle) values ('1 jefe de obra: solo lee lo suyo en las tablas y vistas', det = 'empleados=1 med_importaciones=2 med_obra_jefes=1 med_obras=1 med_parte_ediciones=' || (select count(*) from public.med_parte_ediciones e where e.parte_id in (pa, pc)) || ' med_parte_fotos=1 med_parte_lineas=1 med_partes=2 med_partida_precios=2 med_partidas=2 usuario_marcas=1 v_med_avance=2 v_med_dias_sin_parte=' || (select count(*) from public.v_med_dias_sin_parte where obra_id = ob) || ' v_med_hoy=1 ', det);
   perform pg_temp.soy(jo);
   select count(*), count(*) filter (where bucket_id <> 'medicion') into n, tot from storage.objects;
   select string_agg(nombre, ',') into v from public.empleados;
@@ -189,6 +208,25 @@ begin
   perform pg_temp.fin();
   insert into res (prueba, bien, detalle) values ('0 entrada por nombre: solo si es exacto', n = 1 and tot = 0, n || ' / ' || tot);
 
+  -- Precios: lee los de su obra y no los de otra; valorado igual que Administración; carga su presupuesto
+  perform pg_temp.soy(jo);
+  select string_agg(precio::text, ',' order by precio) into v from public.med_partida_precios;
+  select count(*) into n from public.med_partidas where obra_id = ob2 or resumen = 'Secreta';
+  select sum(x.ejecutado * p.precio) into tot from public.v_med_avance x join public.med_partida_precios p on p.partida_id = x.id;
+  perform pg_temp.fin();
+  insert into res (prueba, bien, detalle) select '1 lee los precios de su obra y no los de otra', v = '2.5,100' and n = 0 and tot = sum(l.cantidad * p.precio), v || ' · valorado ' || tot
+    from public.med_parte_lineas l join public.med_partida_precios p using (partida_id) join public.med_partes x on x.id = l.parte_id where x.obra_id = ob;
+  perform pg_temp.soy(jo);
+  v := public.med_importar(ob, '[{"capitulo_codigo":"01","capitulo":"Cap 1","codigo":"01.01","resumen":"Hormigón","unidad":"m3","medicion":10,"precio":110}]', 'USD', true)::text;
+  perform pg_temp.fin();
+  insert into res (prueba, bien, detalle) select '1 carga el presupuesto de su obra, con rastro', v::jsonb ->> 'cambian' = '1' and i.autor = 'Jefe de prueba' and i.por = jo and jsonb_array_length(i.filas) = 1, v from public.med_importaciones i where obra_id = ob order by id desc limit 1;
+  det := ''; perform pg_temp.soy(jo2);
+  for t in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v') and c.relname ~ '^(v_)?med_' loop
+    execute format('select count(*) from public.%I', t) into n; if n > 0 then det := det || t || '=' || n || ' '; end if;
+  end loop;
+  select count(*) into n from storage.objects; perform pg_temp.fin();
+  insert into res (prueba, bien, detalle) values ('1 jefe de obra sin obra asignada: nada', det = '' and n = 0, coalesce(nullif(det, ''), '0 filas') || ' · ' || n || ' archivos');
+
   -- 2) Presupuestos, encargados, operarios y sin sesión: nada del espacio
   for r in select e.rol, e.user_id from public.empleados e where e.user_id is not null and e.activo and e.marca = 'BENSOL' and e.rol <> 'admin' loop
     tot := 0;
@@ -216,7 +254,7 @@ begin
   -- Administración sí ve precios; el jefe de obra no (0 filas arriba)
   perform pg_temp.soy(a);
   select count(*) into n from public.med_partida_precios; perform pg_temp.fin();
-  insert into res (prueba, bien, detalle) values ('1 Administración ve los precios', n = 2, n::text);
+  insert into res (prueba, bien, detalle) values ('1 Administración ve los precios de todas las obras', n = 3, n::text);
 end $$;
 
 do $$

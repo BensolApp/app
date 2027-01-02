@@ -4,8 +4,11 @@
 --     facturas, tesorería, CRM ni informes: la obra vive en tablas propias (med_*).
 --  2) Rol jefe_obra («Jefe de obra»), distinto de jefe («Encargado»). Solo existe dentro de TUCUMAN, y en TUCUMAN
 --     no hay otro rol de empleado. Administración de BENSOL recibe acceso al espacio.
---  3) med_obras, med_partidas, med_partida_precios (solo Administración), med_partes, med_parte_lineas,
---     med_parte_fotos y med_parte_ediciones (rastro). Los partes solo se escriben con med_guardar_parte.
+--  3) med_obras, med_obra_jefes (quién lleva cada obra), med_partidas, med_partida_precios, med_partes,
+--     med_parte_lineas, med_parte_fotos, med_parte_ediciones y med_importaciones (rastro). Los partes solo se escriben
+--     con med_guardar_parte y el presupuesto con med_importar.
+--     El jefe de obra ve TODO lo de las obras que tiene asignadas (precios incluidos) y carga su presupuesto; de otras
+--     obras, nada. Asignar, dar accesos y cambiar el calendario de la obra, solo Administración.
 --  4) Cierra a jefe_obra lo que hoy está abierto a cualquier usuario con sesión: ajustes, calendario laboral,
 --     archivos de los demás buckets y el alta propia de fichajes, partes, documentos, pedidos y notas. Nadie más cambia.
 -- Reglas del parte: uno por día y autor; el día es el de la obra (su zona horaria); el jefe de obra lo edita solo ese
@@ -31,13 +34,6 @@ insert into public.usuario_marcas (user_id, marca, rol)
 select user_id, 'TUCUMAN', 'admin' from public.usuario_marcas where marca::text = 'BENSOL' and rol = 'admin'
 on conflict (user_id, marca) do nothing;
 
-create function private.med_ve() returns boolean
- language sql stable security definer set search_path to ''
-as $$
-  select private.es_admin_marca('TUCUMAN')
-      or (coalesce(public.rol_actual() = 'jefe_obra', false) and 'TUCUMAN' = any (private.marcas_usuario()))
-$$;
-
 -- 2) Tablas -------------------------------------------------------------------
 create table public.med_obras (
   id uuid primary key default gen_random_uuid(),
@@ -51,6 +47,12 @@ create table public.med_obras (
   dias_libres date[] not null default '{}',                                       -- festivos y días sin trabajo
   activa boolean not null default true,
   creado_en timestamptz not null default now()
+);
+create table public.med_obra_jefes (
+  obra_id uuid not null references public.med_obras (id) on delete cascade,
+  empleado_id uuid not null references public.empleados (id) on delete cascade,
+  creado_en timestamptz not null default now(),
+  primary key (obra_id, empleado_id)
 );
 create table public.med_partidas (
   id uuid primary key default gen_random_uuid(),
@@ -105,13 +107,42 @@ create table public.med_parte_ediciones (
 );
 create index med_parte_ediciones_parte on public.med_parte_ediciones (parte_id);
 
+create table public.med_importaciones (
+  id bigint generated always as identity primary key,
+  obra_id uuid not null references public.med_obras (id),
+  en timestamptz not null default now(),
+  por uuid,
+  autor text not null default '',
+  moneda text not null,
+  resumen jsonb not null,
+  filas jsonb not null                                     -- el presupuesto tal como se cargó: se puede volver a él
+);
+create index med_importaciones_obra on public.med_importaciones (obra_id);
+
+-- Obras del espacio que ve esta sesión: Administración, todas; el jefe de obra, las que tiene asignadas.
+create function private.med_mis_obras() returns uuid[]
+ language sql stable security definer set search_path to ''
+as $$
+  select coalesce(array_agg(o.id), '{}') from public.med_obras o
+   where private.es_admin_marca('TUCUMAN')
+      or (public.rol_actual() = 'jefe_obra' and 'TUCUMAN' = any (private.marcas_usuario())
+          and exists (select 1 from public.med_obra_jefes j where j.obra_id = o.id and j.empleado_id = public.empleado_id_actual()))
+$$;
+
+-- Quién lleva las mismas obras (definer: una política de empleados no puede leer med_obra_jefes, que lee empleados).
+create function private.med_companeros() returns uuid[]
+ language sql stable security definer set search_path to ''
+as $$
+  select coalesce(array_agg(j.empleado_id), '{}') from public.med_obra_jefes j where j.obra_id = any (private.med_mis_obras())
+$$;
+
 -- ¿Puede esta sesión cambiar el parte ahora?
 create function private.med_parte_editable(p_parte uuid) returns boolean
  language sql stable security definer set search_path to ''
 as $$
-  select private.med_ve() and exists (
+  select exists (
     select 1 from public.med_partes p join public.med_obras o on o.id = p.obra_id
-     where p.id = p_parte
+     where p.id = p_parte and o.id = any (private.med_mis_obras())
        and (private.es_admin_marca('TUCUMAN')
             or (p.autor_id = public.empleado_id_actual() and p.fecha = (now() at time zone o.zona)::date)))
 $$;
@@ -126,39 +157,48 @@ $$;
 
 -- 3) Permisos -----------------------------------------------------------------
 alter table public.med_obras enable row level security;
+alter table public.med_obra_jefes enable row level security;
+alter table public.med_importaciones enable row level security;
 alter table public.med_partidas enable row level security;
 alter table public.med_partida_precios enable row level security;
 alter table public.med_partes enable row level security;
 alter table public.med_parte_lineas enable row level security;
 alter table public.med_parte_fotos enable row level security;
 alter table public.med_parte_ediciones enable row level security;
-revoke all on public.med_obras, public.med_partidas, public.med_partida_precios, public.med_partes,
+revoke all on public.med_obras, public.med_obra_jefes, public.med_importaciones, public.med_partidas, public.med_partida_precios, public.med_partes,
   public.med_parte_lineas, public.med_parte_fotos, public.med_parte_ediciones from public, anon, authenticated;
-grant select on public.med_obras, public.med_partidas, public.med_partida_precios, public.med_partes,
+grant select on public.med_obras, public.med_obra_jefes, public.med_importaciones, public.med_partidas, public.med_partida_precios, public.med_partes,
   public.med_parte_lineas, public.med_parte_fotos, public.med_parte_ediciones to authenticated;
 grant insert (nombre, ubicacion, moneda, zona, inicio, dias_laborables) on public.med_obras to authenticated;
 grant update (nombre, ubicacion, inicio, dias_laborables, dias_libres, activa) on public.med_obras to authenticated;
+grant insert (obra_id, empleado_id), delete on public.med_obra_jefes to authenticated;
 grant insert (parte_id, ruta), delete on public.med_parte_fotos to authenticated;
 
-create policy med_ver on public.med_obras for select to authenticated using ((select private.med_ve()));
+create policy med_ver on public.med_obras for select to authenticated using (id = any ((select private.med_mis_obras())::uuid[]) or (select private.es_admin_marca('TUCUMAN')));
 create policy med_alta on public.med_obras for insert to authenticated with check ((select private.es_admin_marca('TUCUMAN')));
 create policy med_edicion on public.med_obras for update to authenticated
   using ((select private.es_admin_marca('TUCUMAN'))) with check ((select private.es_admin_marca('TUCUMAN')));
-create policy med_ver on public.med_partidas for select to authenticated using ((select private.med_ve()));
-create policy med_ver on public.med_partida_precios for select to authenticated using ((select private.es_admin_marca('TUCUMAN')));
-create policy med_ver on public.med_partes for select to authenticated using ((select private.med_ve()));
-create policy med_ver on public.med_parte_lineas for select to authenticated using ((select private.med_ve()));
-create policy med_ver on public.med_parte_fotos for select to authenticated using ((select private.med_ve()));
+create policy med_ver on public.med_obra_jefes for select to authenticated using (obra_id = any ((select private.med_mis_obras())::uuid[]));
+create policy med_alta on public.med_obra_jefes for insert to authenticated with check ((select private.es_admin_marca('TUCUMAN'))
+  and exists (select 1 from public.empleados e where e.id = empleado_id and e.rol = 'jefe_obra'));
+create policy med_baja on public.med_obra_jefes for delete to authenticated using ((select private.es_admin_marca('TUCUMAN')));
+create policy med_ver on public.med_importaciones for select to authenticated using (obra_id = any ((select private.med_mis_obras())::uuid[]));
+create policy med_ver on public.med_partidas for select to authenticated using (obra_id = any ((select private.med_mis_obras())::uuid[]));
+create policy med_ver on public.med_partes for select to authenticated using (obra_id = any ((select private.med_mis_obras())::uuid[]));
+-- Las hijas se ven si se ve su partida o su parte (con su propia política).
+create policy med_ver on public.med_partida_precios for select to authenticated using (exists (select 1 from public.med_partidas p where p.id = partida_id));
+create policy med_ver on public.med_parte_lineas for select to authenticated using (exists (select 1 from public.med_partes p where p.id = parte_id));
+create policy med_ver on public.med_parte_fotos for select to authenticated using (exists (select 1 from public.med_partes p where p.id = parte_id));
 create policy med_alta on public.med_parte_fotos for insert to authenticated
   with check (private.med_parte_editable(parte_id) and split_part(ruta, '/', 2) = parte_id::text and private.med_foto_editable(ruta));
 create policy med_baja on public.med_parte_fotos for delete to authenticated using (private.med_parte_editable(parte_id));
-create policy med_ver on public.med_parte_ediciones for select to authenticated using ((select private.es_admin_marca('TUCUMAN')));
+create policy med_ver on public.med_parte_ediciones for select to authenticated using (exists (select 1 from public.med_partes p where p.id = parte_id));
 
 -- Fotos: bucket propio y privado
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('medicion', 'medicion', false, 10485760, array['image/jpeg', 'image/png', 'image/webp']);
 create policy medicion_ver on storage.objects for select to authenticated
-  using (bucket_id = 'medicion' and (select private.med_ve()));
+  using (bucket_id = 'medicion' and (storage.foldername(name))[1] = any ((select private.med_mis_obras())::text[]));
 create policy medicion_alta on storage.objects for insert to authenticated
   with check (bucket_id = 'medicion' and private.med_foto_editable(name));
 create policy medicion_baja on storage.objects for delete to authenticated
@@ -176,6 +216,11 @@ begin
     execute format('create policy med_jefe_obra_no on public.%I as restrictive for all to authenticated using ((select public.rol_actual()) is distinct from ''jefe_obra'')', t);
   end loop;
 end $$;
+
+-- De personas, solo su ficha y la de quien lleva las mismas obras.
+create policy med_jefe_obra_solo on public.empleados as restrictive for select to authenticated
+  using ((select public.rol_actual()) is distinct from 'jefe_obra' or user_id = (select auth.uid())
+         or id = any ((select private.med_companeros())::uuid[]));
 
 -- La pantalla de entrada se pide sin sesión. El jefe de obra no sale en la lista «¿Quién eres?» (la ven todos los de
 -- BENSOL): escribe su nombre una vez, entrada_por_nombre lo localiza si es exacto, y ese móvil ya lo recuerda.
@@ -245,7 +290,7 @@ declare
   v_lineas jsonb := coalesce(p -> 'lineas', '[]');
   v_autor uuid; v_hoy date; v_obra public.med_obras; v_parte public.med_partes; v_antes jsonb; v_exceso jsonb;
 begin
-  if not private.med_ve() then raise exception 'Sin permiso para esta obra.' using errcode = '42501'; end if;
+  if not coalesce((p ->> 'obra_id')::uuid = any (private.med_mis_obras()), false) then raise exception 'Sin permiso para esta obra.' using errcode = '42501'; end if;
   select * into v_obra from public.med_obras where id = (p ->> 'obra_id')::uuid and activa;
   if not found then raise exception 'La obra no existe o está cerrada.' using errcode = 'P0002'; end if;
   if v_id is null or v_fecha is null then raise exception 'Faltan datos del parte.' using errcode = '22023'; end if;
@@ -284,8 +329,8 @@ begin
     delete from public.med_parte_lineas where parte_id = v_id;
   else
     v_autor := case when v_admin then coalesce((p ->> 'autor_id')::uuid, v_yo) else v_yo end;
-    if v_autor <> v_yo and not exists (select 1 from public.empleados e where e.id = v_autor and e.rol = 'jefe_obra') then
-      raise exception 'El autor no es jefe de obra de este espacio.' using errcode = '22023';
+    if v_autor <> v_yo and not exists (select 1 from public.med_obra_jefes x where x.obra_id = v_obra.id and x.empleado_id = v_autor) then
+      raise exception 'El autor no es jefe de obra de esta obra.' using errcode = '22023';
     end if;
     if exists (select 1 from public.med_partes x where x.obra_id = v_obra.id and x.fecha = v_fecha and x.autor_id = v_autor) then
       raise exception 'Ya hay un parte de ese día. Ábrelo para cambiarlo.' using errcode = '23505';
@@ -327,7 +372,7 @@ create function public.med_importar(p_obra uuid, p_filas jsonb, p_moneda text, p
 as $$
 declare r jsonb; v_mal text;
 begin
-  if not private.es_admin_marca('TUCUMAN') then raise exception 'Solo Administración carga el presupuesto.' using errcode = '42501'; end if;
+  if not coalesce(p_obra = any (private.med_mis_obras()), false) then raise exception 'Sin permiso para el presupuesto de esta obra.' using errcode = '42501'; end if;
   perform 1 from public.med_obras where id = p_obra for update;
   if not found then raise exception 'La obra no existe.' using errcode = 'P0002'; end if;
   if jsonb_typeof(p_filas) is distinct from 'array' or jsonb_array_length(p_filas) = 0 then
@@ -374,6 +419,8 @@ begin
     select m.id, i.pre from pg_temp.med_imp i
       join public.med_partidas m on m.obra_id = p_obra and m.capitulo_codigo = i.cc and m.codigo = i.cod
     on conflict (partida_id) do update set precio = excluded.precio;
+    insert into public.med_importaciones (obra_id, por, autor, moneda, resumen, filas)
+    values (p_obra, auth.uid(), coalesce((select nombre from public.empleados where user_id = auth.uid() limit 1), ''), p_moneda, r, p_filas);
   end if;
   drop table pg_temp.med_imp;
   return r || jsonb_build_object('aplicado', p_aplicar);
@@ -381,6 +428,6 @@ end $$;
 
 revoke all on function public.med_guardar_parte(jsonb), public.med_importar(uuid, jsonb, text, boolean) from public, anon;
 grant execute on function public.med_guardar_parte(jsonb), public.med_importar(uuid, jsonb, text, boolean) to authenticated;
-revoke all on function private.med_ve(), private.med_parte_editable(uuid), private.med_foto_editable(text),
+revoke all on function private.med_mis_obras(), private.med_companeros(), private.med_parte_editable(uuid), private.med_foto_editable(text),
   private.med_parte_json(uuid), private.med_foto_rastro() from public, anon, authenticated;
-grant execute on function private.med_ve(), private.med_parte_editable(uuid), private.med_foto_editable(text) to authenticated;
+grant execute on function private.med_mis_obras(), private.med_companeros(), private.med_parte_editable(uuid), private.med_foto_editable(text) to authenticated;

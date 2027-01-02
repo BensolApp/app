@@ -40,6 +40,7 @@ begin
   insert into auth.users (id, email, aud, role) values (jo, 'jefe-obra@ejemplo.test', 'authenticated', 'authenticated');
   insert into public.empleados (nombre, rol, marca, email, user_id) values ('Jefe de prueba', 'jefe_obra', 'TUCUMAN', 'jefe-obra@ejemplo.test', jo) returning id into je;
   insert into public.med_obras (nombre, inicio) values ('Obra de prueba', current_date - 10) returning id into ob;
+  insert into public.med_obra_jefes (obra_id, empleado_id) values (ob, je);
   insert into public.med_partidas (obra_id, codigo, resumen, medicion) values (ob, '1', 'x', 10) returning id into pa;
   insert into public.med_partida_precios values (pa, 1000000);
   insert into public.med_partes (id, obra_id, fecha, autor_id, personal) values (gen_random_uuid(), ob, current_date, je, 5);

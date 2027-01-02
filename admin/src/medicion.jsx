@@ -2,9 +2,7 @@
 // carga del presupuesto y acceso de los jefes de obra. Nada de aquí entra en Obras, Facturación ni Tesorería.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { supabase, leer, leerTodo, ESPACIO } from './datos.js';
-import { leerXlsx } from '../../tesoreria.js';
-import { parseBC3 } from '../../bc3-import.js';
-import { deExcel, deBC3, totalDe } from './medicion-import.js';
+import { leerArchivo, totalDe } from '../../medicion-import.js';
 import { Campo, Esqueleto, Estado, Kpi, Vacio } from './comun.jsx';
 import { fecha, num, pct, porId } from './util.js';
 
@@ -24,15 +22,17 @@ export function Medicion({ vista }) {
     ]);
     const obra = obras.find((o) => o.activa) || obras[0];
     if (!obra) { setD({ obra: null, gente }); return; }
-    const [partidas, precios, partes, sinParte, hoy] = await Promise.all([
+    const [partidas, precios, partes, sinParte, hoy, jefes, cargas] = await Promise.all([
       leerTodo(() => supabase.from('v_med_avance').select('*').eq('obra_id', obra.id).order('orden').order('id')),
       leerTodo(() => supabase.from('med_partida_precios').select('partida_id,precio').order('partida_id')),
       leerTodo(() => supabase.from('med_partes').select('*,med_parte_lineas(partida_id,cantidad),med_parte_fotos(id,ruta),med_parte_ediciones(id,en,motivo)').eq('obra_id', obra.id).order('fecha', { ascending: false }).order('id')),
       leer(supabase.from('v_med_dias_sin_parte').select('fecha').eq('obra_id', obra.id).order('fecha', { ascending: false })),
       leer(supabase.from('v_med_hoy').select('hoy').eq('obra_id', obra.id).single()),
+      leer(supabase.from('med_obra_jefes').select('empleado_id').eq('obra_id', obra.id)),
+      leer(supabase.from('med_importaciones').select('id,en,autor,moneda,resumen').eq('obra_id', obra.id).order('id', { ascending: false }).limit(10)),
     ]);
     const pr = new Map(precios.map((p) => [p.partida_id, Number(p.precio)]));
-    setD({ obra, gente, partes, sinParte: sinParte.map((x) => x.fecha), hoy: hoy.hoy, partidas: partidas.map((p) => ({ ...p, medicion: Number(p.medicion), ejecutado: Number(p.ejecutado), precio: pr.get(p.id) ?? null })) });
+    setD({ obra, gente, jefes: new Set(jefes.map((x) => x.empleado_id)), cargas, partes, sinParte: sinParte.map((x) => x.fecha), hoy: hoy.hoy, partidas: partidas.map((p) => ({ ...p, medicion: Number(p.medicion), ejecutado: Number(p.ejecutado), precio: pr.get(p.id) ?? null })) });
   };
   const recargar = (a) => { setAviso(a || null); return cargar().catch((e) => { setAviso(['ko', 'No se pudo cargar: ' + e.message]); setD((x) => x || { obra: null, gente: [] }); }); };
   useEffect(() => { recargar(); }, []);
@@ -118,7 +118,7 @@ function Partes({ d, recargar, fallo }) {
   const libre = async (f) => {
     try { await leer(supabase.from('med_obras').update({ dias_libres: [...obra.dias_libres, f] }).eq('id', obra.id)); await recargar(['ok', `${fecha(f)}: marcado como día sin trabajo.`]); } catch (e) { fallo(e); }
   };
-  const nuevo = (f) => setEdit({ id: crypto.randomUUID(), fecha: f, autor_id: (gente.find((g) => g.activo !== false) || {}).id, version: null, personal: '', incidencias: '', lineas: {} });
+  const nuevo = (f) => setEdit({ id: crypto.randomUUID(), fecha: f, autor_id: (gente.find((g) => g.activo !== false && d.jefes.has(g.id)) || {}).id, version: null, personal: '', incidencias: '', lineas: {} });
   if (edit) return <EditarParte d={d} p={edit} autor={autor(edit.autor_id)} cerrar={() => setEdit(null)} alGuardar={(a) => { setEdit(null); return recargar(a); }} />;
   return (
     <>
@@ -177,7 +177,7 @@ function Presupuesto({ d, recargar, fallo }) {
     const a = e.target.files[0]; e.target.value = ''; if (!a) return;
     setBusy(true); setX(null);
     try {
-      const l = /\.bc3$/i.test(a.name) ? deBC3(parseBC3(await a.arrayBuffer())) : deExcel(await leerXlsx(a));
+      const l = await leerArchivo(a);
       setX({ nombre: a.name, ...l, r: await enviar(l.partidas, false) });
     } catch (err) { fallo(err); }
     setBusy(false);
@@ -207,6 +207,7 @@ function Presupuesto({ d, recargar, fallo }) {
           <div class="acciones"><button class="btn btn-pri" disabled={busy} onClick={aplicar}>Guardar presupuesto</button><button class="btn btn-sec" onClick={() => setX(null)}>Cancelar</button></div>
         </>}
       </section>
+      {d.cargas.length > 0 && <section class="ficha med-form"><h2>Últimas cargas</h2>{d.cargas.map((c) => <div class="med-linea"><span>{new Date(c.en).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })} · {c.autor}</span><b>{c.resumen.partidas} partidas · {dinero(c.resumen.total, c.moneda)}</b></div>)}</section>}
       <section class="ficha med-form"><h2>Días laborables</h2><p class="sub">Si en uno de estos días no hay parte, sale el aviso.</p>
         <div class="acciones">{DIAS.map((t, i) => <button class={'btn btn-peq ' + (d.obra.dias_laborables.includes(i + 1) ? 'btn-pri' : 'btn-sec')} aria-pressed={d.obra.dias_laborables.includes(i + 1)} onClick={() => dias(i + 1)}>{t}</button>)}</div></section>
     </>
@@ -228,6 +229,7 @@ function Jefes({ d, recargar, fallo }) {
     try {
       const email = f.email.trim().toLowerCase();
       const emp = await leer(supabase.from('empleados').insert({ nombre: f.nombre.trim(), nombre_completo: f.nombre.trim(), email, rol: 'jefe_obra', marca: ESPACIO }).select('id').single());
+      await leer(supabase.from('med_obra_jefes').insert({ obra_id: d.obra.id, empleado_id: emp.id }));
       try { await acceso(emp.id, email, f.pin); } catch (x) { await recargar(); throw new Error(`Perfil creado, pero sin acceso: ${x.message} Ponle el PIN en la lista.`); }
       setF({ nombre: '', email: '', pin: '' });
       await recargar(['ok', 'Ya puede entrar en la app con su nombre y su PIN.']);
@@ -243,11 +245,20 @@ function Jefes({ d, recargar, fallo }) {
     setBusy(false);
   };
   const activar = async (g) => { try { await leer(supabase.from('empleados').update({ activo: g.activo === false }).eq('id', g.id)); await recargar(['ok', g.activo === false ? 'Acceso activado.' : 'Acceso quitado.']); } catch (x) { fallo(x); } };
+  const asignar = async (g, si) => {
+    try {
+      const t = supabase.from('med_obra_jefes');
+      await leer(si ? t.insert({ obra_id: d.obra.id, empleado_id: g.id }) : t.delete().eq('obra_id', d.obra.id).eq('empleado_id', g.id));
+      await recargar(['ok', `${g.nombre}: ${si ? 'obra asignada' : 'ya no ve la obra'}.`]);
+    } catch (x) { fallo(x); }
+  };
+  if (!d.obra) return <Vacio>Crea primero la obra. <a href="#/medicion/avance">Crear la obra</a></Vacio>;
   const campoPin = { type: 'password', inputMode: 'numeric', pattern: '\\d{4}', maxLength: 4, autoComplete: 'new-password', placeholder: '4 números' };
   return (
     <>
-      <p>Solo ven esta obra, sin precios. Entran en <b>{location.origin}</b> › «No salgo en la lista», con este mismo nombre y su PIN. Después ese móvil ya los recuerda.</p>
-      {d.gente.map((g) => <section class="ficha med-parte"><div class="med-parte-cab"><div><h2>{g.nombre}</h2><div class="sub">{g.email} · <Estado tono={g.activo === false ? 'gr' : g.user_id ? 'ok' : 'av'}>{g.activo === false ? 'Sin acceso' : g.user_id ? 'Con acceso' : 'Falta el PIN'}</Estado></div></div>
+      <p>Con la obra asignada la ven entera, con precios, y pueden cargar el presupuesto. De BENSOL y Marès no ven nada. Entran en <b>{location.origin}</b> › «No salgo en la lista», con este mismo nombre y su PIN. Después ese móvil ya los recuerda.</p>
+      {d.gente.map((g) => <section class="ficha med-parte"><div class="med-parte-cab"><div><h2>{g.nombre}</h2><div class="sub">{g.email} · <Estado tono={g.activo === false ? 'gr' : g.user_id ? 'ok' : 'av'}>{g.activo === false ? 'Sin acceso' : g.user_id ? 'Con acceso' : 'Falta el PIN'}</Estado>{!d.jefes.has(g.id) && <> · <Estado tono="av">Sin obra asignada</Estado></>}</div></div>
+        <button class="btn btn-sec btn-peq" onClick={() => asignar(g, !d.jefes.has(g.id))}>{d.jefes.has(g.id) ? 'Quitar de la obra' : 'Asignar la obra'}</button>
         <input {...campoPin} aria-label={`PIN nuevo de ${g.nombre}`} value={pin[g.id] || ''} onInput={(e) => setPin({ [g.id]: e.target.value })} /><button class="btn btn-sec btn-peq" disabled={busy || !/^\d{4}$/.test(pin[g.id] || '')} onClick={() => ponerPin(g)}>Guardar PIN</button>
         <button class="btn btn-ter btn-peq" onClick={() => activar(g)}>{g.activo === false ? 'Dar acceso' : 'Quitar acceso'}</button></div></section>)}
       <form class="ficha med-form" onSubmit={crear}>

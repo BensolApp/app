@@ -25,7 +25,9 @@ function sim(quien) {
     med_obras: [{ id: OB, nombre: 'Obra de prueba', ubicacion: 'Lugar de prueba', moneda: 'USD', zona: 'America/Argentina/Tucuman', inicio: '2026-03-02', dias_laborables: [1, 2, 3, 4, 5], dias_libres: [], activa: true }],
     v_med_hoy: [{ obra_id: OB, hoy: HOY }],
     v_med_avance: [par(1, '01', '01.01', 'Montaje de estructura metálica', 'kg', 1200, 8), par(2, '01', '01.02', 'Hormigón de bases', 'm3', 10, 0), par(3, '02', '02.01', 'Chapa de cubierta', 'm2', 350, 360)],
-    med_partida_precios: [1, 2, 3].map((i) => ({ partida_id: 'par-' + i, precio: i * 10 })),
+    med_partida_precios: [1, 2, 3].map((i) => ({ partida_id: 'par-' + i, precio: i * 10, 'med_partidas.obra_id': OB })),
+    med_obra_jefes: [{ obra_id: OB, empleado_id: JEFE.id }],
+    med_importaciones: [{ id: 1, obra_id: OB, en: '2026-03-02T12:00:00Z', autor: 'Administración', moneda: 'USD', resumen: { partidas: 3, total: 22700 } }],
     med_partes: [parte], v_med_dias_sin_parte: [{ obra_id: OB, fecha: '2026-03-06' }],
   });
   s.fallos.push((r) => {
@@ -41,6 +43,7 @@ function sim(quien) {
   });
   return s;
 }
+const BC3 = Buffer.from('~V|P|FIEBDC-3/2016|x||ANSI|\r\n~C|P##||Obra|0||0|\r\n~C|01#||Cap|0||0|\r\n~C|01.01|m3|Partida|100||0|\r\n~D|P##|01#\\1\\1\\|\r\n~D|01#|01.01\\1\\10\\|\r\n');
 async function abrir(s, ruta, ancho, quien) {
   const ctx = await nav.newContext({ serviceWorkers: 'block', viewport: { width: ancho, height: ancho < 900 ? 844 : 900 }, deviceScaleFactor: 2, colorScheme: 'light' });
   await s.instalar(ctx);
@@ -60,7 +63,6 @@ const desborde = (page) => page.evaluate(() => document.documentElement.scrollWi
   await page.waitForSelector('[data-l="par-1"]');
   const t = await page.innerText('#m');
   ok(/10 de marzo/.test(t), 'El día es el de la obra (servidor), no el del móvil');
-  ok(!/USD|€|precio/i.test(t) && !s.log.some((l) => /precios|select=\*/.test(l)), 'No se piden ni se enseñan precios');
   ok(!s.log.some((l) => /\/rest\/v1\/(?!med_|v_med_|empleados)/.test(l)), 'No consulta ninguna tabla de BENSOL');
   ok(!(await desborde(page)), 'Sin desborde a 390 px');
   await page.fill('[data-l="par-2"]', '12,5');
@@ -93,7 +95,21 @@ const desborde = (page) => page.evaluate(() => document.documentElement.scrollWi
   await page.reload(); await page.waitForSelector('[data-l="par-1"]');
   ok(/no se llegó a enviar/.test(await page.innerText('.m-aviso')) && /01\.01: 5 kg/.test(await page.innerText('.m-aviso')), 'Un parte no enviado de ayer no se pierde en silencio');
   ok(await page.inputValue('[data-l="par-1"]') === '', 'El día nuevo empieza en blanco');
+  // Lo mismo que Administración: avance valorado y presupuesto
+  const plano = async () => (await page.innerText('#m')).replace(/\u00a0/g, ' ');
+  await page.click('[data-t=avance]'); const av = await plano();
+  ok(/22\.700,00 USD/.test(av) && /102,9 %/.test(av) && /Precio 30,00 USD/.test(av) && /viernes, 6 de marzo/.test(av), 'Ve el avance valorado, los precios y los días sin parte');
+  ok(!(await desborde(page)), 'Avance sin desborde a 390 px'); await foto(page, 'jefe-obra-avance');
+  await page.click('[data-t=presupuesto]'); ok(/Administración · 3 partidas · 22\.700,00 USD/.test(await plano()), 'Ve quién cargó el presupuesto');
+  await page.setInputFiles('#m-archivo', { name: 'prueba.bc3', mimeType: 'text/plain', buffer: BC3 });
+  await page.waitForSelector('[data-a=guardarPresupuesto]');
+  ok(s.importes.length === 1 && !s.importes[0].p_aplicar && s.importes[0].p_filas[0].medicion === 10 && /1 con avance/.test(await plano()), 'Carga el presupuesto: primero enseña qué cambia');
+  ok(!(await desborde(page)), 'Presupuesto sin desborde a 390 px'); await foto(page, 'jefe-obra-presupuesto');
+  await page.click('[data-a=guardarPresupuesto]'); await page.waitForSelector('text=Presupuesto cargado');
+  ok(s.importes[1].p_aplicar === true && s.importes[1].p_obra === OB, 'Y se guarda al confirmar');
   await page.click('[data-t=antes]');
+  ok(/80,00 USD/.test(await plano()) && /Días laborables sin parte \(1\)/.test(await plano()), 'Partes valorados y días sin parte');
+  await foto(page, 'jefe-obra-partes');
   ok(/9 de marzo/.test(await page.innerText('#m')) && !(await page.$('.m-pag input')), 'Los días anteriores solo se leen');
   const malos = errores.filter((e) => !/ERR_FAILED|Failed to load resource/.test(e));
   ok(!malos.length, 'Sin errores de consola' + (malos.length ? ': ' + malos.join(' | ') : ''));
@@ -145,13 +161,17 @@ for (const ancho of [1440, 390]) {
   ok(s.guardados[0].motivo === 'Error al contar' && s.guardados[0].personal === 8, `${ancho}: corrige con motivo`);
   if (ancho > 900) {
     await page.goto(app.url + 'admin/#/medicion/presupuesto'); await page.waitForSelector('input[type=file]');
-    await page.setInputFiles('input[type=file]', { name: 'prueba.bc3', mimeType: 'text/plain', buffer: Buffer.from('~V|P|FIEBDC-3/2016|x||ANSI|\r\n~C|P##||Obra|0||0|\r\n~C|01#||Cap|0||0|\r\n~C|01.01|m3|Partida|100||0|\r\n~D|P##|01#\\1\\1\\|\r\n~D|01#|01.01\\1\\10\\|\r\n') });
+    await page.setInputFiles('input[type=file]', { name: 'prueba.bc3', mimeType: 'text/plain', buffer: BC3 });
     await page.waitForSelector('text=Guardar presupuesto');
     ok(s.importes.length === 1 && !s.importes[0].p_aplicar && s.importes[0].p_filas[0].medicion === 10, 'El presupuesto se enseña antes de guardar');
     await page.click('text=Guardar presupuesto'); await page.waitForSelector('text=Presupuesto cargado');
     ok(s.importes[1].p_aplicar === true, 'Y se guarda al confirmar');
     await page.goto(app.url + 'admin/#/medicion/jefes'); await page.waitForSelector('text=Nuevo jefe de obra');
     ok(/No salgo en la lista/.test(await page.innerText('.principal')) && await page.getAttribute('.med-form input[inputmode=numeric]', 'type') === 'password', 'Alta de jefe de obra, con el PIN oculto');
+    await page.click('text=Quitar de la obra'); await page.waitForSelector('text=Sin obra asignada');
+    ok(!s.db.med_obra_jefes.length, 'Se le puede quitar la obra');
+    await page.click('text=Asignar la obra'); await page.waitForSelector('text=Quitar de la obra');
+    ok(s.db.med_obra_jefes.length === 1, 'Y volver a asignársela'); await foto(page, 'administracion-jefes');
   }
   ok(!errores.length, `${ancho}: sin errores de consola` + (errores.length ? ': ' + errores.join(' | ') : ''));
   await ctx.close();

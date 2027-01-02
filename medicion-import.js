@@ -1,6 +1,7 @@
 // Presupuesto de obra por medición (etapa237): de Excel o BC3 a filas { capitulo_codigo, capitulo, codigo, resumen, unidad, medicion, precio }.
 // Sin DOM ni red. Lo que no se entiende se devuelve en `avisos`: nunca se descarta en silencio.
-import { numero } from '../../tesoreria.js';
+import { numero, leerXlsx } from './tesoreria.js';
+import { parseBC3 } from './bc3-import.js';
 
 const llano = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[.:º°]/g, '').trim();
 const COLS = [
@@ -44,4 +45,6 @@ export function deBC3(base) {
   if (!partidas.length) throw new Error('El BC3 no tiene partidas dentro de capítulos con medición.');
   return { partidas, avisos: [...base.info.avisos] };
 }
+// Archivo elegido en pantalla (.xlsx o .bc3).
+export const leerArchivo = async (a) => (/\.bc3$/i.test(a.name) ? deBC3(parseBC3(await a.arrayBuffer())) : deExcel(await leerXlsx(a)));
 export const totalDe = (partidas) => Math.round(partidas.reduce((t, p) => t + p.medicion * p.precio, 0) * 100) / 100;
