@@ -657,6 +657,8 @@ async function restaurarSesion() {
     if (authUser) {
       const correo = String(authUser.email || '').toLowerCase();
       let local = localPorNombre(nombreDeEmail(correo)) || localPorEmail(correo);
+      // Jefe de obra de un espacio aislado: su pantalla es otra (etapa237). Sin red, por lo que recuerda este móvil.
+      if (!local && ((jefeGuardado() || {}).user_id === authUser.id || (navigator.onLine && ((await sysAuth.empleadoActual()) || {}).rol === 'jefe_obra'))) { location.replace('medicion.html'); return; }
       // Primera vez en este móvil: su ficha aún no está en la lista local.
       if (!local) { try { mapaEmpPromesa = null; await cargarMapaEmpleados(); save(); } catch (e) {} local = localPorEmail(correo); }
       const factor = local && local.rol === 'admin' && navigator.onLine ? await sysAuth.mfaPendiente().catch(() => null) : null;
@@ -849,7 +851,7 @@ async function cargarMapaEmpleados() {
   if (mapaEmpPromesa) return mapaEmpPromesa;
   mapaEmpPromesa = (async () => {
     const filas = await Bensol.db.listarEmpleados();
-    empRows = filas || [];
+    empRows = (filas || []).filter((e) => e.rol !== 'jefe_obra');   // tienen su propia página (medicion.html)
     empIdPorNombre = {}; nombrePorEmpId = {};
     empRows.forEach((e) => {
       empIdPorNombre[e.nombre] = e.id; nombrePorEmpId[e.id] = e.nombre;
@@ -1326,7 +1328,7 @@ const puedeParteDe = (obraId) => puedeCrear() || planificadoHoyEn(obraId);
 const verAgenda = () => ['presupuestos', 'colaborador', 'admin'].includes(rol());
 // El motor de presupuestos es de presupuestos y Administración (sql/etapa40).
 const verMotor = () => ['presupuestos', 'colaborador', 'admin'].includes(rol());
-function rolNombre(r) { return r === 'admin' ? 'Administración' : r === 'jefe' ? 'Jefe de obra' : r === 'presupuestos' ? 'Presupuestos' : r === 'colaborador' ? 'Colaborador' : 'Operario'; }
+function rolNombre(r) { return r === 'admin' ? 'Administración' : r === 'jefe' ? 'Encargado' : r === 'jefe_obra' ? 'Jefe de obra' : r === 'presupuestos' ? 'Presupuestos' : r === 'colaborador' ? 'Colaborador' : 'Operario'; }
 // equipo() = empleados ACTIVOS no admin (para operaciones nuevas: fichaje, imputación, partes).
 const equipo = () => S.users.filter((u) => !['admin', 'presupuestos', 'colaborador'].includes(u.rol) && u.activo !== false);
 // equipoTodos() = incluye inactivos (para la sección Empleados / histórico).
@@ -2352,13 +2354,17 @@ function montarGeoFirmas() {
   if (V.view === 'obra' && esAdmin() && !s) { const o = obraById(V.obraId); if (o && document.getElementById('obraMapa')) montarMapaObra(o); }
   if (V.view === 'alta' && V.draft && document.getElementById('altaMapa')) montarMapaAlta(V.draft);
 }
-A.otroUsuarioSeguir = () => {
+// Jefe de obra de una obra aislada (etapa237): no sale en la lista de BENSOL; este móvil lo recuerda tras entrar.
+const jefeGuardado = () => { try { return JSON.parse(localStorage.getItem('med_yo')); } catch (e) { return null; } };
+A.elegirJefe = (j) => { V.pinUser = { id: null, nombre: j.nombre, empId: j.id, marca: j.marca, rol: 'jefe_obra' }; V.pin = ''; V.pinBusy = false; V.err = false; V.view = 'pin'; render(); };
+A.otroUsuarioSeguir = async () => {
   const txt = String(V.loginNombre || '').trim();
   if (!txt) { avisar('Escribe tu nombre.'); return; }
   const email = txt.includes('@') ? txt.toLowerCase() : emailSugerido(txt);
   const nombre = txt.includes('@') ? txt.split('@')[0] : txt;
   const conocido = S.users.find((u) => u.activo !== false && (u.nombre.toLowerCase() === nombre.toLowerCase() || String(u.email || '').toLowerCase() === email));
   if (conocido) return A.elegirUser(conocido.id);
+  try { const { data } = await supabase.rpc('entrada_por_nombre', { p_nombre: txt }); if (data && data[0]) return A.elegirJefe(data[0]); } catch (e) { /* sigue como siempre */ }
   V.pinUser = { id: null, nombre, email }; V.pin = ''; V.pinBusy = false; V.err = false; V.view = 'pin'; render();
 };
 A.volverLogin = () => { V.pinUser = null; V.pin = ''; V.pinBusy = false; V.err = false; V.view = 'login'; render(); };
@@ -2386,7 +2392,7 @@ A.pinTecla = (k) => {
     // Empleados: el PIN lo comprueba el servidor (Edge `entrar`), por su id si
     // sale en la lista o por email («Otro usuario»). Administración, su vía.
     const porId = pu.empId && !esAdm;
-    (porId ? tokenCaptcha().then((t) => sysAuth.loginPorId(pu.empId, pin, t))
+    (porId ? tokenCaptcha().then((t) => sysAuth.loginPorId(pu.empId, pin, t, pu.marca))
       : esAdm ? tokenCaptcha().then((t) => sysAuth.loginConPin(pu.nombre, pin, '', t))
       : tokenCaptcha().then((t) => sysAuth.loginPorEmail(pu.email || emailAlt, pin, t)).catch(async (err) => {
         if (err && /PIN incorrecto/.test(err.message || '') && emailAlt && emailAlt !== String(pu.email || '').toLowerCase()) {
@@ -2410,6 +2416,10 @@ A.pinTecla = (k) => {
 };
 // Lo que se hace al entrar bien (PIN, contraseña o código).
 async function seguirTrasEntrar(res, pu) {
+  if (pu.rol === 'jefe_obra') {
+    try { localStorage.setItem('med_yo', JSON.stringify({ id: pu.empId, nombre: pu.nombre, marca: pu.marca, user_id: res.user.id })); } catch (e) {}
+    location.replace('medicion.html'); return;
+  }
   const correo = String((res && res.user && res.user.email) || pu.email || '').toLowerCase();
   let local = (pu.id && S.users.find((u) => u.id === pu.id)) || localPorNombre(pu.nombre) || localPorEmail(correo);
   if (!local) { try { mapaEmpPromesa = null; await cargarMapaEmpleados(); save(); } catch (e) {} local = localPorEmail(correo) || localPorNombre(pu.nombre); }
@@ -5189,7 +5199,7 @@ function vPlanificacion() {
     ${!gente.length ? '<div class="card"><div class="sub">No hay operarios ni jefes activos.</div></div>' : `<div class="pl-wrap"><div class="pl-grid" style="--n:${dias.length}">
       <div></div>
       ${dias.map((d) => `<div class="pl-h ${d === p.dia ? 'sel' : ''} ${d === hoy ? 'hoy' : ''}" data-a="tabDia" data-dia="${d}">${esc(diaSemana(d))}<b>${+d.slice(8)}</b></div>`).join('')}
-      ${gente.map((r) => `<div class="pl-nom">${esc(String(r.nombre || '').split(' ')[0])}<small>${r.rol === 'jefe' ? 'jefe' : ''}</small></div>
+      ${gente.map((r) => `<div class="pl-nom">${esc(String(r.nombre || '').split(' ')[0])}<small>${r.rol === 'jefe' ? 'encargado' : ''}</small></div>
         ${dias.map((d) => { const mias = planFilasDe(r.id, d); return `<div class="pl-cel ${mias.length ? '' : 'libre'} ${d === p.dia ? 'sel' : ''}" data-a="planCelda" data-id="${r.id}" data-dia="${d}">${mias.length ? mias.map(planChipHTML).join('') + '<span class="pl-mas" style="font-size:14px;margin:2px auto 0;color:var(--t3)" title="Otra obra ese día">+ otra</span>' : '<span class="pl-mas">+</span>'}</div>`; }).join('')}`).join('')}
     </div></div>
     <div class="tiny" style="margin-top:10px">${p.cargando ? 'Cargando…' : 'Verde: obra en curso. Ámbar: obra aún planificada (no empezada). Cada persona ve en «Hoy» lo suyo de hoy y, a partir de las 14:00, lo de mañana; a esa hora le llega también por correo.'}</div>`}
@@ -5260,7 +5270,7 @@ function sinPlanHoyHTML() {
   if ((V.planMio || []).some((f) => f.fecha === hoy)) return '';
   return `<div class="vacio sep-hoy">
     <b>Sin obra asignada hoy</b>
-    Nadie te ha planificado para hoy. Habla con tu jefe de obra o con presupuestos. Si estás en una obra, haz el parte igualmente.
+    Nadie te ha planificado para hoy. Habla con tu encargado o con presupuestos. Si estás en una obra, haz el parte igualmente.
     ${S.obras.length ? '<button class="btn" data-a="nuevoParteElegir">Hacer el parte de hoy</button>' : ''}
   </div>`;
 }
@@ -7697,7 +7707,13 @@ function vLogin() {
         </div>
         <div style="font:400 20px/1 var(--sans);color:rgba(255,255,255,.45)">›</div>
       </div>`).join('')}
+      ${jefeGuardado() ? `<div class="row login-tarjeta" data-a="elegirJefe">
+        <div class="av" style="width:42px;height:42px;font-size:17px;background:rgba(255,255,255,.18);color:#fff">${esc(ini(jefeGuardado().nombre || '?'))}</div>
+        <div class="grow"><div style="font:600 17px/1.1 var(--sans);color:#fff">${esc(jefeGuardado().nombre)}</div></div>
+        <div style="font:400 20px/1 var(--sans);color:rgba(255,255,255,.45)">›</div>
+      </div>` : ''}
     </div>
+    <div style="text-align:center;margin-top:8px"><span data-a="otroUsuario" style="display:inline-flex;align-items:center;min-height:48px;font:400 14px/1.3 var(--sans);color:rgba(255,255,255,.8);cursor:pointer;text-decoration:underline">No salgo en la lista</span></div>
 
     <div style="text-align:center;margin-top:24px"><span class="tiny" data-a="instalar" style="color:rgba(255,255,255,.55);cursor:pointer;text-decoration:underline">Instalar en la pantalla de inicio</span></div>
     <div class="tiny" style="text-align:center;margin-top:12px;color:rgba(255,255,255,.62)">Versión ${APP_VERSION}</div>
@@ -7821,7 +7837,7 @@ function vHoy() {
         <div class="tiny" style="margin-top:4px">${fx ? 'Entrada ' + hhmm(fx.entrada) + ' · ' + durMin(minEntre(fx.entrada, new Date().toISOString())) : (minutosDia(x.id, hoyISO()) ? 'Hoy ' + durMin(minutosDia(x.id, hoyISO())) + ' · fuera' : 'Sin fichar')}</div></div>
         <button class="pill ${fx ? '' : 'pill-verde'}" data-a="pedirFichaje" data-id="${x.id}">${ficharPend && ficharPend.userId === x.id ? 'Deshacer' : fx ? 'Salida' : 'Entrada'}</button>
       </div>`; }).join('')}</div>`
-    : ((V.planMio || []).some((f) => f.fecha === hoyISO()) ? '' : `<div style="margin-top:16px;padding:15px;border-radius:var(--r-0);border:1px dashed var(--l2);font:400 13px/1.5 var(--sans);color:var(--t2)">Los partes de trabajo los crea el jefe de obra, o tú mismo el día que estés planificado en una obra. Lo que siempre toca es fichar bien tus horas.</div>`)}
+    : ((V.planMio || []).some((f) => f.fecha === hoyISO()) ? '' : `<div style="margin-top:16px;padding:15px;border-radius:var(--r-0);border:1px dashed var(--l2);font:400 13px/1.5 var(--sans);color:var(--t2)">Los partes de trabajo los crea el encargado, o tú mismo el día que estés planificado en una obra. Lo que siempre toca es fichar bien tus horas.</div>`)}
   </div></div>`;
 }
 
@@ -7890,7 +7906,17 @@ function vObras() {
       <span class="chip" data-a="obrasOrden" style="cursor:pointer">${V.obrasOrden === 'cliente' ? 'A-Z cliente' : 'Más nuevas'} ⇅</span>
     </div>
   </div>
-  <div class="scroll pad pb-nav"><div id="obras-lista">${obrasListaHTML()}</div></div>`;
+  <div class="scroll pad pb-nav"><div id="obras-lista">${obrasListaHTML()}</div>${obrasAparteHTML()}</div>`;
+}
+// Obras aisladas de las de BENSOL (etapa237): solo Administración (RLS). Se llevan en el ERP.
+let obrasAparte = null;
+function obrasAparteHTML() {
+  if (!esAdmin()) return '';
+  if (!obrasAparte) {
+    obrasAparte = [];
+    supabase.from('med_obras').select('id,nombre,ubicacion').eq('activa', true).order('creado_en').then(({ data }) => { if (data && data.length) { obrasAparte = data; if (V.view === 'obras') render(); } });
+  }
+  return obrasAparte.length ? `<div class="lbl" style="margin:22px 0 8px">Obras aparte de BENSOL</div>${obrasAparte.map((o) => `<a class="card" href="admin/#/medicion/avance" style="display:block;color:inherit;text-decoration:none;margin-bottom:10px"><div class="h2">${esc(o.nombre)}</div><div class="sub" style="margin-top:4px">${esc([o.ubicacion, 'avance y partes del jefe de obra, en el ERP'].filter(Boolean).join(' · '))}</div></a>`).join('')}` : '';
 }
 
 // Orden de la lista de obras: por número (la más nueva arriba) o por cliente.
@@ -9059,7 +9085,7 @@ function vImputarEmpleado() {
 }
 
 /* --- ADMINISTRACIÓN · Empleados --- */
-const ROLES = [['operario', 'Operario'], ['jefe', 'Jefe'], ['presupuestos', 'Presupuestos'], ['colaborador', 'Colaborador'], ['admin', 'Administración']];
+const ROLES = [['operario', 'Operario'], ['jefe', 'Encargado'], ['presupuestos', 'Presupuestos'], ['colaborador', 'Colaborador'], ['admin', 'Administración']];
 const rolLabel = (r) => (ROLES.find((x) => x[0] === r) || [r, r])[1];
 
 function vEmpleados() {
@@ -18726,6 +18752,7 @@ document.addEventListener('click', (e) => {
   if (a === 'mfaComprobar') return A.mfaComprobar();
   if (a === 'mfaSalir') return A.mfaSalir();
   if (a === 'otroUsuario') return A.otroUsuario();
+  if (a === 'elegirJefe') return jefeGuardado() ? A.elegirJefe(jefeGuardado()) : undefined;
   if (a === 'otroUsuarioSeguir') return A.otroUsuarioSeguir();
   if (a === 'ir') return A.ir(d.v);
   if (a === 'navMas') return A.navMas();

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { supabase, teso, acceso, cargarBase, puede, esAdmin, permisos, veCostes, veExportar, esMares, sesionMarca, cambiarMarca, MARCAS } from './datos.js';
+import { supabase, teso, acceso, cargarBase, puede, esAdmin, permisos, veCostes, veExportar, esMares, sesionMarca, cambiarMarca, MARCAS, espacioMedicion } from './datos.js';
 import { eur, fecha, porId, nombreObra, enCampo, conModificador, paletaAbierta } from './util.js';
 import { Kbd, Esqueleto } from './comun.jsx';
 import { Tesoreria } from './tesoreria.jsx';
@@ -41,14 +41,14 @@ const leerRuta = () => {
 };
 // P1 (etapa192): módulo de permisos de cada ruta. Sin módulo (null): solo Administración
 // (Panel y Bandeja son de caja y de aprobar; Documentos mezcla datos personales; Ajustes, siempre).
-const MODULO = { comercial: 'comercial', inicio: null, bandeja: null, documentos: null, ajustes: null, obra: 'obras', certificaciones: 'certificaciones', semana: 'planificacion', planificacion: 'planificacion', compras: 'facturas', facturacion: 'facturas', tesoreria: 'tesoreria', personal: 'personal', informes: 'informes' };
+const MODULO = { comercial: 'comercial', inicio: null, bandeja: null, documentos: null, ajustes: null, medicion: null, obra: 'obras', certificaciones: 'certificaciones', semana: 'planificacion', planificacion: 'planificacion', compras: 'facturas', facturacion: 'facturas', tesoreria: 'tesoreria', personal: 'personal', informes: 'informes' };
 // Impuestos (303/111/115), Proyectos (reparto a colaboradores) y Tesorería › Previsión: solo Administración en P1 (sin ver todo, las cifras saldrían incompletas).
 const moduloDe = (mod, vista) => ((mod === 'facturacion' && ['impuestos', 'proyectos'].includes(vista)) || (mod === 'tesoreria' && vista === 'prevision') ? null : mod in MODULO ? MODULO[mod] : 'tesoreria');
 // Los documentos laborales y los fichajes (con su GPS) siguen solo para Administración aunque se vea Personal.
 // MAR-SIS-MEM-001 I2: con la marca activa Marès solo existe Comercial (su CRM). BENSOL tiene el suyo (BEN-SIS-MEM-026), con otras vistas.
 const DE_BENSOL = ['contactos', 'contacto', 'etiquetas'];
 const permitido = (mod, vista) => (mod === 'comercial' ? puede('comercial') && (['', 'bajas'].includes(vista) || DE_BENSOL.includes(vista) !== esMares()) : !esMares() && permitidoBensol(mod, vista));
-const permitidoBensol = (mod, vista) => esAdmin() || (moduloDe(mod, vista) != null && puede(moduloDe(mod, vista)) && !(mod === 'personal' && ['documentos', 'fichajes', 'registro', 'coste'].includes(vista))
+const permitidoBensol = (mod, vista) => mod === 'medicion' ? espacioMedicion.ve : esAdmin() || (moduloDe(mod, vista) != null && puede(moduloDe(mod, vista)) && !(mod === 'personal' && ['documentos', 'fichajes', 'registro', 'coste'].includes(vista))
   && !(mod === 'compras' && !puede('facturas', 'ver_costes'))
   && !(moduloDe(mod, vista) === 'planificacion' && !puede('obras')));   // Planificación no abre las obras: exige además «ver obras»   // Compras (facturas recibidas y gastos) son costes
 const hashPermitido = (h) => { if (!h || h[0] !== '#') return true; const [mod = 'inicio', vista = ''] = rutaNueva(h).replace(/^#\/?/, '').split('/'); return permitido(mod || 'inicio', vista); };
@@ -59,6 +59,7 @@ const MENU = [
   { grupo: 'Producción', h: '#/obra', t: 'Obras', mod: 'obra', g: 'o', ico: 'M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6' },
   { h: '#/semana', t: 'Semana', mod: 'semana', g: 's', ico: 'M4 5h16v16H4zM4 10h16M9 3v4M15 3v4' },
   { h: '#/planificacion/gantt', t: 'Planificación', mod: 'planificacion', g: 'l', ico: 'M4 6h10M8 12h12M4 18h8' },
+  { grupo: 'Obra aparte', h: '#/medicion/avance', t: 'Obra por medición', mod: 'medicion', g: '', ico: 'M3 17 17 3l4 4L7 21zM8 12l2 2M11 9l2 2M14 6l2 2' },
   { grupo: 'Comercial', h: '#/comercial/contactos', t: 'Comercial', mod: 'comercial', v: ['contactos', 'contacto', 'bajas', 'etiquetas', ''], g: '', ico: 'M5 3h4l2 5-3 2a12 12 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2z' },
   { grupo: 'Compras y finanzas', h: '#/compras/facturas', t: 'Compras', mod: 'compras', g: 'c', ico: 'M2 3h3l3 12h11l2-8H6M9 20h.01M18 20h.01' },
   { h: '#/tesoreria/movimientos', t: 'Tesorería y bancos', mod: 'tesoreria', g: 't', ico: 'M3 10h18M5 10v8M10 10v8M14 10v8M19 10v8M2 21h20M12 3l9 5H3z' },
@@ -87,6 +88,7 @@ const VISTAS = {
   emitidas: 'Emitidas', vencidos: 'Vencidos', retenciones: 'Retenciones', libro: 'Libro de emitidas', proyectos: 'Proyectos', gantt: 'Gantt', carga: 'Carga por persona', 'mano-obra': 'Mano de obra', registro: 'Registro de jornada',
   plantilla: 'Plantilla', fichajes: 'Fichajes por revisar', epis: 'EPIs', documentos: 'Documentos laborales',
   obras: 'Obras', personas: 'Personas', empresa: 'Empresa', firmas: 'Firmas pendientes', listados: 'Listados', programados: 'Informes programados',
+  avance: 'Avance', partes: 'Partes', presupuesto: 'Presupuesto', jefes: 'Jefes de obra',
   usuarios: 'Usuarios y permisos', auditoria: 'Auditoría', reglas: 'Reglas de banco', catalogos: 'Catálogos',
 };
 const VISTAS_COM = { contactos: 'Contactos', contacto: 'Contacto', etiquetas: 'Etiquetas', bandeja: 'Bandeja de entradas', embudo: 'Embudo', oportunidad: 'Oportunidad', administradores: 'Administradores', agenda: 'Agenda', indicadores: 'Indicadores', bajas: 'Bajas RGPD', presupuesto: 'Presupuesto', precios: 'Precios y ajustes' };
@@ -98,7 +100,7 @@ function Migas({ ruta, base }) {
       {['oportunidad', 'presupuesto'].includes(ruta.vista) && <><a href="#/comercial/embudo">Embudo</a><span aria-hidden="true">›</span></>}<b aria-current="page">{t}</b></nav>;
   }
   const m = MENU.find((x) => x.mod === ruta.mod) || (ruta.mod === 'certificaciones' ? { t: 'Certificaciones' } : MENU.find((x) => x.mod === 'tesoreria'));
-  const ms = [m.t];
+  const ms = [(m.mod === 'medicion' && espacioMedicion.nombre) || m.t];
   if (ruta.mod === 'obra' && ruta.vista) {
     const o = base && porId(base.obras, ruta.vista);
     ms.push(o ? nombreObra(o) : 'Obra', (PESTANAS.find(([k]) => k === ruta.foco) || PESTANAS[0])[1]);
@@ -143,6 +145,7 @@ const PANTALLAS = [
   { t: 'Panel · caja, previsión, cobros, obras en marcha', h: '#/inicio', k: 'G I' },
   { t: 'Bandeja · todo lo pendiente (aceptar fichajes en bloque)', h: '#/bandeja', k: 'G B' },
   { t: 'Obras · venta, coste y margen', h: '#/obra', k: 'G O' },
+  { t: 'Obra por medición · avance, partes, presupuesto y jefes de obra', h: '#/medicion/avance' },
   { t: 'Certificaciones de todas las obras', h: '#/certificaciones' },
   { t: 'Planificación · Gantt con línea base', h: '#/planificacion/gantt', k: 'G L' },
   { t: 'Planificación · carga por persona', h: '#/planificacion/carga' },
@@ -250,7 +253,7 @@ export function App() {
   permisos.mod = moduloDe(ruta.mod, ruta.vista) || '';
   const libre = permitido(ruta.mod, ruta.vista);
   let grupo = '';
-  const menu = menuDe(admin).map((m) => ({ ...m, grupo: (grupo = m.grupo || grupo) })).filter((m) => permitido(m.mod, m.h.split('/')[2] || '') && (m.h !== '#/comercial/bajas' || esMares()))   // en BENSOL, Bajas va dentro de Comercial
+  const menu = menuDe(admin).map((m) => ({ ...m, t: m.mod === 'medicion' ? espacioMedicion.nombre || m.t : m.t, grupo: (grupo = m.grupo || grupo) })).filter((m) => permitido(m.mod, m.h.split('/')[2] || '') && (m.h !== '#/comercial/bajas' || esMares()))   // en BENSOL, Bajas va dentro de Comercial
 
     .filter((m) => admin || m.mod !== 'certificaciones' || !permitido('obra', ''));   // con «ver obras», Certificaciones ya está en Obras
   // Sin ninguna ruta permitida (lateral, pantallas de Ctrl K o certificaciones): sin acceso al panel
@@ -289,6 +292,7 @@ export function App() {
           : ruta.mod === 'obra' && ruta.vista ? <Obra key={ruta.vista} base={base} id={ruta.vista} pestana={ruta.foco} />
           : ruta.mod === 'obra' ? <Obras base={base} />
           : ruta.mod === 'certificaciones' ? <TodasCertificaciones base={base} />
+          : ruta.mod === 'medicion' ? <Diferido key="med" carga={cargarMedicion} props={{ vista: ruta.vista }} />
           : ruta.mod === 'planificacion' ? <Planificacion base={base} vista={ruta.vista} />
           : ruta.mod === 'facturacion' ? <Facturacion base={base} vista={ruta.vista} foco={ruta.foco} proyectos={<Diferido key="pr" carga={cargarProyectos} props={{ foco: ruta.foco }} />} />
           : ruta.mod === 'semana' ? <Semana base={base} lunesRuta={ruta.vista} />
@@ -308,6 +312,7 @@ export function App() {
 // Proyectos (de Facturación), Personal y RRHH (R7), Documentos, Informes y Ajustes (R8) se cargan aparte: solo pesan al abrirlos.
 const diferir = (cargar) => { let p; return () => (p ||= cargar().catch((e) => { p = null; throw e; })); };
 const cargarProyectos = diferir(() => import('./proyectos.jsx').then((m) => m.Proyectos));
+const cargarMedicion = diferir(() => import('./medicion.jsx').then((m) => m.Medicion));
 const cargarRrhh = diferir(() => import('./rrhh.jsx').then((m) => m.Rrhh));
 const cargarDocumentos = diferir(() => import('./documentos.jsx').then((m) => m.Documentos));
 const cargarInformes = diferir(() => import('./informes.jsx').then((m) => m.Informes));

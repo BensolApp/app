@@ -33,9 +33,11 @@ Las migraciones SQL y el código de las Edge Functions **no están en este repos
 - `vendor/`: html2canvas, jsPDF y pdf-lib autoalojados (sin CDN).
 - `admin/`: **panel de Administración** (app.bensolic.es/admin, escritorio, solo rol `admin`). Vite + Preact: código en `admin/src/`, build publicado en `admin/index.html` + `admin/assets/` (se sube al repo; Pages no compila). Usa el mismo `supabase-client.js` (misma sesión) y los módulos `tesoreria.js` y `facturas-recibidas.js`, que se empaquetan: si cambian, `cd admin && npm ci && npm run build` y subir el resultado (la Action `panel-admin.yml` lo comprueba en cada PR). **Todo lo nuevo del ERP va al panel, no a `index.html`.**
 
+- `medicion.html` + `medicion.js`: **obra por medición** (etapa237), página propia del rol `jefe_obra`, aislada de BENSOL (marca `TUCUMAN` = espacio de permisos, no empresa; tablas `med_*`; ve enteras, con precios, solo las obras que tiene en `med_obra_jefes`). Administración la lleva en el panel, «Obra por medición» (`admin/src/medicion.jsx`). No mezclar con `obras` ni con los informes.
+
 ## Roles
 
-`admin` (Administración), `jefe` (Encargado), `presupuestos`, `colaborador` (solo sus clientes asignados). Las políticas RLS usan funciones auxiliares (`es_admin()`, `es_jefe()`, `es_motor()`…). Obras por persona (etapa 119): `ve_todas_obras()` (admin, presupuestos) y `ve_obra(obra)` (asignado en `obra_empleados` o planificado); solo Administración asigna.
+`admin` (Administración), `jefe` (Encargado), `jefe_obra` (Jefe de obra: solo `medicion.html`), `presupuestos`, `colaborador` (solo sus clientes asignados). Las políticas RLS usan funciones auxiliares (`es_admin()`, `es_jefe()`, `es_motor()`…). Obras por persona (etapa 119): `ve_todas_obras()` (admin, presupuestos) y `ve_obra(obra)` (asignado en `obra_empleados` o planificado); solo Administración asigna.
 
 ## Marca (nov-2026)
 

@@ -36,6 +36,9 @@ export const veExportar = () => puede(permisos.mod, 'exportar');
 export const MARCAS = { BENSOL: 'BENSOL', MARES: 'Marès Fachadas' };
 const CLAVE_MARCA = 'erp-marca';
 export const sesionMarca = { activa: 'BENSOL', marcas: ['BENSOL'] };
+// etapa237: espacio aislado «Obra por medición» (no es una empresa: solo permisos). Lo ve quien es administrador en él.
+export const ESPACIO = 'TUCUMAN';
+export const espacioMedicion = { ve: false, nombre: '' };
 export const marcaActiva = () => sesionMarca.activa;
 export const esMares = () => sesionMarca.activa === 'MARES';
 const marcaGuardada = () => { try { return localStorage.getItem(CLAVE_MARCA) || ''; } catch { return ''; } };
@@ -69,6 +72,8 @@ export async function acceso() {
     permisos.admin = false; for (const k of ['ver', 'crear', 'editar', 'borrar', 'exportar', 'ver_costes']) permisos[k].clear();
   }
   if (mares) sesionMarca.marcas = ['BENSOL', 'MARES'];
+  espacioMedicion.ve = emp.rol === 'admin' && !um.error && (um.data || []).some((f) => f.marca === ESPACIO && f.rol === 'admin');
+  if (espacioMedicion.ve) { const o = await supabase.from('med_obras').select('nombre').eq('activa', true).order('creado_en').limit(1); espacioMedicion.nombre = (o.data && o.data[0] && o.data[0].nombre) || ''; }
   if (emp.rol === 'admin') { permisos.admin = true; return { estado: 'ok', emp }; }
   await permisosDe(user, MARCA);
   if (!permisos.ver.size) return { estado: 'sin_permiso', emp };
@@ -83,7 +88,7 @@ export async function cargarBase() {
     supabase.from('obras').select('id,numero,nombre,cliente,direccion,poblacion,estado,lat,lng,radio_m').order('numero', { ascending: false }).then(ok),
     fr.listar(supabase, { marca: MARCA, limite: null }),
     teso.gastos(supabase, { marca: MARCA }),
-    supabase.from('empleados').select('id,nombre,nombre_completo,rol,activo,orden_plan,marca').then(ok),
+    supabase.from('empleados').select('id,nombre,nombre_completo,rol,activo,orden_plan,marca').eq('marca', MARCA).then(ok),
     teso.pagosFacturas(supabase, MARCA),   // «pagada» sale de la conciliación (v_factura_pago)
   ]);
   return { ...d, obras, facturas, gastos, empleados, pagos };
